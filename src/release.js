@@ -211,7 +211,8 @@ export class Release {
   /** Replace one exact version string, never a longer number that merely contains it. @param {string} text @param {string} from @param {string} to */
   static retag(text, from, to) {
     const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return text.replace(new RegExp(`(?<![\\d.])${escaped}(?![\\d.])`, 'g'), () => to);
+    // A following dot only protects a longer version (1.15.0.1), never a file stem (v1.15.0.json).
+    return text.replace(new RegExp(`(?<![\\d.])${escaped}(?!\\d|\\.\\d)`, 'g'), () => to);
   }
 
   /** True when `a` is a higher semantic version than `b`. @param {string} a @param {string} b */

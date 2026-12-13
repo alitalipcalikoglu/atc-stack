@@ -40,6 +40,7 @@ test('bumpJson changes only the top-level version and keeps formatting', () => {
 test('retag replaces whole version strings only', () => {
   assert.equal(Release.retag('at 1.15.0, not 11.15.0 or 1.15.01, `#v1.15.0`', '1.15.0', '1.16.0'), 'at 1.16.0, not 11.15.0 or 1.15.01, `#v1.16.0`');
   assert.equal(Release.retag('#v1.15.0 and v1.15.0', '#v1.15.0', '#v1.16.0'), '#v1.16.0 and v1.15.0');
+  assert.equal(Release.retag('[`v1.15.0.json`](installation-manifests/v1.15.0.json) but 1.15.0.1 stays', '1.15.0', '1.16.0'), '[`v1.16.0.json`](installation-manifests/v1.16.0.json) but 1.15.0.1 stays');
 });
 
 test('passed reads node:test summaries and rejects failures', () => {
