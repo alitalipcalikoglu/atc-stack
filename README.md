@@ -104,6 +104,9 @@ npm run status -- --json    # the same rows as JSON (also with --matrix), for sc
 npm run down       # pm2 delete every app
 ```
 
+Preparing the host itself (PM2 `startup`, reverse proxy and TLS, firewall, log rotation, the backup
+cron line) is [docs/HOST_BOOTSTRAP.md](docs/HOST_BOOTSTRAP.md).
+
 `up` exits 1 and prints a summary when a service did not start or did not report ready within
 60 s (`Stack.READY_TIMEOUT_MS`); `status` exits 1 when any service is down. Before starting, `up`
 deletes the other topology's apps of notify, scheduler and webhook-out (`<id>` when starting
@@ -401,6 +404,7 @@ npm run mcp:catalog                      # regenerate the tools and catalog afte
 
 ## Documentation
 
+- [docs/HOST_BOOTSTRAP.md](docs/HOST_BOOTSTRAP.md) — preparing a Linux host: PM2 `startup`/`save`, reverse proxy and TLS, firewall, log rotation, scheduled backups, routine commands.
 - [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) — the request-id/`traceparent` propagation rules and structured-log field vocabulary every service is measured against.
 - [docs/EVENTS.md](docs/EVENTS.md) — the event catalog: who publishes which event to atc-webhook-out, and how `ops.*` events reach people through the atc-status alert hub.
 - [docs/UPGRADE.md](docs/UPGRADE.md) — how migrations apply on upgrade, what `backup`/`restore` cover, restore's validation and atomicity, and rollback.
