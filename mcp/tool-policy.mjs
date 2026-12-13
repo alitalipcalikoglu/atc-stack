@@ -6,6 +6,13 @@
 // cancel, restore, revoke, rotate, key or role changes. atc-auth is read-only and never returns
 // secrets; atc-console exposes nothing beyond the atc-stack.status probe.
 //
+// Writes that reach outside the platform (a first e-mail, a first webhook or scheduled call, a
+// payment intent) ARE exposed, because they are the work an operator asks an agent for; every such
+// tool carries `openWorldHint: true` and says so in its description (tools.generate.mjs OPEN_WORLD,
+// hand-written.mjs for atc-notify.messages.create). What stays excluded is the REPEAT of a delivery
+// that already reached a real recipient (notify retry, webhook-out test/replay/redeliver, scheduler
+// run): a repeat is not undoable and is not something the agent created.
+//
 // This file is data, not registration: src/tools/ is still the only place a tool exists.
 // tool-catalog.reconcile.mjs copies it into tool-catalog.json and checks both agree.
 

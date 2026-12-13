@@ -26,10 +26,10 @@ export const COMMANDS = [
   ['status [--matrix] [--json]', '/health and /ready of every service; --matrix adds each /v1/info; exit 1 when one is down'],
   ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions'],
   ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
-  ['backup [--dir <snapshot dir>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>)'],
+  ['backup [--dir <snapshot dir>] [--keep <n>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>); --keep prunes older timestamped snapshots'],
   ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore, start, wait for /ready'],
   ['maintenance <service>', 'one-shot maintenance run; today: media only'],
-  ['keys [list] | keys rotate <issuer> <holder>', 'who may call what (no secrets); replace one key\'s secret on both sides'],
+  ['keys [list] | keys rotate <issuer> <holder> [--expires <date>|none] | keys rotate <issuer> --all', 'who may call what (no secrets); replace a key\'s secret on both sides, set or clear its expiry'],
   ['mcp:config [--read-only | --full] [--print]', 'MCP keys, mcp.env and .mcp.json'],
   ['compose [--port-offset <n>]', 'compose/docker-compose.yml plus env files for containers'],
   ['deps:check [--json]', 'npm audit and outdated for every service; fails on high or critical'],
@@ -110,8 +110,9 @@ export class Cli {
       }
       case 'dev': await stack.dev(); return 0;
       case 'backup': {
-        const r = await stack.backup({ dir: flags.dir === undefined ? undefined : String(flags.dir) });
-        console.log(`\nbackup written to ${r.dir}`);
+        const keep = flags.keep === undefined ? undefined : Number(flags.keep);
+        const r = await stack.backup({ dir: flags.dir === undefined ? undefined : String(flags.dir), keep });
+        console.log(`\nbackup written to ${r.dir}${r.pruned.length ? `; pruned ${r.pruned.length} older snapshot(s)` : ''}`);
         return 0;
       }
       case 'restore': {
@@ -162,13 +163,15 @@ export class Cli {
       case 'keys': {
         const [action, issuer, holder] = positional;
         if (action === 'rotate') {
-          if (!issuer || !holder) throw new Error('usage: keys rotate <issuer> <holder>   (for example: keys rotate atc-media atc-gateway)');
-          const r = await stack.rotateKey({ issuer, holder });
-          console.log(`rotated the key ${holder} uses on ${issuer}; rewrote .env of: ${r.changed.join(', ')}`);
+          if (!issuer || (!holder && flags.all !== true)) throw new Error('usage: keys rotate <issuer> <holder> [--expires YYYY-MM-DD] | keys rotate <issuer> --all [--expires YYYY-MM-DD]   (for example: keys rotate atc-media atc-gateway)');
+          const expires = flags.expires === undefined ? undefined : flags.expires === 'none' ? null : String(flags.expires);
+          const r = await stack.rotateKey({ issuer, holder, all: flags.all === true, expires });
+          console.log(`rotated ${r.holders.length === 1 ? `the key ${r.holders[0]} uses` : `${r.holders.length} keys (${r.holders.join(', ')})`} on ${issuer}${expires === undefined ? '' : expires === null ? ', expiry removed' : `, expiring after ${expires}`}; rewrote .env of: ${r.changed.join(', ') || 'none'}`);
+          if (r.unmanaged.length) console.log(`not written by the stack, hand the new secret out yourself (it is in ${issuer}'s key list): ${r.unmanaged.join(', ')}`);
           console.log('restart them ("npm run up") so the old secret stops working');
           return 0;
         }
-        if (action && action !== 'list') throw new Error('usage: keys [list] | keys rotate <issuer> <holder>');
+        if (action && action !== 'list') throw new Error('usage: keys [list] | keys rotate <issuer> <holder> [--expires YYYY-MM-DD] | keys rotate <issuer> --all');
         const rows = stack.listKeys();
         const w = Math.max(...rows.map((r) => r.issuer.length));
         for (const r of rows) console.log(`${r.issuer.padEnd(w)}  ${r.holder.padEnd(24)} ${r.role.padEnd(10)} ${r.expires ? `expires ${r.expires}` : ''}`.trimEnd());

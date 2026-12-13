@@ -104,7 +104,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-scheduler",
     operation: "atc-scheduler.jobs.create",
-    description: "Create a job. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a job. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
@@ -123,7 +123,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-scheduler",
     operation: "atc-scheduler.jobs.patch",
-    description: "Partially update a job. Changing `schedule` or setting `enabled: true` on a paused job recomputes the next firing; setting `enabled: false` clears it. At least one property is required. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Partially update a job. Changing `schedule` or setting `enabled: true` on a paused job recomputes the next firing; setting `enabled: false` clears it. At least one property is required. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       description: z.string().max(500).optional(),

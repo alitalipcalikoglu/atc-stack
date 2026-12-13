@@ -220,8 +220,9 @@ export const SERVICES = [
       NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-status'),
       ALERT_EMAILS: c.keep('atc-status', 'ALERT_EMAILS', 'ops@example.com'),
       ALERT_HOOK_SECRET: c.secret('atc-status', 'ALERT_HOOK_SECRET'),
-      // Links in subscriber confirmation and incident mails point at the public status page.
-      STATUS_PUBLIC_URL: c.keep('atc-status', 'STATUS_PUBLIC_URL', c.url('atc-status')),
+      // Links in subscriber confirmation and incident mails point at the public status page, which the
+      // gateway serves under /status (route "status-page"): the gateway's public origin, not the service's bind address.
+      STATUS_PUBLIC_URL: c.keep('atc-status', 'STATUS_PUBLIC_URL', c.publicUrl('atc-gateway')),
     }),
     console: { type: 'atc-status', label: 'Status', keyEnv: 'STATUS_API_KEY' },
   },

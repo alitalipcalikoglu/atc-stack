@@ -578,6 +578,11 @@ export class Snapshot {
     return out;
   }
 
+  /** True for a directory name {@link Snapshot.create} chose itself (an ISO timestamp with `:` and `.` replaced by `-`). @param {string} name */
+  static isTimestampName(name) {
+    return /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(name);
+  }
+
   static #timestamp() {
     return new Date().toISOString().replace(/[:.]/g, '-');
   }

@@ -109,7 +109,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-webhook-out",
     operation: "atc-webhook-out.subscriptions.create",
-    description: "Create a subscription. Creates a subscription and returns its brand-new signing secret. **The secret is shown only here and in the `rotate` response — it cannot be retrieved again afterward** (only a sealed form is stored). Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a subscription. Creates a subscription and returns its brand-new signing secret. **The secret is shown only here and in the `rotate` response — it cannot be retrieved again afterward** (only a sealed form is stored). Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       url: z.string().min(8).max(2048).describe("Delivery target URL; validated against this service's outbound-target policy (scheme, private-network rules)."),
@@ -125,7 +125,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-webhook-out",
     operation: "atc-webhook-out.subscriptions.patch",
-    description: "Update a subscription. Partial update; at least one field is required. `enabled: true` resumes the subscription (including from the automatic `disabled` state, resetting the consecutive-failure counter); `enabled: false` pauses it. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Update a subscription. Partial update; at least one field is required. `enabled: true` resumes the subscription (including from the automatic `disabled` state, resetting the consecutive-failure counter); `enabled: false` pauses it. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^sub_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')),
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).optional(),
@@ -142,7 +142,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-webhook-out",
     operation: "atc-webhook-out.events.publish",
-    description: "Publish an event. Inserts the event and fans it out to a `deliveries` row for every currently-active subscription whose patterns match, in the same database transaction as the event insert — a `202` is a durability guarantee for every matching subscriber at the time of publish, not just an ack of receipt. With an `Idempotency-Key` header, a repeat publish from the same API key (`source`) and the same key returns the **original** even…. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Publish an event. Inserts the event and fans it out to a `deliveries` row for every currently-active subscription whose patterns match, in the same database transaction as the event insert — a `202` is a durability guarantee for every matching subscriber at the time of publish, not just an ack of receipt. With an `Idempotency-Key` header, a repeat publish from the same API key (`source`) and the same key returns the **original** even…. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
       type: z.string().min(1).max(120).regex(new RegExp("^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\\.[a-z0-9]+(?:[._-][a-z0-9]+)*)*$", 'u')).describe("Dot-separated lower-case segments, e.g. `order.paid`."),

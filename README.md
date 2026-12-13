@@ -120,7 +120,15 @@ Backup and restore:
 
 ```bash
 npm run backup                                   # snapshot every service's database and other state
+npm run backup -- --keep 14                      # the same, then delete the oldest timestamped snapshots so 14 remain
 npm run restore -- backups/<timestamp>            # stop, check the ports are closed, restore, start, wait for /ready
+```
+
+A scheduled backup is one cron line on the host (`backup` is safe against a live stack and prunes
+only the snapshots it named itself under `backups/`, never an explicit `--dir`):
+
+```
+0 3 * * * cd /srv/atc-web/atc-stack && node bin/stack.js backup --keep 14 >> /var/log/atc-stack-backup.log 2>&1
 ```
 
 See [docs/UPGRADE.md](docs/UPGRADE.md) for what's covered, restore's validation and atomicity, and
@@ -160,7 +168,7 @@ directory — no HTTP route, no new auth system; see [atc-media/README.md](../at
 3. **Env files**: each service's `.env` is loaded (or started from its `.env.example`), then the stack sets `PORT`, `HOST`, every secret that is empty or still a `REPLACE_WITH…` placeholder, the URLs services use to reach each other, and the API keys:
    - every service that issues keys (`*_API_KEYS`) gets one entry per holder the manifest names: `atc-console` for every service it shows (roles in `CONSOLE_ROLES`), `atc-gateway` for auth, media, notify, ratelimit (`check`), geo (`read`), content (`read`, scoped) and audit, every service for audit (`write`) and webhook-out (`publish`), and scheduler, export, render, backup, status, payments and search for the services they call; `npm run keys` prints the complete list;
    - holders receive the same secret in their own `.env`: the console's `*_API_KEY` variables and `GATEWAY_METRICS_TOKEN`, the gateway's `AUTH_API_KEY`/`MEDIA_API_KEY`/`NOTIFY_API_KEY`/`RATELIMIT_API_KEY`/`GEO_API_KEY`/`CONTENT_API_KEY`, every service's `AUDIT_API_KEY` and `WEBHOOK_OUT_API_KEY`, the scheduler's `TARGET_KEYS`.
-4. **Files**: `atc-gateway/routes.json` (auth, media, JWKS through the gateway) and `atc-console/services.json` (every service with its local URL and key variable).
+4. **Files**: `atc-gateway/routes.json` (auth, media, content bundles, JWKS, the status page and the Stripe webhook through the gateway) and `atc-console/services.json` (every service with its local URL and key variable). With `--public` an existing `routes.json` is operator-owned: its hosts, limits and extra routes stay, and only routes a newer release adds are appended, each named in the setup output for review.
 5. **MCP**: an `atc-mcp` key on every service that has MCP tools, and the untracked, 0600 `mcp.env` and `.mcp.json` here (see "MCP server").
 6. **First admin**: username `admin` (or `--admin-username`) with a generated password, printed once. Nothing is created when an administrator already exists.
 
@@ -282,7 +290,7 @@ Every service and the console follow the same contracts; `test/consistency.test.
 
 ## API keys
 
-Every service uses the platform's one role scheme, `read`, `write`, `readwrite` (the default when a key has no role) and `admin`; `setup` issues each holder the least role its calls need (`src/manifest.js`: `CONSOLE_ROLES`, the scheduler's `TARGET_KEYS`, the export sources). `npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it). Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. A key line may end in `@YYYY-MM-DD`; every service on `atc-service-core` 1.34 or later refuses the key after that day. `setup` keeps an expiry it finds (role and scope changes keep it too) and never adds one by itself.
+Every service uses the platform's one role scheme, `read`, `write`, `readwrite` (the default when a key has no role) and `admin`; `setup` issues each holder the least role its calls need (`src/manifest.js`: `CONSOLE_ROLES`, the scheduler's `TARGET_KEYS`, the export sources). `npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it); role, scopes and expiry stay. Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. `rotate <issuer> --all` rotates every key the issuer has at once (after a suspected leak of the issuer's `.env`); holders the stack does not write, such as an external caller you added by hand, are listed so you can hand them their new secret. A key line may end in `@YYYY-MM-DD`; every service on `atc-service-core` 1.34 or later refuses the key after that day. `rotate … --expires YYYY-MM-DD` sets that date on the rotated keys and `--expires none` removes it; `setup` keeps an expiry it finds (role and scope changes keep it too) and never adds one by itself. `npm run doctor` reports expired keys and keys expiring within 30 days.
 
 ## Ports
 

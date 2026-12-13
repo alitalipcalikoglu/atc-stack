@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -120,4 +120,20 @@ test('portOpen: a listening socket is open, a closed port is not', async () => {
     await new Promise((resolve) => server.close(() => resolve(undefined)));
   }
   assert.equal(await Stack.portOpen('127.0.0.1', port), false);
+});
+
+test('backup --keep prunes only the oldest timestamped snapshots under <root>/backups and never an explicit --dir', async () => {
+  const { stack } = harness();
+  const base = join(root, 'backups');
+  rmSync(base, { recursive: true, force: true });
+  for (const name of ['2026-01-01T00-00-00-000Z', '2026-01-02T00-00-00-000Z', 'keep-me']) {
+    mkdirSync(join(base, name), { recursive: true });
+    writeFileSync(join(base, name, 'manifest.json'), '{}');
+  }
+  const first = await stack.backup({ keep: 2 });
+  assert.deepEqual(first.pruned, [join(base, '2026-01-01T00-00-00-000Z')], 'three timestamped snapshots exist after the new one; the oldest goes');
+  assert.ok(existsSync(join(base, 'keep-me')), 'directories the stack did not name are not touched');
+  const explicit = await stack.backup({ dir: join(base, 'named'), keep: 1 });
+  assert.deepEqual(explicit.pruned, [], 'an explicit --dir disables pruning');
+  await assert.rejects(stack.backup({ keep: 0 }), /--keep must be a whole number/);
 });

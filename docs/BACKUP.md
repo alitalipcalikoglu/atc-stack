@@ -44,6 +44,14 @@ what's recorded per entry — every entry carries its own `packageVersion`. **Th
 carries key bytes, only a filename and a checksum** — same as every other entry kind; a private key's
 actual bytes exist in exactly one place in a snapshot: its own file, under that service's subfolder.
 
+## Scheduling and retention
+
+`stack backup --keep <n>` deletes, after writing the new snapshot, the oldest directories under
+`<root>/backups` until `n` remain. Only directories the command named itself qualify (an ISO
+timestamp such as `2026-12-13T03-00-00-000Z` holding a `manifest.json`); a snapshot written with
+`--dir` is never pruned and passing `--dir` disables pruning for that run. One cron line is the whole
+schedule (see the README); `backup` is safe against a live stack, so no service is stopped for it.
+
 ## What's excluded, and why
 
 - **`.env` files** — never touched by `Snapshot.create`; not in `EXTRA_PATHS`, not derived from any

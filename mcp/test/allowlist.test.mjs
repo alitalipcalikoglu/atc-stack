@@ -97,3 +97,22 @@ test('every tool\'s inputSchema is a valid zod raw shape that rejects an obvious
     else assert.equal(result.success, true, `${t.name}: has no required fields, empty input should be accepted`);
   }
 });
+
+/** Writes that leave the platform: mail, external URLs, Stripe. Kept in step with tools.generate.mjs OPEN_WORLD and the hand-written notify tool. */
+const OPEN_WORLD_WRITES = [
+  'atc-notify.messages.create',
+  'atc-payments.payments.create', 'atc-payments.payments.sync',
+  'atc-webhook-out.events.publish', 'atc-webhook-out.subscriptions.create', 'atc-webhook-out.subscriptions.patch',
+  'atc-scheduler.jobs.create', 'atc-scheduler.jobs.patch',
+  'atc-status.monitors.upsert',
+];
+
+test('every write with an external side effect is annotated openWorldHint:true and says so; no other write is', () => {
+  const writes = TOOLS.filter((t) => !t.annotations.readOnlyHint);
+  const openWorld = writes.filter((t) => t.annotations.openWorldHint).map((t) => t.name).sort();
+  assert.deepEqual(openWorld, [...OPEN_WORLD_WRITES].sort());
+  for (const t of writes) {
+    if (!t.annotations.openWorldHint) continue;
+    assert.match(t.description, /external side effect|email for delivery/i, `${t.name} must say that it reaches outside the platform`);
+  }
+});

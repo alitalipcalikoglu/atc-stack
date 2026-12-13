@@ -168,7 +168,9 @@ function toolSource(service, opId, spec) {
   const idempotent = method === 'get' || method === 'put' || method === 'patch' || IDEMPOTENT_POSTS.has(opId);
   // Service paths stay out of tool source (the boundary scan forbids them); the tool name says which operation it is.
   const words = [op.summary, op.description].filter(Boolean).map((t) => Spec.short(String(t).replace(/\s*`?(?:\b(?:GET|POST|PUT|PATCH|DELETE)\s+)?\/v1\/[^\s`),]*`?/g, ' this API').replace(/\s+/g, ' '), 420)).map((t) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(' ');
-  const kind = readOnly ? 'Read-only.' : 'Safe write: creates, updates, queues or starts work; never deletes anything.';
+  const kind = readOnly ? 'Read-only.'
+    : OPEN_WORLD.has(opId) ? 'Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.'
+      : 'Safe write: creates, updates, queues or starts work; never deletes anything.';
   return `  operationTool({
     service: ${lit(service)},
     operation: ${lit(opId)},

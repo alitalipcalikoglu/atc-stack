@@ -100,7 +100,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-status",
     operation: "atc-status.monitors.upsert",
-    description: "Create a monitor or change it (write). Omitted fields keep their value (defaults on create - GET, every 60 s, 5 s timeout, expect 200, 2 failures, not public). `url` is required on create; the URL of a seeded monitor cannot be changed. A new monitor, a new URL or interval, or unpausing checks at once. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a monitor or change it (write). Omitted fields keep their value (defaults on create - GET, every 60 s, 5 s timeout, expect 200, 2 failures, not public). `url` is required on create; the URL of a seeded monitor cannot be changed. A new monitor, a new URL or interval, or unpausing checks at once. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^[a-z0-9][a-z0-9-]{0,63}$", 'u')),
       name: z.string().min(1).max(100).optional(),

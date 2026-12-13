@@ -68,7 +68,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-payments",
     operation: "atc-payments.payments.create",
-    description: "Create a payment (write; Idempotency-Key required). Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays). Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a payment (write; Idempotency-Key required). Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays). Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       idempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')),
       amount: z.number().int().min(1).max(99999999).describe("Minor units (cents). Between MIN_AMOUNT and MAX_AMOUNT."),
@@ -83,7 +83,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-payments",
     operation: "atc-payments.payments.sync",
-    description: "Read the payment from Stripe and apply its status and refunds (write). For missed webhooks. The same state machine applies; `changed` says whether the status moved. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Read the payment from Stripe and apply its status and refunds (write). For missed webhooks. The same state machine applies; `changed` says whether the status moved. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^pay_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')),
     },

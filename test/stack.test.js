@@ -128,7 +128,8 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual([env('atc-media').ADMIN_KEYS, env('atc-media').KEY_MAX_UPLOAD_BYTES], ['atc-console', 'atc-backup:1073741824,atc-export:268435456'], 'the console sees every media file; backups and exports may upload large files');
   assert.match(env('atc-queue').PUSH_SECRETS_KEY, /^[0-9a-f]{64}$/, 'queue push delivery is on');
   assert.deepEqual([env('atc-queue').PUSH_ALLOW_HTTP, env('atc-queue').PUSH_ALLOW_PRIVATE], ['false', 'false'], 'no private push targets in the local stack');
-  assert.equal(env('atc-status').STATUS_PUBLIC_URL, env('atc-export').SOURCE_STATUS_URL, 'subscriber mails link the status service');
+  assert.equal(env('atc-status').STATUS_PUBLIC_URL, 'http://127.0.0.1:3000', 'subscriber mails link the public status page, which the gateway serves under /status');
+  assert.deepEqual(JSON.parse(written['atc-gateway/routes.json']).routes.find((/** @type {{ id: string }} */ r) => r.id === 'status-page').methods, ['GET', 'HEAD', 'POST', 'OPTIONS'], 'the subscription form and the confirm/unsubscribe links post through the gateway');
   const contentKeys = keys('atc-content', 'CONTENT_API_KEYS');
   assert.deepEqual([env('atc-console').CONTENT_API_KEY, contentKeys['atc-console'].role, contentKeys['atc-gateway'].role, env('atc-gateway').CONTENT_API_KEY, env('atc-content').CONTENT_PUBLIC_BUNDLES, auditKeys['atc-content'].role], [contentKeys['atc-console'].secret, '', 'read:public', contentKeys['atc-gateway'].secret, 'false', 'write'], 'console edits content, gateway only reads bundles, and only of the public namespace');
   assert.deepEqual(Object.keys(keys('atc-search', 'SEARCH_API_KEYS')), ['atc-console'], 'template placeholders dropped');
@@ -223,8 +224,26 @@ test('server mode keeps secure defaults and operator URLs', async () => {
   writeFileSync(join(root2, 'atc-console', 'server.mjs'), '// canonical adapter-node wrapper\n');
   mkdirSync(join(root2, 'atc-console', 'build'), { recursive: true }); writeFileSync(join(root2, 'atc-console', 'build', 'handler.js'), '// adapter-node handler\n');
   writeFileSync(join(root2, 'atc-media', '.env'), 'PORT=3003\nHOST=0.0.0.0\nPUBLIC_BASE_URL=https://media.mysite.com\nMEDIA_API_KEYS=shop:' + 's'.repeat(64) + '\nSIGNING_SECRET=' + 'a'.repeat(64) + '\nCORS_ORIGINS=https://mysite.com\n');
-  const ctx = new SetupContext({ root: root2, host: '10.0.0.5', local: false, run: async () => {} });
+  // An operator's routes.json from an earlier release: edited hosts, one custom route, and none of the routes later releases added.
+  const operatorRoutes = { jwt: { jwksUrl: 'https://auth.mysite.com/.well-known/jwks.json', issuer: 'https://api.mysite.com', audience: 'shop' }, routes: [
+    { id: 'auth-public', pathPrefix: '/api/auth/', stripPrefix: '/api/auth', upstreams: ['https://auth.mysite.com'], methods: ['POST', 'OPTIONS'], injectApiKey: 'AUTH_API_KEY', rateLimit: 30 },
+    { id: 'shop-api', pathPrefix: '/api/shop/', upstreams: ['https://shop.internal'], auth: 'user' },
+  ] };
+  writeFileSync(join(root2, 'atc-gateway', 'routes.json'), JSON.stringify(operatorRoutes));
+  /** @type {string[]} */ const logged = [];
+  const ctx = new SetupContext({ root: root2, host: '10.0.0.5', local: false, run: async () => {}, log: (l) => logged.push(l) });
   await ctx.compute();
+  const merged = JSON.parse(ctx.files.get('atc-gateway')?.['routes.json'] ?? '{}');
+  assert.deepEqual(merged.jwt, operatorRoutes.jwt, 'the operator jwt block is kept');
+  assert.deepEqual(merged.routes.slice(0, 2), operatorRoutes.routes, 'existing routes keep the operator values, in their order');
+  assert.deepEqual(merged.routes.slice(2).map((/** @type {{ id: string }} */ r) => r.id), ['media-user', 'media-files', 'content-bundles', 'jwks', 'status-page', 'payments-webhooks'], 'routes this release knows and the file lacks are appended');
+  assert.ok(logged.some((l) => l.startsWith('atc-gateway: routes.json gains 6 route(s)') && l.includes('status-page')), 'the operator is told what was added');
+  writeFileSync(join(root2, 'atc-gateway', 'routes.json'), JSON.stringify(merged));
+  /** @type {string[]} */ const loggedAgain = [];
+  const again = new SetupContext({ root: root2, host: '10.0.0.5', local: false, run: async () => {}, log: (l) => loggedAgain.push(l) });
+  await again.compute();
+  assert.equal(loggedAgain.some((l) => l.includes('routes.json gains')), false, 'nothing to add, nothing to say');
+  assert.equal(again.files.get('atc-gateway')?.['routes.json'], `${JSON.stringify(merged, null, 2)}\n`, 'a complete file is written back unchanged');
   assert.equal(ctx.env('atc-media').get('PUBLIC_BASE_URL'), 'https://media.mysite.com');
   assert.equal(ctx.env('atc-media').get('SIGNING_SECRET'), 'a'.repeat(64));
   assert.equal(ctx.env('atc-media').get('CORS_ORIGINS'), 'https://mysite.com');
@@ -292,6 +311,25 @@ test('keys: list shows holders and roles without secrets; rotate replaces one ke
   assert.equal(after.media, after.gateway, 'issuer and holder agree on the new secret');
   assert.equal(secretOf('atc-audit', 'AUDIT_API_KEYS', 'atc-gateway'), before.audit, 'other keys keep their secret');
   await assert.rejects(stack.rotateKey({ issuer: 'atc-media', holder: 'nobody' }), /no key for "nobody"/);
+
+  // --expires sets the suffix on the rotated key only; --all rotates every holder and names the ones the stack does not write.
+  const dated = await stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', expires: '2027-06-30' });
+  assert.deepEqual(dated.holders, ['atc-gateway']);
+  assert.equal(stack.listKeys().find((k) => k.issuer === 'atc-media' && k.holder === 'atc-gateway')?.expires, '2027-06-30');
+  assert.equal(stack.listKeys().find((k) => k.issuer === 'atc-media' && k.holder === 'atc-render')?.expires, null);
+  const mediaKeys = () => (EnvFile.load(join(root, 'atc-media', '.env')).get('MEDIA_API_KEYS') ?? '').split(',').map((e) => SetupContext.parseKey(e));
+  // An external caller the operator added by hand: rotated too, but nobody's .env to write it to.
+  const mediaEnv = EnvFile.load(join(root, 'atc-media', '.env'));
+  mediaEnv.set('MEDIA_API_KEYS', `${mediaEnv.get('MEDIA_API_KEYS')},shop:${'5'.repeat(64)}:read@2027-01-31`).save(join(root, 'atc-media', '.env'));
+  const beforeAll = mediaKeys();
+  const all = await stack.rotateKey({ issuer: 'atc-media', all: true });
+  assert.deepEqual(all.holders, beforeAll.map((k) => k.holder));
+  assert.deepEqual(all.unmanaged, ['shop'], 'the template holder is not a stack service: the operator hands its secret out');
+  const afterAll = mediaKeys();
+  assert.ok(afterAll.every((k, i) => k.secret !== beforeAll[i].secret && k.holder === beforeAll[i].holder && k.role === beforeAll[i].role && k.expires === beforeAll[i].expires), 'every secret changed, nothing else did');
+  assert.equal(gateway(), afterAll.find((k) => k.holder === 'atc-gateway')?.secret, 'the gateway got its new secret');
+  assert.equal(EnvFile.load(join(root, 'atc-render', '.env')).get('MEDIA_API_KEY'), afterAll.find((k) => k.holder === 'atc-render')?.secret, 'so did render');
+  await assert.rejects(stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', expires: '2027-13-01' }), /calendar date/);
 });
 
 test('issue keeps an operator-set @YYYY-MM-DD expiry; a role-less dated entry yields the bare secret; rekey replaces only the secret', async () => {

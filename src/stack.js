@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
@@ -87,15 +87,21 @@ export class Stack {
   }
 
   /**
-   * Replace the key `holder` uses to call `issuer` with a new secret, everywhere it is written (the
-   * issuer's key list, the holder's `.env`, the MCP files). The old secret stops working once both
-   * services are restarted (`npm run up`). Use it when a key leaked or a person left.
-   * @param {{ issuer: string, holder: string, host?: string }} o
+   * Give the key `holder` uses to call `issuer` a new secret everywhere it is written (the issuer's
+   * key list, the holder's `.env`, the MCP files); role, scopes and expiry stay. `all` rotates every
+   * key the issuer has; `expires` sets (or with `null` removes) the `@YYYY-MM-DD` expiry on the
+   * rotated keys. The old secret stops working once both services are restarted (`npm run up`).
+   * Holders the manifest does not know (an external caller the operator added) get their new secret
+   * only in the issuer's list; they are returned as `unmanaged` so the operator hands it out.
+   * @param {{ issuer: string, holder?: string, all?: boolean, expires?: string|null, host?: string }} o
+   * @returns {Promise<{ changed: string[], holders: string[], unmanaged: string[] }>}
    */
-  async rotateKey({ issuer, holder, host = '127.0.0.1' }) {
+  async rotateKey({ issuer, holder, all = false, expires, host = '127.0.0.1' }) {
     const ctx = new SetupContext({ root: this.root, host, local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
     const before = new Map(SERVICES.map((s) => [s.id, ctx.env(s.id).toString()]));
-    if (!ctx.revoke(issuer, holder)) throw new Error(`${issuer} has no key for "${holder}"; see "npm run keys"`);
+    const holders = all ? ctx.holdersOf(issuer) : holder ? [holder] : [];
+    if (!holders.length) throw new Error(all ? `${issuer} has issued no keys` : 'name a holder or pass --all');
+    for (const h of holders) if (!ctx.rekey(issuer, h, { expires })) throw new Error(`${issuer} has no key for "${h}"; see "npm run keys"`);
     await ctx.compute();
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
@@ -107,7 +113,8 @@ export class Stack {
       changed.push(id);
     });
     mcp.write(mcpEnv);
-    return { changed };
+    const unmanaged = holders.filter((h) => h !== McpConfig.HOLDER && !SERVICES.some((s) => s.id === h));
+    return { changed, holders, unmanaged };
   }
 
   /** Who may call which service, with roles and expiry; no secrets. @param {{ host?: string }} [o] */
@@ -368,13 +375,28 @@ export class Stack {
    * Snapshot every stateful service's database plus the non-database state a database restore
    * alone cannot reconstruct (media's blob storage, auth's JWT keys, gateway's routes.json,
    * console's services.json). Safe to run against a live stack — no service is stopped.
-   * @param {{ dir?: string }} [o]
+   * @param {{ dir?: string, keep?: number }} [o] `keep`: afterwards, delete the oldest snapshots under
+   *   `<root>/backups` so that at most `keep` remain (only snapshots this command named by timestamp;
+   *   an explicit `dir` is never pruned and disables pruning for that run).
    */
-  async backup({ dir } = {}) {
+  async backup({ dir, keep } = {}) {
     const snapshot = new Snapshot({ root: this.root, exec: this.exec, log: this.log });
     const { dir: written, manifest } = await snapshot.create({ dir });
     this.log(`backup written to ${written} (${manifest.entries.length} items)`);
-    return { dir: written, manifest };
+    /** @type {string[]} */ const pruned = [];
+    if (keep !== undefined && dir === undefined) {
+      if (!Number.isInteger(keep) || keep < 1) throw new Error('--keep must be a whole number of snapshots to keep, at least 1');
+      const base = join(this.root, 'backups');
+      const snapshots = readdirSync(base, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && existsSync(join(base, e.name, 'manifest.json')) && Snapshot.isTimestampName(e.name))
+        .map((e) => e.name).sort();
+      for (const name of snapshots.slice(0, Math.max(0, snapshots.length - keep))) {
+        rmSync(join(base, name), { recursive: true, force: true });
+        pruned.push(join(base, name));
+        this.log(`pruned ${join(base, name)}`);
+      }
+    }
+    return { dir: written, manifest, pruned };
   }
 
   /**

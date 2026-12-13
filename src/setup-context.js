@@ -212,7 +212,26 @@ export class SetupContext {
    */
   gatewayRoutes() {
     const existing = join(this.dir('atc-gateway'), 'routes.json');
-    if (existsSync(existing) && !this.local) return JSON.parse(readFileSync(existing, 'utf8'));
+    const defaults = this.#defaultRoutes();
+    if (!existsSync(existing) || this.local) return defaults;
+    // A server's routes.json is operator-owned: hosts, limits and extra routes stay as written.
+    // Routes a later release adds are appended under their default shape and named, so an
+    // upgraded server does not silently miss a route the new services need.
+    const current = /** @type {GatewayRoutes} */ (JSON.parse(readFileSync(existing, 'utf8')));
+    const routes = Array.isArray(current.routes) ? [...current.routes] : [];
+    const have = new Set(routes.map((r) => r.id));
+    const added = defaults.routes.filter((r) => !have.has(r.id));
+    if (!added.length) return current;
+    this.log(`atc-gateway: routes.json gains ${added.length} route(s) this release adds: ${added.map((r) => r.id).join(', ')}; review their upstreams, methods and limits in atc-gateway/routes.json before relying on them`);
+    return { ...current, routes: [...routes, ...added] };
+  }
+
+  /**
+   * @typedef {{ jwt: { jwksUrl: string, issuer: string, audience: string }, routes: ({ id: string } & Record<string, unknown>)[] }} GatewayRoutes
+   */
+
+  /** The routes a fresh stack writes. @returns {GatewayRoutes} */
+  #defaultRoutes() {
     return {
       jwt: { jwksUrl: `${this.url('atc-auth')}/.well-known/jwks.json`, issuer: this.url('atc-gateway'), audience: this.env('atc-auth').get('JWT_AUDIENCE') || 'app' },
       routes: [
@@ -223,7 +242,8 @@ export class SetupContext {
         { id: 'media-files', pathPrefix: '/files/', upstreams: [this.url('atc-media')], methods: ['GET', 'HEAD', 'OPTIONS'], cors: ['*'], rateLimit: 1200, timeoutMs: 120000 },
         { id: 'content-bundles', pathPrefix: '/api/content/v1/bundles/', stripPrefix: '/api/content', upstreams: [this.url('atc-content')], methods: ['GET', 'HEAD', 'OPTIONS'], injectApiKey: 'CONTENT_API_KEY', cors: ['*'], rateLimit: 600 },
         { id: 'jwks', pathPrefix: '/.well-known/jwks.json', upstreams: [this.url('atc-auth')], methods: ['GET', 'HEAD'] },
-        { id: 'status-page', pathPrefix: '/status', upstreams: [this.url('atc-status')], methods: ['GET', 'HEAD'], rateLimit: 600 },
+        // The public status page plus its subscription form and confirm/unsubscribe links (POST); STATUS_PUBLIC_URL points here.
+        { id: 'status-page', pathPrefix: '/status', upstreams: [this.url('atc-status')], methods: ['GET', 'HEAD', 'POST', 'OPTIONS'], rateLimit: 600, bodyLimit: 4096 },
         // Stripe calls this; the Stripe signature authenticates it, so no key is injected.
         { id: 'payments-webhooks', pathPrefix: '/api/payments/v1/webhooks/', stripPrefix: '/api/payments', upstreams: [this.url('atc-payments')], methods: ['POST'], bodyLimit: 262144, rateLimit: 600 },
       ],
