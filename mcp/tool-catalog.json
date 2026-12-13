@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 748,
+  "totalOperations": 788,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -1314,6 +1314,53 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-content.comments.create",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.comments.delete",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments/{third}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.comments.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.info.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/info",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-content.keys.delete",
       "method": "DELETE",
       "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}",
@@ -1338,11 +1385,35 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-content.keys.history",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/history",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-content.keys.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys",
       "flags": [
         "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.keys.translate",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/mt",
+      "flags": [
+        "MUTATION",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
@@ -1446,6 +1517,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-content.releases.diff",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/releases/{sub}/diff/{third}",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-content.releases.get",
       "method": "GET",
       "path": "/api/services/{sid}/atc-content/namespaces/{id}/releases/{sub}",
@@ -1494,9 +1577,45 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-content.reviews.assign",
+      "method": "PATCH",
+      "path": "/api/services/{sid}/atc-content/namespaces/{id}/reviews/{sub}",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.reviews.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/reviews",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-content.stats.get",
       "method": "GET",
       "path": "/api/services/{sid}/atc-content/stats",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-content.tm.search",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-content/tm",
       "flags": [
         "READ_SAFE",
         "OPERATOR",
@@ -1630,6 +1749,66 @@
       "operationId": "atc-console.atc-export.exports.retry",
       "method": "POST",
       "path": "/api/services/{sid}/atc-export/exports/{id}/retry",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-export.schedules.create",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-export/schedules",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-export.schedules.delete",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-export/schedules/{id}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-export.schedules.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-export/schedules/{id}",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-export.schedules.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-export/schedules",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-export.schedules.update",
+      "method": "PATCH",
+      "path": "/api/services/{sid}/atc-export/schedules/{id}",
       "flags": [
         "MUTATION",
         "OPERATOR",
@@ -3267,6 +3446,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-render.templates.preview",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-render/templates/{id}/preview",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-render.templates.update",
       "method": "PATCH",
       "path": "/api/services/{sid}/atc-render/templates/{id}",
@@ -3606,6 +3797,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-search.indexes.integrity",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-search/indexes/{id}/integrity",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-search.indexes.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-search/indexes",
@@ -3618,9 +3821,45 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-search.indexes.optimize",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-search/indexes/{id}/optimize",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-search.indexes.search",
       "method": "POST",
       "path": "/api/services/{sid}/atc-search/indexes/{id}/search",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-search.indexes.stopwords",
+      "method": "PUT",
+      "path": "/api/services/{sid}/atc-search/indexes/{id}/stopwords",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-search.indexes.synonyms",
+      "method": "PUT",
+      "path": "/api/services/{sid}/atc-search/indexes/{id}/synonyms",
       "flags": [
         "MUTATION",
         "OPERATOR",
@@ -4431,6 +4670,36 @@
     },
     {
       "service": "atc-content",
+      "operationId": "atc-content.comments.create",
+      "method": "POST",
+      "path": "/v1/namespaces/{ns}/keys/{key}/comments",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.comments.delete",
+      "method": "DELETE",
+      "path": "/v1/namespaces/{ns}/keys/{key}/comments/{id}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.comments.list",
+      "method": "GET",
+      "path": "/v1/namespaces/{ns}/keys/{key}/comments",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
       "operationId": "atc-content.health.get",
       "method": "GET",
       "path": "/health",
@@ -4466,6 +4735,16 @@
       "operationId": "atc-content.keys.get",
       "method": "GET",
       "path": "/v1/namespaces/{ns}/keys/{key}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.keys.history",
+      "method": "GET",
+      "path": "/v1/namespaces/{ns}/keys/{key}/history",
       "flags": [
         "READ_SAFE"
       ],
@@ -4595,6 +4874,16 @@
     },
     {
       "service": "atc-content",
+      "operationId": "atc-content.releases.diff",
+      "method": "GET",
+      "path": "/v1/namespaces/{ns}/releases/{a}/diff/{b}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
       "operationId": "atc-content.releases.get",
       "method": "GET",
       "path": "/v1/namespaces/{ns}/releases/{number}",
@@ -4635,9 +4924,39 @@
     },
     {
       "service": "atc-content",
+      "operationId": "atc-content.reviews.assign",
+      "method": "PATCH",
+      "path": "/v1/namespaces/{ns}/reviews/{id}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.reviews.list",
+      "method": "GET",
+      "path": "/v1/reviews",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
       "operationId": "atc-content.stats.get",
       "method": "GET",
       "path": "/v1/stats",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.tm.search",
+      "method": "GET",
+      "path": "/v1/tm",
       "flags": [
         "READ_SAFE"
       ],
@@ -4658,6 +4977,16 @@
       "operationId": "atc-content.translations.import",
       "method": "POST",
       "path": "/v1/namespaces/{ns}/import",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-content",
+      "operationId": "atc-content.translations.mt",
+      "method": "POST",
+      "path": "/v1/namespaces/{ns}/keys/{key}/mt",
       "flags": [
         "MUTATION"
       ],
@@ -4795,6 +5124,56 @@
       "flags": [
         "READ_SAFE",
         "OPERATOR"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-export",
+      "operationId": "atc-export.schedules.create",
+      "method": "POST",
+      "path": "/v1/schedules",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-export",
+      "operationId": "atc-export.schedules.delete",
+      "method": "DELETE",
+      "path": "/v1/schedules/{id}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-export",
+      "operationId": "atc-export.schedules.get",
+      "method": "GET",
+      "path": "/v1/schedules/{id}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-export",
+      "operationId": "atc-export.schedules.list",
+      "method": "GET",
+      "path": "/v1/schedules",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-export",
+      "operationId": "atc-export.schedules.update",
+      "method": "PATCH",
+      "path": "/v1/schedules/{id}",
+      "flags": [
+        "MUTATION"
       ],
       "exposed": true
     },
@@ -6885,6 +7264,16 @@
     },
     {
       "service": "atc-render",
+      "operationId": "atc-render.jobs.url",
+      "method": "GET",
+      "path": "/v1/renders/{id}/url",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-render",
       "operationId": "atc-render.metrics.get",
       "method": "GET",
       "path": "/metrics",
@@ -6984,6 +7373,16 @@
         "READ_SAFE"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-render",
+      "operationId": "atc-render.templates.preview",
+      "method": "POST",
+      "path": "/v1/templates/{name}/preview",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-render",
@@ -7348,6 +7747,16 @@
     },
     {
       "service": "atc-search",
+      "operationId": "atc-search.indexes.integrity",
+      "method": "GET",
+      "path": "/v1/indexes/{name}/integrity",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-search",
       "operationId": "atc-search.indexes.list",
       "method": "GET",
       "path": "/v1/indexes",
@@ -7358,9 +7767,39 @@
     },
     {
       "service": "atc-search",
+      "operationId": "atc-search.indexes.optimize",
+      "method": "POST",
+      "path": "/v1/indexes/{name}/optimize",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-search",
       "operationId": "atc-search.indexes.patch",
       "method": "PATCH",
       "path": "/v1/indexes/{name}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-search",
+      "operationId": "atc-search.indexes.stopwords",
+      "method": "PUT",
+      "path": "/v1/indexes/{name}/stopwords",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-search",
+      "operationId": "atc-search.indexes.synonyms",
+      "method": "PUT",
+      "path": "/v1/indexes/{name}/synonyms",
       "flags": [
         "MUTATION"
       ],
@@ -8438,7 +8877,14 @@
         "atc-content.namespaces.create",
         "atc-content.namespaces.update",
         "atc-content.locales.upsert",
-        "atc-content.keys.upsert"
+        "atc-content.keys.upsert",
+        "atc-content.keys.history",
+        "atc-content.comments.list",
+        "atc-content.reviews.list",
+        "atc-content.releases.diff",
+        "atc-content.tm.search",
+        "atc-content.comments.create",
+        "atc-content.reviews.assign"
       ],
       "excluded": [
         {
@@ -8473,6 +8919,18 @@
             "atc-content.translations.export"
           ],
           "reason": "Bulk file download; read keys with keys.list."
+        },
+        {
+          "ops": [
+            "atc-content.comments.delete"
+          ],
+          "reason": "Irreversible; deleting a comment is limited to its author or an admin, a human call."
+        },
+        {
+          "ops": [
+            "atc-content.translations.mt"
+          ],
+          "reason": "Sends source text to the external machine-translation provider (MT_URL) and stores pending values; the console does it."
         }
       ]
     },
@@ -8484,7 +8942,11 @@
         "atc-export.stats.get",
         "atc-export.exports.download",
         "atc-export.exports.create",
-        "atc-export.exports.retry"
+        "atc-export.exports.retry",
+        "atc-export.schedules.list",
+        "atc-export.schedules.get",
+        "atc-export.schedules.create",
+        "atc-export.schedules.update"
       ],
       "excluded": [
         {
@@ -8493,6 +8955,12 @@
             "atc-export.exports.delete"
           ],
           "reason": "Cancel and delete discard work and files irreversibly."
+        },
+        {
+          "ops": [
+            "atc-export.schedules.delete"
+          ],
+          "reason": "Irreversible; a schedule can be paused with schedules.update (enabled: false) instead."
         }
       ]
     },
@@ -8853,7 +9321,8 @@
         "atc-render.fonts.list",
         "atc-render.jobs.list",
         "atc-render.jobs.get",
-        "atc-render.jobs.create"
+        "atc-render.jobs.create",
+        "atc-render.jobs.url"
       ],
       "excluded": [
         {
@@ -8873,6 +9342,12 @@
             "atc-render.templates.delete"
           ],
           "reason": "Irreversible."
+        },
+        {
+          "ops": [
+            "atc-render.templates.preview"
+          ],
+          "reason": "Renders arbitrary data through a template and returns the PDF bytes, like render.preview; the console does it and render.create stores the document instead."
         },
         {
           "ops": [
@@ -8932,7 +9407,10 @@
         "atc-search.stats.get",
         "atc-search.indexes.create",
         "atc-search.indexes.patch",
-        "atc-search.documents.upsert"
+        "atc-search.documents.upsert",
+        "atc-search.indexes.integrity",
+        "atc-search.indexes.synonyms",
+        "atc-search.indexes.stopwords"
       ],
       "excluded": [
         {
@@ -8942,6 +9420,12 @@
             "atc-search.documents.delete"
           ],
           "reason": "Irreversible."
+        },
+        {
+          "ops": [
+            "atc-search.indexes.optimize"
+          ],
+          "reason": "Admin-only and blocks writes to every index (one FTS table) while it runs; the console or the nightly option does it."
         },
         {
           "ops": [

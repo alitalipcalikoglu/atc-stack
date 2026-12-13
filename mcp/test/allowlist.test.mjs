@@ -23,7 +23,7 @@ const HAND_TOOL_NAMES = [
 ];
 // Every other tool is named after the operation it calls, exactly as tool-policy.mjs lists it.
 const EXPECTED_TOOL_NAMES = [...HAND_TOOL_NAMES, ...Object.values(POLICY).flatMap((p) => p.tools).filter((id) => !HAND_WRITTEN_OPERATIONS.has(id))].sort();
-const EXPECTED_COUNT = 176;
+const EXPECTED_COUNT = 191;
 
 test('exposed tools are exactly the hand-written ones plus the policy\'s operations (count pinned)', () => {
   const actual = TOOLS.map((t) => t.name).sort();
@@ -133,4 +133,19 @@ test('every write with an external side effect is annotated openWorldHint:true a
     if (!t.annotations.openWorldHint) continue;
     assert.match(t.description, /external side effect|email for delivery/i, `${t.name} must say that it reaches outside the platform`);
   }
+});
+
+test('v1.40: new read and safe-write tools are exposed; destructive, admin-blocking and outbound-provider operations stay excluded', () => {
+  const get = (/** @type {string} */ name) => TOOLS.find((t) => t.name === name);
+  for (const id of ['atc-search.indexes.integrity', 'atc-content.keys.history', 'atc-content.comments.list', 'atc-content.reviews.list', 'atc-content.releases.diff', 'atc-content.tm.search', 'atc-export.schedules.list', 'atc-export.schedules.get', 'atc-render.jobs.url']) {
+    assert.ok(get(id)?.annotations?.readOnlyHint, `${id} must be a read tool`);
+  }
+  for (const id of ['atc-content.comments.create', 'atc-content.reviews.assign', 'atc-export.schedules.create', 'atc-export.schedules.update', 'atc-search.indexes.synonyms', 'atc-search.indexes.stopwords']) {
+    const t = get(id);
+    assert.ok(t && !t.annotations.readOnlyHint && !t.annotations.destructiveHint, `${id} must be a non-destructive write tool`);
+  }
+  for (const id of ['atc-search.indexes.optimize', 'atc-content.comments.delete', 'atc-content.translations.mt', 'atc-content.translations.import', 'atc-export.schedules.delete', 'atc-render.jobs.cancel', 'atc-render.templates.preview']) {
+    assert.ok(!TOOLS.some((t) => t.operations.includes(id)), `${id} must stay excluded`);
+  }
+  assert.ok(get('atc-export.schedules.create')?.description.includes('deleting is not available'));
 });

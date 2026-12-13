@@ -24,6 +24,10 @@ export const OVERRIDES = {
   'atc-webhook-out.subscriptions.patch': { output: withoutSecrets },
   // The PDF is stored in atc-media; the result is the file reference, never the bytes.
   'atc-render.render.create': { omit: ['store'], body: { store: true }, description: 'The document is always stored in atc-media; the result references the stored file.' },
+  // PUT replaces the whole list; read the current one first (indexes.get) so it can be restored with another PUT.
+  'atc-search.indexes.synonyms': { description: 'Replaces the whole synonym list of the index; read the current one with indexes.get first so it can be restored.' },
+  'atc-search.indexes.stopwords': { description: 'Replaces the whole stop-word list of the index; read the current one with indexes.get first so it can be restored.' },
+  'atc-export.schedules.create': { description: 'Creates a recurring export (cron in UTC). Personal-data sources need an admin key. Pause it with schedules.update (enabled: false); deleting is not available here.' },
   'atc-export.exports.download': { description: 'Returns a short-lived signed URL, not the file.' },
   // Off-session charging (customerId + paymentMethodId) and manual authorisation move or hold real
   // money with no browser step; they stay out of the tool like capture and refunds (tool-policy.mjs).

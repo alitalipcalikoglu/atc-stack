@@ -58,18 +58,23 @@ export const POLICY = {
     ],
   },
   'atc-content': {
-    tools: ['atc-content.namespaces.list', 'atc-content.namespaces.get', 'atc-content.keys.list', 'atc-content.keys.get', 'atc-content.releases.list', 'atc-content.releases.get', 'atc-content.stats.get', 'atc-content.bundles.get', 'atc-content.namespaces.create', 'atc-content.namespaces.update', 'atc-content.locales.upsert', 'atc-content.keys.upsert'],
+    tools: ['atc-content.namespaces.list', 'atc-content.namespaces.get', 'atc-content.keys.list', 'atc-content.keys.get', 'atc-content.releases.list', 'atc-content.releases.get', 'atc-content.stats.get', 'atc-content.bundles.get', 'atc-content.namespaces.create', 'atc-content.namespaces.update', 'atc-content.locales.upsert', 'atc-content.keys.upsert', 'atc-content.keys.history', 'atc-content.comments.list', 'atc-content.reviews.list', 'atc-content.releases.diff', 'atc-content.tm.search', 'atc-content.comments.create', 'atc-content.reviews.assign'],
     excluded: [
       { ops: ['atc-content.values.review'], reason: "Approving translations is a reviewer's judgement; four eyes by design." },
       { ops: ['atc-content.namespaces.delete', 'atc-content.locales.delete', 'atc-content.keys.delete'], reason: 'Deletes are irreversible.' },
       { ops: ['atc-content.releases.publish', 'atc-content.releases.rollback'], reason: 'Changes what every end user is served at once; a human decision in the console.' },
       { ops: ['atc-content.translations.import'], reason: 'Bulk overwrite of a whole locale; not undoable key by key.' },
       { ops: ['atc-content.translations.export'], reason: 'Bulk file download; read keys with keys.list.' },
+      { ops: ['atc-content.comments.delete'], reason: 'Irreversible; deleting a comment is limited to its author or an admin, a human call.' },
+      { ops: ['atc-content.translations.mt'], reason: 'Sends source text to the external machine-translation provider (MT_URL) and stores pending values; the console does it.' },
     ],
   },
   'atc-export': {
-    tools: ['atc-export.sources.list', 'atc-export.exports.list', 'atc-export.exports.get', 'atc-export.stats.get', 'atc-export.exports.download', 'atc-export.exports.create', 'atc-export.exports.retry'],
-    excluded: [{ ops: ['atc-export.exports.cancel', 'atc-export.exports.delete'], reason: 'Cancel and delete discard work and files irreversibly.' }],
+    tools: ['atc-export.sources.list', 'atc-export.exports.list', 'atc-export.exports.get', 'atc-export.stats.get', 'atc-export.exports.download', 'atc-export.exports.create', 'atc-export.exports.retry', 'atc-export.schedules.list', 'atc-export.schedules.get', 'atc-export.schedules.create', 'atc-export.schedules.update'],
+    excluded: [
+      { ops: ['atc-export.exports.cancel', 'atc-export.exports.delete'], reason: 'Cancel and delete discard work and files irreversibly.' },
+      { ops: ['atc-export.schedules.delete'], reason: 'Irreversible; a schedule can be paused with schedules.update (enabled: false) instead.' },
+    ],
   },
   'atc-flags': {
     tools: ['atc-flags.environments.list', 'atc-flags.flags.list', 'atc-flags.flags.get', 'atc-flags.flags.getHistory', 'atc-flags.history.list', 'atc-flags.envs.get', 'atc-flags.stats.get', 'atc-flags.evaluate.post', 'atc-flags.flags.create', 'atc-flags.flags.patch', 'atc-flags.changes.list', 'atc-flags.segments.list', 'atc-flags.segments.get'],
@@ -139,11 +144,12 @@ export const POLICY = {
     ],
   },
   'atc-render': {
-    tools: ['atc-render.templates.list', 'atc-render.templates.get', 'atc-render.versions.get', 'atc-render.stats.get', 'atc-render.templates.create', 'atc-render.templates.update', 'atc-render.versions.create', 'atc-render.render.create', 'atc-render.fonts.list', 'atc-render.jobs.list', 'atc-render.jobs.get', 'atc-render.jobs.create'],
+    tools: ['atc-render.templates.list', 'atc-render.templates.get', 'atc-render.versions.get', 'atc-render.stats.get', 'atc-render.templates.create', 'atc-render.templates.update', 'atc-render.versions.create', 'atc-render.render.create', 'atc-render.fonts.list', 'atc-render.jobs.list', 'atc-render.jobs.get', 'atc-render.jobs.create', 'atc-render.jobs.url'],
     excluded: [
       { ops: ['atc-render.jobs.pdf'], reason: 'Returns the PDF bytes; jobs.get reports the outcome.' },
       { ops: ['atc-render.jobs.cancel'], reason: 'Irreversible, like the scheduler and export cancels.' },
       { ops: ['atc-render.templates.delete'], reason: 'Irreversible.' },
+      { ops: ['atc-render.templates.preview'], reason: 'Renders arbitrary data through a template and returns the PDF bytes, like render.preview; the console does it and render.create stores the document instead.' },
       { ops: ['atc-render.render.preview'], reason: 'Returns the PDF bytes; render.create stores the document and returns a reference instead.' },
     ],
   },
@@ -156,9 +162,10 @@ export const POLICY = {
     ],
   },
   'atc-search': {
-    tools: ['atc-search.indexes.list', 'atc-search.indexes.get', 'atc-search.query.get', 'atc-search.query.post', 'atc-search.suggest', 'atc-search.documents.get', 'atc-search.documents.browse', 'atc-search.stats.get', 'atc-search.indexes.create', 'atc-search.indexes.patch', 'atc-search.documents.upsert'],
+    tools: ['atc-search.indexes.list', 'atc-search.indexes.get', 'atc-search.query.get', 'atc-search.query.post', 'atc-search.suggest', 'atc-search.documents.get', 'atc-search.documents.browse', 'atc-search.stats.get', 'atc-search.indexes.create', 'atc-search.indexes.patch', 'atc-search.documents.upsert', 'atc-search.indexes.integrity', 'atc-search.indexes.synonyms', 'atc-search.indexes.stopwords'],
     excluded: [
       { ops: ['atc-search.indexes.delete', 'atc-search.indexes.clear', 'atc-search.documents.delete'], reason: 'Irreversible.' },
+      { ops: ['atc-search.indexes.optimize'], reason: 'Admin-only and blocks writes to every index (one FTS table) while it runs; the console or the nightly option does it.' },
       { ops: ['atc-search.contentSync.run'], reason: 'Replaces every document of a mirror index; the content events keep it current.' },
       { ops: ['atc-search.hooks.webhookOut'], reason: 'Signed delivery endpoint for atc-webhook-out.' },
     ],

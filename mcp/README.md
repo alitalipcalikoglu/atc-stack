@@ -23,7 +23,7 @@ future edit that reintroduces one of these is a failing test, not a design doc n
 
 ## One server, explicit tool list, default deny
 
-This is **not** an API mirror. Of the platform's 748 canonical operations, **176 tools** are exposed (see "Available tools"). The scope, decided for the `1.39.0` suite:
+This is **not** an API mirror. Of the platform's 788 canonical operations, **191 tools** are exposed (see "Available tools"). The scope, decided for the `1.39.0` suite:
 
 - **Every service gets read tools plus safe writes**: create and update, enqueue, publish, start an export, render a stored document, create a monitor, create a payment intent, and similar calls that either can be undone by another safe call or only queue/start work.
 - **Nothing destructive or irreversible**: no delete, purge, clear, refund, cancel, restore, revoke, rotate, reset, key or role changes, dead-letter purge, and nothing that re-sends mail or deliveries. Every tool declares `destructiveHint: false`.
@@ -36,7 +36,7 @@ How a tool comes to exist:
 - `tool-policy.mjs` names, per service, the operations that are tools and gives a one-line reason for every class of write operation that is not.
 - `tools.generate.mjs` turns those operations into explicit, committed definitions under `src/tools/services/<service>.mjs`: each tool is named after its `operationId`, and its input schema copies the operation's own path, query, header and body contract from its `openapi.yaml`. Nothing reads a spec at runtime.
 - `src/tools/hand-written.mjs` keeps `atc-stack.status` and the first ten tools as they were; `src/tools/overrides.mjs` holds the few deliberate tweaks (secret filtering, render always stored, extra descriptions).
-- `tool-catalog.json` classifies all 748 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
+- `tool-catalog.json` classifies all 788 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
 
 ## Install / build / configure / run
 
@@ -166,6 +166,13 @@ Not exposed:
 | `atc-content.namespaces.update` | safe write, idempotent |
 | `atc-content.locales.upsert` | safe write, idempotent |
 | `atc-content.keys.upsert` | safe write, idempotent |
+| `atc-content.keys.history` | read |
+| `atc-content.comments.list` | read |
+| `atc-content.reviews.list` | read |
+| `atc-content.releases.diff` | read |
+| `atc-content.tm.search` | read |
+| `atc-content.comments.create` | safe write |
+| `atc-content.reviews.assign` | safe write, idempotent |
 
 Not exposed:
 - `values.review`: Approving translations is a reviewer's judgement; four eyes by design.
@@ -173,6 +180,8 @@ Not exposed:
 - `releases.publish`, `releases.rollback`: Changes what every end user is served at once; a human decision in the console.
 - `translations.import`: Bulk overwrite of a whole locale; not undoable key by key.
 - `translations.export`: Bulk file download; read keys with keys.list.
+- `comments.delete`: Irreversible; deleting a comment is limited to its author or an admin, a human call.
+- `translations.mt`: Sends source text to the external machine-translation provider (MT_URL) and stores pending values; the console does it.
 
 ### atc-export
 
@@ -185,9 +194,14 @@ Not exposed:
 | `atc-export.exports.download` | read |
 | `atc-export.exports.create` | safe write |
 | `atc-export.exports.retry` | safe write |
+| `atc-export.schedules.list` | read |
+| `atc-export.schedules.get` | read |
+| `atc-export.schedules.create` | safe write |
+| `atc-export.schedules.update` | safe write, idempotent |
 
 Not exposed:
 - `exports.cancel`, `exports.delete`: Cancel and delete discard work and files irreversibly.
+- `schedules.delete`: Irreversible; a schedule can be paused with schedules.update (enabled: false) instead.
 
 ### atc-flags
 
@@ -341,10 +355,12 @@ Not exposed:
 | `atc-render.jobs.list` | read |
 | `atc-render.jobs.get` | read |
 | `atc-render.jobs.create` | safe write |
+| `atc-render.jobs.url` | read |
 
 Not exposed:
 - `jobs.pdf`: Returns the PDF bytes; jobs.get reports the outcome.
 - `templates.delete`: Irreversible.
+- `templates.preview`: Renders arbitrary data through a template and returns the PDF bytes, like render.preview; the console does it and render.create stores the document instead.
 - `render.preview`: Returns the PDF bytes; render.create stores the document and returns a reference instead.
 
 ### atc-scheduler
@@ -382,9 +398,13 @@ Not exposed:
 | `atc-search.indexes.create` | safe write |
 | `atc-search.indexes.patch` | safe write, idempotent |
 | `atc-search.documents.upsert` | safe write, idempotent |
+| `atc-search.indexes.integrity` | read |
+| `atc-search.indexes.synonyms` | safe write, idempotent |
+| `atc-search.indexes.stopwords` | safe write, idempotent |
 
 Not exposed:
 - `indexes.delete`, `indexes.clear`, `documents.delete`: Irreversible.
+- `indexes.optimize`: Admin-only and blocks writes to every index (one FTS table) while it runs; the console or the nightly option does it.
 
 ### atc-shortlink
 
