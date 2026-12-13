@@ -37,8 +37,8 @@ route registry.
 
 All rows were clean, on `main`, synchronized with `origin/main` (0 ahead/0 behind) at verification.
 Every HTTP service keeps a `docs/READINESS.md` (dependencies, idempotency, failure modes); the
-2026-10-16 pass brought them up to v1.32.0 (webhook-out events, content mirror, Safe Browsing,
-clamd, HIBP, `Idempotency-Key`).
+2026-10-16 pass brought them up to the supported release (webhook-out events, content mirror,
+Safe Browsing, clamd, HIBP, `Idempotency-Key`).
 The release column is immutable; development HEAD may advance. Stack's listed HEAD is the clean
 baseline immediately before the commit that updates this file, so the commit containing the newest
 state update is necessarily newer.
