@@ -223,7 +223,7 @@ export interface paths {
         head?: never;
         /**
          * Patch a segment
-         * @description Replaces `rules` and/or `description`. A rule change bumps every environment's version counter, so evaluation and snapshots pick it up at once. Unscoped `write`-capable key.
+         * @description Replaces `rules` and/or `description`. A rule change bumps every environment's version counter, so evaluation and snapshots pick it up at once. Unscoped `write`-capable key. With `PROTECTED_ENVS`, a `rules` change to a segment that any flag rule references (`usedBy` non-empty) is not applied: it becomes a change request of kind `segment` against the first protected environment (`202`), approved by a second person like a flag-level change; a body that mixes `description` into such a request is refused (`400 INVALID_VALUE`). Descriptions, and segments nobody references, change at once.
          */
         patch: operations["atc-flags.segments.patch"];
         trace?: never;
@@ -278,7 +278,7 @@ export interface paths {
         put?: never;
         /**
          * Approve and apply a change request
-         * @description Needs a key with `APPROVER_ROLE` (default `admin`) and a different actor than the requester (the console names the person in X-Actor and signs it in X-Actor-Signature; ACTOR_KEYS + ACTOR_SIGNING_KEY). When the signature carries the person's role (`r=<role>`), that role must satisfy `APPROVER_ROLE` too, so a console viewer cannot approve through the console's admin key (`403 APPROVER_ROLE_REQUIRED`). Decision and applied state commit together. A request whose environment changed after it was made — a state change, or an archive/reshuffle/prerequisite change of the flag — is closed as stale with a history row (`409 CHANGE_STALE`); one past its `expiresAt` (`APPROVAL_TTL_HOURS`) is closed as expired (`409 CHANGE_EXPIRED`).
+         * @description Needs a key with `APPROVER_ROLE` (default `admin`) and a different actor than the requester (the console names the person in X-Actor and signs it in X-Actor-Signature; ACTOR_KEYS + ACTOR_SIGNING_KEY). When the signature carries the person's role (`r=<role>`), that role must satisfy `APPROVER_ROLE` too, so a console viewer cannot approve through the console's admin key (`403 APPROVER_ROLE_REQUIRED`). Decision and applied state commit together. A request whose environment changed after it was made — a state change, or an archive/reshuffle/prerequisite change of the flag; for a `segment` change, any edit of the segment — is closed as stale with a history row (`409 CHANGE_STALE`); one past its `expiresAt` (`APPROVAL_TTL_HOURS`) is closed as expired (`409 CHANGE_EXPIRED`).
          */
         post: operations["atc-flags.changes.approve"];
         delete?: never;
@@ -453,9 +453,12 @@ export interface components {
             id?: string;
             key?: string;
             env?: string;
-            /** @enum {string} */
-            kind?: "update" | "copy" | "flag";
-            /** @description The environment patch; for a copy `{ from, fromVersion, state }` — the source as it was when requested, which is what approval applies; for a flag-level change `{ archived?, reshuffle?, prerequisites?, delete? }`, applied to every environment on approval. */
+            /**
+             * @description `segment`: a rule change to a segment that flag rules reference (`key` is then the segment key, `env` the first protected environment).
+             * @enum {string}
+             */
+            kind?: "update" | "copy" | "flag" | "segment";
+            /** @description The environment patch; for a copy `{ from, fromVersion, state }` — the source as it was when requested, which is what approval applies; for a flag-level change `{ archived?, reshuffle?, prerequisites?, delete? }`, applied to every environment on approval; for a segment change `{ rules }`. */
             payload?: Record<string, never>;
             /**
              * @description `expired`: nobody decided within `APPROVAL_TTL_HOURS`; closed by the sweep or at the first decision attempt, `decidedBy` null.
@@ -1481,6 +1484,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description Protected environments and a referenced segment — a `segment` change request was stored; nothing changed yet. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        change: components["schemas"]["Change"];
+                    };
+                };
+            };
             400: components["responses"]["ValidationOrInvalidValue"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -1570,7 +1584,8 @@ export interface operations {
                     "application/json": {
                         change?: components["schemas"]["Change"];
                         env?: string;
-                        state?: components["schemas"]["EnvironmentState"];
+                        /** @description null after a delete or a segment change. */
+                        state?: components["schemas"]["EnvironmentState"] | null;
                     };
                 };
             };
