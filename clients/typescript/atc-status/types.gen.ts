@@ -1024,6 +1024,11 @@ export interface operations {
                                 checks?: number;
                                 uptime?: number | null;
                                 avgMs?: number | null;
+                                /**
+                                 * @description `checks` for a window within CHECK_RETENTION_DAYS; a longer window (30d by default) is measured from incident durations, so brief failures below failThreshold do not count
+                                 * @enum {string}
+                                 */
+                                basis?: "checks" | "incidents";
                             };
                         };
                         openIncident: components["schemas"]["Incident"] | null;

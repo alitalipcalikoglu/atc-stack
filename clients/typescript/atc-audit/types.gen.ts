@@ -164,7 +164,7 @@ export interface paths {
         put?: never;
         /**
          * Ingest up to 5000 events in one call.
-         * @description Always `201`, even when every item in the batch turns out to be a duplicate — the batch response distinguishes `accepted`/`duplicates` counts and per-item `duplicate` flags instead of the single-event route's `200`/`201` split. No `Location` header.
+         * @description `201` when at least one event was stored, `200` when every item in the batch turned out to be a duplicate; the response distinguishes `accepted`/`duplicates` counts and per-item `duplicate` flags. No `Location` header.
          */
         post: operations["atc-audit.events.createBatch"];
         delete?: never;
@@ -557,6 +557,12 @@ export interface components {
         FromFilter: string;
         /** @description Exclusive upper bound on event `at`. */
         ToFilter: string;
+        /** @description Inclusive lower bound on `receivedAt` (the server clock, which a writer cannot choose). */
+        ReceivedFromFilter: string;
+        /** @description Exclusive upper bound on `receivedAt`. */
+        ReceivedToFilter: string;
+        /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+        OrderParam: "at" | "seq";
         /** @description Page size, 1-200. Default 50. */
         LimitParam: string;
         /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
@@ -740,6 +746,12 @@ export interface operations {
                 from?: components["parameters"]["FromFilter"];
                 /** @description Exclusive upper bound on event `at`. */
                 to?: components["parameters"]["ToFilter"];
+                /** @description Inclusive lower bound on `receivedAt` (the server clock, which a writer cannot choose). */
+                receivedFrom?: components["parameters"]["ReceivedFromFilter"];
+                /** @description Exclusive upper bound on `receivedAt`. */
+                receivedTo?: components["parameters"]["ReceivedToFilter"];
+                /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+                order?: components["parameters"]["OrderParam"];
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["LimitParam"];
                 /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
@@ -845,6 +857,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Nothing new; every item was a duplicate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventBatchCreateResponse"];
+                };
+            };
             /** @description Batch processed (accepted and/or duplicate items). */
             201: {
                 headers: {
@@ -895,6 +916,12 @@ export interface operations {
                 from?: components["parameters"]["FromFilter"];
                 /** @description Exclusive upper bound on event `at`. */
                 to?: components["parameters"]["ToFilter"];
+                /** @description Inclusive lower bound on `receivedAt` (the server clock, which a writer cannot choose). */
+                receivedFrom?: components["parameters"]["ReceivedFromFilter"];
+                /** @description Exclusive upper bound on `receivedAt`. */
+                receivedTo?: components["parameters"]["ReceivedToFilter"];
+                /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+                order?: components["parameters"]["OrderParam"];
                 /** @description Export format. Default `ndjson`. */
                 format?: components["parameters"]["FormatParam"];
             };

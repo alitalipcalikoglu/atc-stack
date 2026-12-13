@@ -415,11 +415,15 @@ export interface components {
                 /** @description Hard bounce (default true). A soft bounce suppresses after `SOFT_BOUNCE_LIMIT`. */
                 permanent?: boolean;
                 detail?: string;
+                /** @description The provider's event id. A repeated id from the same source is ignored (counted in `duplicates`), so a provider's retries of one soft bounce count once. */
+                id?: string;
             }[];
         };
         BounceResult: {
             received: number;
             suppressed: number;
+            /** @description Events whose `id` was handled before (provider retries). */
+            duplicates: number;
         };
         MessageList: {
             items: components["schemas"]["Message"][];

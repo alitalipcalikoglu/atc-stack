@@ -8,7 +8,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-content",
     operation: "atc-content.namespaces.list",
-    description: "List namespaces with counts. Read-only.",
+    description: "List namespaces with counts (not paginated; every namespace, bounded by MAX_NAMESPACES). Read-only.",
     input: {},
     map: {"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

@@ -460,11 +460,11 @@ export interface components {
             seq?: number;
             paymentId?: string;
             /** @enum {string} */
-            kind?: "charge" | "refund";
+            kind?: "charge" | "refund" | "dispute" | "dispute_reversal";
             /** @description Signed minor units. */
             amount?: number;
             currency?: string;
-            /** @description Stripe PaymentIntent or Refund id. */
+            /** @description Stripe PaymentIntent */
             ref?: string;
             /** Format: date-time */
             at?: string;
@@ -497,6 +497,8 @@ export interface components {
             currency?: string;
             charged?: number;
             refunded?: number;
+            /** @description Withdrawn by open or lost disputes */
+            disputed?: number;
             net?: number;
             entries?: number;
         };
@@ -1002,8 +1004,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         checked: number;
-                        /** @description More payments than the 200 checked lie in the window. */
+                        /** @description The window was cut */
                         truncated: boolean;
+                        /** @description Epoch milliseconds to pass as from in the next call when truncated. */
+                        nextFrom: number | null;
                         mismatches: {
                             id?: string;
                             local?: Record<string, never>;

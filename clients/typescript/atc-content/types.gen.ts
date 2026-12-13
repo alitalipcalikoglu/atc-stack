@@ -113,7 +113,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List namespaces with counts */
+        /** List namespaces with counts (not paginated; every namespace, bounded by MAX_NAMESPACES) */
         get: operations["atc-content.namespaces.list"];
         put?: never;
         /**

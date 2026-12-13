@@ -222,7 +222,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Enqueue up to MAX_BATCH messages in one transaction (write) */
+        /** Enqueue up to MAX_BATCH messages in one transaction (write); more items than MAX_BATCH (default 100) is 400 VALIDATION_FAILED */
         post: operations["atc-queue.messages.enqueueBatch"];
         delete?: never;
         options?: never;

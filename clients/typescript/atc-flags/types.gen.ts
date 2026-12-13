@@ -227,7 +227,7 @@ export interface paths {
         put?: never;
         /**
          * Approve and apply a change request
-         * @description Needs a write key and a different actor than the requester (the console names the person in X-Actor; ACTOR_KEYS). A request whose environment changed after it was made is closed as stale (`409 CHANGE_STALE`).
+         * @description Needs a write key and a different actor than the requester (the console names the person in X-Actor and signs it in X-Actor-Signature; ACTOR_KEYS + ACTOR_SIGNING_KEY). Decision and applied state commit together. A request whose environment changed after it was made — a state change, or an archive/reshuffle of the flag — is closed as stale with a history row (`409 CHANGE_STALE`).
          */
         post: operations["atc-flags.changes.approve"];
         delete?: never;
@@ -512,7 +512,7 @@ export interface components {
             env: string | null;
             /** @enum {string} */
             action: "flag.create" | "flag.update" | "flag.delete" | "env.update" | "env.copy";
-            /** @description The API key id that made the change. */
+            /** @description The API key id that made the change, or `<key>/<person>` for a signed console actor. */
             actor: string;
             /** @description Prior state snapshot, or null when there was none (e.g. flag.create). */
             before: unknown;
@@ -1252,7 +1252,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `FORBIDDEN` or `SELF_APPROVAL` (the same person, through any key, cannot approve their own request). */
+            /** @description `FORBIDDEN` (also an environment-scoped key approving a delete), `SELF_APPROVAL` (the same person, through any key, cannot approve their own request) or `ACTOR_SIGNATURE_INVALID` (X-Actor without a valid, fresh X-Actor-Signature under ACTOR_SIGNING_KEY). */
             403: {
                 headers: {
                     [name: string]: unknown;

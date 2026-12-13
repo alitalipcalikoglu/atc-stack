@@ -90,7 +90,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-queue",
     operation: "atc-queue.messages.enqueueBatch",
-    description: "Enqueue up to MAX_BATCH messages in one transaction (write). Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Enqueue up to MAX_BATCH messages in one transaction (write); more items than MAX_BATCH (default 100) is 400 VALIDATION_FAILED. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       name: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')),
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),

@@ -455,7 +455,13 @@ export interface components {
             owner: string;
             /** Format: date-time */
             createdAt: string;
-            urls: components["schemas"]["UrlsMap"];
+            /**
+             * Format: date-time
+             * @description Set for a file in the trash (`GET /v1/files?deleted=true`); null for a live file.
+             */
+            deletedAt: string | null;
+            /** @description null for a file in the trash. */
+            urls: components["schemas"]["UrlsMap"] | null;
         };
         QuarantineItem: {
             id: string;
@@ -772,6 +778,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Admin keys only — list this key id's files. */
                 owner?: string;
+                /** @description `true` lists the trash (soft-deleted files not yet purged; `deletedAt` set, `urls` null) instead of the live files. */
+                deleted?: "true" | "false";
             };
             header?: never;
             path?: never;
@@ -789,7 +797,7 @@ export interface operations {
                 };
             };
             /**
-             * @description `VALIDATION_FAILED` (malformed `limit`/`cursor`) or `INVALID_ARGUMENT` (`cursor`
+             * @description `VALIDATION_FAILED` (malformed `limit`/`cursor`) or `INVALID_CURSOR` (`cursor`
              *     passed schema validation but does not decode to a well-formed keyset cursor).
              */
             400: {
@@ -1020,8 +1028,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Signature lifetime in seconds. Digits only; server-side clamped to a maximum of
-                 *     604800 (7 days) even if a larger value is supplied. Defaults to `SIGNED_URL_TTL_SEC`
+                 * @description Signature lifetime in seconds, 1 or more (`0` would sign an already expired URL and is refused);
+                 *     server-side clamped to a maximum of 604800 (7 days) even if a larger value is supplied. Defaults to `SIGNED_URL_TTL_SEC`
                  *     (service default 900s) when omitted.
                  */
                 ttl?: string;

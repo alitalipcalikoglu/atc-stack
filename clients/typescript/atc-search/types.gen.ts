@@ -971,7 +971,7 @@ export interface operations {
                     "application/json": components["schemas"]["BrowseResponse"];
                 };
             };
-            /** @description `INVALID_QUERY` (a malformed `cursor`, or one past `maxOffset`) or `VALIDATION_FAILED` (`limit`/ `cursor` fail their pattern, or an unknown query parameter is present — this endpoint's querystring schema is strict, unlike the search endpoints). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`) or `VALIDATION_FAILED` (`limit`/ `cursor` fail their pattern, or an unknown query parameter is present — this endpoint's querystring schema is strict, unlike the search endpoints). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1138,7 +1138,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"];
                 };
             };
-            /** @description `INVALID_QUERY` (a malformed `cursor` or one past `maxOffset`, more than 32 search terms, an invalid `facets` key, or an invalid `filter.<key>` attribute key / more than 50 values for one filter key). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an invalid `facets` key, or an invalid `filter.<key>` attribute key / more than 50 values for one filter key). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1177,7 +1177,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"];
                 };
             };
-            /** @description `INVALID_QUERY` (a malformed `cursor` or one past `maxOffset`, more than 32 search terms, an invalid `facets`/`filters` attribute key) or `VALIDATION_FAILED` (body fails schema validation, e.g. an unknown field). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an invalid `facets`/`filters` attribute key) or `VALIDATION_FAILED` (body fails schema validation, e.g. an unknown field). */
             400: {
                 headers: {
                     [name: string]: unknown;

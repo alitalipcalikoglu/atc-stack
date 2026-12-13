@@ -13,8 +13,9 @@ export const TOOLS = [
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 20.").optional(),
       cursor: z.string().max(128).describe("Opaque `nextCursor` value from a previous page.").optional(),
       owner: z.string().regex(new RegExp("^[A-Za-z0-9_.-]{1,64}$", 'u')).describe("Admin keys only — list this key id's files.").optional(),
+      deleted: z.enum(["true", "false"]).describe("`true` lists the trash (soft-deleted files not yet purged; `deletedAt` set, `urls` null) instead of the live files.").optional(),
     },
-    map: {"query":{"limit":"limit","cursor":"cursor","owner":"owner"},"body":"none"},
+    map: {"query":{"limit":"limit","cursor":"cursor","owner":"owner","deleted":"deleted"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
@@ -23,7 +24,7 @@ export const TOOLS = [
     description: "(Re-)sign delivery URLs for a file. Returns a fresh `urls` map (same shape as `FileView.urls`) with a caller-chosen TTL. For a `public` file every URL is unsigned and `expiresAt` is always `null`, regardless of `ttl`. Read-only.",
     input: {
       id: z.string().regex(new RegExp("^fil_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')).describe("The platform's one id format, `fil_<base36 time><16 hex>`."),
-      ttl: z.string().regex(new RegExp("^\\d{1,7}$", 'u')).describe("Signature lifetime in seconds. Digits only; server-side clamped to a maximum of 604800 (7 days) even if a larger value is supplied. Defaults to `SIGNED_URL_TTL…").optional(),
+      ttl: z.string().regex(new RegExp("^[1-9]\\d{0,6}$", 'u')).describe("Signature lifetime in seconds, 1 or more (`0` would sign an already expired URL and is refused); server-side clamped to a maximum of 604800 (7 days) even if a …").optional(),
     },
     map: {"path":{"id":"id"},"query":{"ttl":"ttl"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
