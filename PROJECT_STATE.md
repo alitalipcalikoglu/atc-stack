@@ -1,6 +1,6 @@
 # ATC-WEB Project State
 
-Last source verification: 2026-12-13 (v1.35.0). A concise living handoff of the current state, not a
+Last source verification: 2026-12-13 (v1.36.0). A concise living handoff of the current state, not a
 history log; Git history and tags hold the past.
 
 ## Purpose and update rules
@@ -45,34 +45,34 @@ state update is necessarily newer.
 
 | Repository | Role | Verified development HEAD | Immutable current release | State / note |
 |---|---|---|---|---|
-| atc-audit | HTTP service: append-only audit log | `0b7d0cb33afcd014aa241133f96b6f96499eb092` | `v1.35.0` → `0b7d0cb33afcd014aa241133f96b6f96499eb092` | Readiness docs ahead of release |
-| atc-auth | HTTP service: identity and tokens | `c1296566eaa551a39128342c54cb80ad82d51443` | `v1.35.0` → `c1296566eaa551a39128342c54cb80ad82d51443` | Readiness docs ahead of release |
-| atc-backup | HTTP service: SQLite backups, restore and standby pulls | `fa5e1f142e0d22418d3aff829085120dfeb64e9e` | `v1.35.0` → `fa5e1f142e0d22418d3aff829085120dfeb64e9e` | Readiness docs ahead of release |
-| atc-console | HTTP service: administration UI/API | `822c379c0e8b647a171a71d514e404921cdd6c7d` | `v1.35.0` → `822c379c0e8b647a171a71d514e404921cdd6c7d` | SvelteKit 3; sidebar drawer below 900 px |
-| atc-content | HTTP service: structured content and releases | `01f82553fb358bcc3e8374048ccc3d941f1d3dc4` | `v1.35.0` → `01f82553fb358bcc3e8374048ccc3d941f1d3dc4` | Readiness docs ahead of release |
-| atc-export | HTTP service: CSV/NDJSON exports into atc-media | `20cf33da7e9db3e6b2fb25f480e4c41540516fc0` | `v1.35.0` → `20cf33da7e9db3e6b2fb25f480e4c41540516fc0` | Readiness docs ahead of release |
-| atc-flags | HTTP service: feature flags/settings | `8cca0a76ff801f19d2f51f219ded49913a003577` | `v1.35.0` → `8cca0a76ff801f19d2f51f219ded49913a003577` | Readiness docs ahead of release |
-| atc-gateway | HTTP service: public edge | `6d442dac1983f90fba83a44e9a75e455846b6680` | `v1.35.0` → `6d442dac1983f90fba83a44e9a75e455846b6680` | Readiness docs ahead of release |
-| atc-geo | HTTP service: geolocation/reference data | `0e4617bdf8199a54cb1dc42c4bd6326eace97a13` | `v1.35.0` → `0e4617bdf8199a54cb1dc42c4bd6326eace97a13` | HEAD at release |
-| atc-media | HTTP service: uploads and delivery | `e86127baf57dc9d743e69b0b63ef4be0eb6faed7` | `v1.35.0` → `e86127baf57dc9d743e69b0b63ef4be0eb6faed7` | Readiness docs ahead of release |
-| atc-notify | HTTP service: queued notifications | `ad2a04cfdbe41c496daabc046a5b4769776543d0` | `v1.35.0` → `ad2a04cfdbe41c496daabc046a5b4769776543d0` | Email only |
-| atc-payments | HTTP service: Stripe payments, refunds and disputes | `de1bec4cc0c252e6bf5a1bc48d0e93f80e56d1c1` | `v1.35.0` → `de1bec4cc0c252e6bf5a1bc48d0e93f80e56d1c1` | HEAD at release |
-| atc-queue | HTTP service: durable task queue | `f6407ce882a28f7788c255a87581a1c036255862` | `v1.35.0` → `f6407ce882a28f7788c255a87581a1c036255862` | Readiness docs ahead of release |
-| atc-ratelimit | HTTP service: policies and quotas | `4ed95bd4a47bd6278b57b5e311c7a0f3b0d686c2` | `v1.35.0` → `4ed95bd4a47bd6278b57b5e311c7a0f3b0d686c2` | HEAD at release |
-| atc-render | HTTP service: HTML/PDF rendering from templates | `973ba47060a7096d6656238c9510aac7f93b68ad` | `v1.35.0` → `973ba47060a7096d6656238c9510aac7f93b68ad` | HEAD at release |
-| atc-scheduler | HTTP service: scheduled HTTP jobs | `b0c136cc23328371a25f5ad5fb74fb45e1544c1f` | `v1.35.0` → `b0c136cc23328371a25f5ad5fb74fb45e1544c1f` | Readiness docs ahead of release |
-| atc-search | HTTP service: SQLite FTS search | `c7bd11c3f9f1f52433d8a4454ad5795560211fbf` | `v1.35.0` → `c7bd11c3f9f1f52433d8a4454ad5795560211fbf` | Readiness docs ahead of release |
-| atc-service-core | Shared runtime package | `53f96e31517a928473f17d1ec02d1723a8bc26d3` | `v1.35.0` → `53f96e31517a928473f17d1ec02d1723a8bc26d3` | Readiness docs ahead of release |
-| atc-shortlink | HTTP service: short links and QR | `99a5b25bfeb7f2122c8773dcd31bf264aade6332` | `v1.35.0` → `99a5b25bfeb7f2122c8773dcd31bf264aade6332` | Readiness docs ahead of release |
-| atc-stack | Installer/orchestrator/release management | `4b989e9a557e78676f843c2055d8dff7d1bb1477` | `v1.35.0` → `4b989e9a557e78676f843c2055d8dff7d1bb1477` | v1.35.0 published and verified |
-| atc-status | HTTP service: uptime checks, incidents and status page | `19c0104fa28c59e15a2b57c0608602e6058cce7c` | `v1.35.0` → `19c0104fa28c59e15a2b57c0608602e6058cce7c` | Readiness docs ahead of release |
-| atc-webhook-out | HTTP service: durable outbound webhooks | `a8790314c7d79f5575bb783a5f222b828ba183b8` | `v1.35.0` → `a8790314c7d79f5575bb783a5f222b828ba183b8` | Readiness docs ahead of release |
+| atc-audit | HTTP service: append-only audit log | `cf21edc4e5d376d3fcc595d964eab16eda09d893` | `v1.36.0` → `cf21edc4e5d376d3fcc595d964eab16eda09d893` | Readiness docs ahead of release |
+| atc-auth | HTTP service: identity and tokens | `876ce9916b89042013e8d624b8c0ba22ba074f91` | `v1.36.0` → `876ce9916b89042013e8d624b8c0ba22ba074f91` | Readiness docs ahead of release |
+| atc-backup | HTTP service: SQLite backups, restore and standby pulls | `3ae25000d7b3ca1749a26ca13102e3abfae3c6cb` | `v1.36.0` → `3ae25000d7b3ca1749a26ca13102e3abfae3c6cb` | Readiness docs ahead of release |
+| atc-console | HTTP service: administration UI/API | `ebe11a3a27af2495975a5847ab9df7f26b820870` | `v1.36.0` → `ebe11a3a27af2495975a5847ab9df7f26b820870` | SvelteKit 3; sidebar drawer below 900 px |
+| atc-content | HTTP service: structured content and releases | `8a8459dfcac50d2273afdc8fbfdbe5029d7ae47d` | `v1.36.0` → `8a8459dfcac50d2273afdc8fbfdbe5029d7ae47d` | Readiness docs ahead of release |
+| atc-export | HTTP service: CSV/NDJSON exports into atc-media | `e7b171890f18b174764af50f9c520af972d37bbc` | `v1.36.0` → `e7b171890f18b174764af50f9c520af972d37bbc` | Readiness docs ahead of release |
+| atc-flags | HTTP service: feature flags/settings | `36269e6f7badc66a06d66314b1c2bfba5862e526` | `v1.36.0` → `36269e6f7badc66a06d66314b1c2bfba5862e526` | Readiness docs ahead of release |
+| atc-gateway | HTTP service: public edge | `7b55d7c864e31ad7e50bda9e1cb5bb171f5be871` | `v1.36.0` → `7b55d7c864e31ad7e50bda9e1cb5bb171f5be871` | Readiness docs ahead of release |
+| atc-geo | HTTP service: geolocation/reference data | `41f9790a1866d7d934116e7a0f82542e7d8db66b` | `v1.36.0` → `41f9790a1866d7d934116e7a0f82542e7d8db66b` | HEAD at release |
+| atc-media | HTTP service: uploads and delivery | `c812a8402fce494bf16ea987907336895fb40e62` | `v1.36.0` → `c812a8402fce494bf16ea987907336895fb40e62` | Readiness docs ahead of release |
+| atc-notify | HTTP service: queued notifications | `d87ef3d325d7982cfa87cb55f5caa83a33e0ba61` | `v1.36.0` → `d87ef3d325d7982cfa87cb55f5caa83a33e0ba61` | Email only |
+| atc-payments | HTTP service: Stripe payments, refunds and disputes | `2cdb39e5fc07e753587ae3e764f622c7b7596a86` | `v1.36.0` → `2cdb39e5fc07e753587ae3e764f622c7b7596a86` | HEAD at release |
+| atc-queue | HTTP service: durable task queue | `ac4d4cf6b46cad8c8c6f201b1bd3f24e6d960877` | `v1.36.0` → `ac4d4cf6b46cad8c8c6f201b1bd3f24e6d960877` | Readiness docs ahead of release |
+| atc-ratelimit | HTTP service: policies and quotas | `5aa4286c012ee8f398fece5097efcdaa3ae15bd7` | `v1.36.0` → `5aa4286c012ee8f398fece5097efcdaa3ae15bd7` | HEAD at release |
+| atc-render | HTTP service: HTML/PDF rendering from templates | `fcc8e7d5ef2c17c7ae85448ae88c9456bf313892` | `v1.36.0` → `fcc8e7d5ef2c17c7ae85448ae88c9456bf313892` | HEAD at release |
+| atc-scheduler | HTTP service: scheduled HTTP jobs | `c56d44f00343c9f5be2bb527645a1a32c15e92e5` | `v1.36.0` → `c56d44f00343c9f5be2bb527645a1a32c15e92e5` | Readiness docs ahead of release |
+| atc-search | HTTP service: SQLite FTS search | `2ba6cafc7e0e4daba670a4d60815c713864c6432` | `v1.36.0` → `2ba6cafc7e0e4daba670a4d60815c713864c6432` | Readiness docs ahead of release |
+| atc-service-core | Shared runtime package | `1b1f08ca880093124a55542d81635bc5f07fadfb` | `v1.36.0` → `1b1f08ca880093124a55542d81635bc5f07fadfb` | Readiness docs ahead of release |
+| atc-shortlink | HTTP service: short links and QR | `9a30ad4f802c0895523bdccc5c1200854f52a56e` | `v1.36.0` → `9a30ad4f802c0895523bdccc5c1200854f52a56e` | Readiness docs ahead of release |
+| atc-stack | Installer/orchestrator/release management | `f9f3c7c450c6c16d1b21acefab90fe6d456fe16a` | `v1.36.0` → `f9f3c7c450c6c16d1b21acefab90fe6d456fe16a` | v1.36.0 published and verified |
+| atc-status | HTTP service: uptime checks, incidents and status page | `8d0d4c88ee6372345282a8a8c47f882105144f73` | `v1.36.0` → `8d0d4c88ee6372345282a8a8c47f882105144f73` | Readiness docs ahead of release |
+| atc-webhook-out | HTTP service: durable outbound webhooks | `b7bebc4ede317caa4b2868901e5a7ada668152d9` | `v1.36.0` → `b7bebc4ede317caa4b2868901e5a7ada668152d9` | Readiness docs ahead of release |
 
 ## Current release
 
-- Supported release: all 22 repositories at `v1.35.0`.
-- `atc-stack` `v1.35.0` peels to `4b989e9a557e78676f843c2055d8dff7d1bb1477`; `atc-service-core`
-  `v1.35.0` peels to `53f96e31517a928473f17d1ec02d1723a8bc26d3`.
+- Supported release: all 22 repositories at `v1.36.0`.
+- `atc-stack` `v1.36.0` peels to `f9f3c7c450c6c16d1b21acefab90fe6d456fe16a`; `atc-service-core`
+  `v1.36.0` peels to `1b1f08ca880093124a55542d81635bc5f07fadfb`.
 - `installation-manifests/supported.json` selects the install matrix; `releases/` holds the current
   release notes and verification evidence. Tags are never moved.
 
