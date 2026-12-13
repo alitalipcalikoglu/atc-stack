@@ -28,4 +28,8 @@ export const OVERRIDES = {
   // Off-session charging (customerId + paymentMethodId) and manual authorisation move or hold real
   // money with no browser step; they stay out of the tool like capture and refunds (tool-policy.mjs).
   'atc-payments.payments.create': { omit: ['customerId', 'paymentMethodId', 'capture'], description: 'Requires idempotencyKey: the same key with the same body returns the same payment. Confirm the payment in the browser with the returned clientSecret. Saved payment methods, off-session charges and manual capture are not available here.' },
+  // Changing the algorithm drops the policy's counters and overrides, which cannot be undone; the console does it.
+  'atc-ratelimit.policies.patch': { omit: ['algorithm'], description: 'The algorithm cannot be changed here (it drops counters and overrides); limits, capacity, refill, drain and dryRun can.' },
+  // A new domain makes the old short URL stop working and password: null removes the protection; a password is a secret that must not pass through a tool call.
+  'atc-shortlink.links.patch': { omit: ['domain', 'password'], description: 'The domain and the password cannot be changed here (a new domain stops the old short URL working; a password is a secret, and null would remove the protection); do that in the console.' },
 };

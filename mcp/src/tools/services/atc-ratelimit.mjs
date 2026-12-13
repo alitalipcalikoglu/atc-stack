@@ -60,6 +60,18 @@ export const TOOLS = [
   }),
   operationTool({
     service: "atc-ratelimit",
+    operation: "atc-ratelimit.blocks.list",
+    description: "List a policy's subject blocks. Requires a `read` (or `readwrite`, `admin`) API key, scoped to this policy. Ordered by subject, expired ones included until the cleanup worker removes them (`expired: true`). Read-only.",
+    input: {
+      name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Policy name."),
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("Page size, 1-1000. Default 50.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
+    },
+    map: {"path":{"name":"name"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }),
+  operationTool({
+    service: "atc-ratelimit",
     operation: "atc-ratelimit.subjects.getUsage",
     description: "Current usage of one subject, without consuming. Requires a `read` (or `readwrite`) API key, scoped to this policy. A peek: `remaining` in the returned `usage.limits[]` is what is left right now, and no counters are touched. Also returns the subject's active override, if any. Read-only.",
     input: {
@@ -85,9 +97,14 @@ export const TOOLS = [
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       description: z.string().max(500).optional(),
-      limits: z.array(z.object({ window: z.number().int().min(1).describe("Window size in seconds."), limit: z.number().int().min(0).describe("Units allowed per window. 0 hard-blocks every check against this window.") }).strict()).min(1).max(20).describe("Sorted by window ascending once stored. Distinct windows only."),
+      algorithm: z.enum(["sliding", "token_bucket", "leaky_bucket"]).describe("`sliding` (default): `limits` windows. `token_bucket`: starts full with `capacity` tokens, refills `refillPerSec` per second; a check takes `cost` tokens. `lea…").optional(),
+      limits: z.array(z.object({ window: z.number().int().min(1).describe("Window size in seconds."), limit: z.number().int().min(0).describe("Units allowed per window. 0 hard-blocks every check against this window.") }).strict()).min(1).max(20).describe("Sorted by window ascending once stored. Distinct windows only.").optional(),
+      capacity: z.number().int().min(0).max(1000000000).describe("Bucket size; 0 blocks every subject.").optional(),
+      refillPerSec: z.number().gt(0).max(1000000).optional(),
+      drainPerSec: z.number().gt(0).max(1000000).optional(),
+      dryRun: z.boolean().describe("Count and report `wouldDeny`, never deny. Default false.").optional(),
     },
-    map: {"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["name","description","limits"]},
+    map: {"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["name","description","algorithm","limits","capacity","refillPerSec","drainPerSec","dryRun"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }),
   operationTool({
@@ -97,9 +114,14 @@ export const TOOLS = [
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Policy name."),
       description: z.string().max(500).optional(),
+      algorithm: z.enum(["sliding", "token_bucket", "leaky_bucket"]).describe("`sliding` (default): `limits` windows. `token_bucket`: starts full with `capacity` tokens, refills `refillPerSec` per second; a check takes `cost` tokens. `lea…").optional(),
       limits: z.array(z.object({ window: z.number().int().min(1).describe("Window size in seconds."), limit: z.number().int().min(0).describe("Units allowed per window. 0 hard-blocks every check against this window.") }).strict()).min(1).max(20).describe("Sorted by window ascending once stored. Distinct windows only.").optional(),
+      capacity: z.number().int().min(0).max(1000000000).describe("Bucket size; 0 blocks every subject.").optional(),
+      refillPerSec: z.number().gt(0).max(1000000).optional(),
+      drainPerSec: z.number().gt(0).max(1000000).optional(),
+      dryRun: z.boolean().optional(),
     },
-    map: {"path":{"name":"name"},"body":"flat","bodyFields":["description","limits"]},
+    map: {"path":{"name":"name"},"body":"flat","bodyFields":["description","algorithm","limits","capacity","refillPerSec","drainPerSec","dryRun"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
 ];

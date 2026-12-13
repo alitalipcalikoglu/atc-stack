@@ -23,7 +23,7 @@ const HAND_TOOL_NAMES = [
 ];
 // Every other tool is named after the operation it calls, exactly as tool-policy.mjs lists it.
 const EXPECTED_TOOL_NAMES = [...HAND_TOOL_NAMES, ...Object.values(POLICY).flatMap((p) => p.tools).filter((id) => !HAND_WRITTEN_OPERATIONS.has(id))].sort();
-const EXPECTED_COUNT = 172;
+const EXPECTED_COUNT = 177;
 
 test('exposed tools are exactly the hand-written ones plus the policy\'s operations (count pinned)', () => {
   const actual = TOOLS.map((t) => t.name).sort();
@@ -87,6 +87,20 @@ test('payments create requires an idempotency key; render always stores and neve
   assert.equal(z.object(/** @type {any} */ (pay).inputSchema).strict().safeParse({ amount: 100, currency: 'eur', idempotencyKey: 'order-1-pay', paymentMethodId: 'pm_abcdefgh' }).success, false);
   const render = TOOLS.find((t) => t.name === 'atc-render.render.create');
   assert.ok(render && !('store' in render.inputSchema));
+});
+
+test('ratelimit policy patch cannot change the algorithm; shortlink patch and create never take a domain or a password', () => {
+  const get = (/** @type {string} */ n) => TOOLS.find((t) => t.name === n);
+  const rl = get('atc-ratelimit.policies.patch');
+  assert.ok(rl && !('algorithm' in rl.inputSchema) && 'capacity' in rl.inputSchema);
+  const patch = get('atc-shortlink.links.patch');
+  for (const k of ['domain', 'password']) assert.ok(patch && !(k in patch.inputSchema), `links.patch must not take ${k}`);
+  assert.ok(patch && 'utm' in patch.inputSchema && 'targets' in patch.inputSchema);
+  const create = get('atc-shortlink.links.create');
+  for (const k of ['domain', 'password']) assert.ok(create && !(k in create.inputSchema), `links.create must not take ${k}`);
+  for (const id of ['atc-ratelimit.subjects.resetMany', 'atc-ratelimit.blocks.delete', 'atc-ratelimit.blocks.set', 'atc-shortlink.links.exportClicks']) {
+    assert.ok(!TOOLS.some((t) => t.operations.includes(id)), `${id} must stay excluded`);
+  }
 });
 
 test('every tool\'s inputSchema is a valid zod raw shape that rejects an obviously malformed input', () => {

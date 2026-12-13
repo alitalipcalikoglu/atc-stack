@@ -23,6 +23,7 @@ export const POLICY = {
   'atc-gateway': { tools: [], excluded: [] },
   'atc-console': {
     tools: [],
+    // The console's new operations (ratelimit blocks and reset, geo tools, shortlink click export) are proxies of service operations; they follow the same exclusions: reset and blocks delete stay out, and the rest is reachable through the services' own tools.
     excluded: [{ ops: ['*'], reason: 'The console is a human admin UI with its own session auth; agents use the services directly.' }],
   },
   'atc-audit': {
@@ -81,7 +82,7 @@ export const POLICY = {
     ],
   },
   'atc-geo': {
-    tools: ['atc-geo.ip.lookup', 'atc-geo.ip.lookupBatch', 'atc-geo.phone.normalize', 'atc-geo.phone.normalizeBatch', 'atc-geo.distance.compute', 'atc-geo.countries.list', 'atc-geo.countries.get', 'atc-geo.currencies.list', 'atc-geo.timezones.list', 'atc-geo.collections.list', 'atc-geo.collections.get', 'atc-geo.places.list', 'atc-geo.places.get', 'atc-geo.places.nearby', 'atc-geo.stats.get', 'atc-geo.database.getInfo', 'atc-geo.collections.create', 'atc-geo.collections.patch', 'atc-geo.places.upsert'],
+    tools: ['atc-geo.ip.lookup', 'atc-geo.ip.lookupBatch', 'atc-geo.phone.normalize', 'atc-geo.phone.normalizeBatch', 'atc-geo.distance.compute', 'atc-geo.countries.list', 'atc-geo.countries.get', 'atc-geo.currencies.list', 'atc-geo.timezones.list', 'atc-geo.collections.list', 'atc-geo.collections.get', 'atc-geo.places.list', 'atc-geo.places.get', 'atc-geo.places.nearby', 'atc-geo.stats.get', 'atc-geo.database.getInfo', 'atc-geo.ip.lookupCidr', 'atc-geo.places.reverse', 'atc-geo.places.search', 'atc-geo.timezone.locate', 'atc-geo.collections.create', 'atc-geo.collections.patch', 'atc-geo.places.upsert'],
     excluded: [
       { ops: ['atc-geo.collections.delete', 'atc-geo.collections.clear', 'atc-geo.places.delete'], reason: 'Delete and clear are irreversible.' },
       { ops: ['atc-geo.database.reload'], reason: 'Operator action that swaps the live IP database.' },
@@ -127,10 +128,13 @@ export const POLICY = {
     ],
   },
   'atc-ratelimit': {
-    tools: ['atc-ratelimit.policies.list', 'atc-ratelimit.policies.get', 'atc-ratelimit.policies.getStats', 'atc-ratelimit.policies.getTop', 'atc-ratelimit.overrides.list', 'atc-ratelimit.subjects.getUsage', 'atc-ratelimit.stats.get', 'atc-ratelimit.check', 'atc-ratelimit.policies.create', 'atc-ratelimit.policies.patch'],
+    tools: ['atc-ratelimit.policies.list', 'atc-ratelimit.policies.get', 'atc-ratelimit.policies.getStats', 'atc-ratelimit.policies.getTop', 'atc-ratelimit.overrides.list', 'atc-ratelimit.blocks.list', 'atc-ratelimit.subjects.getUsage', 'atc-ratelimit.stats.get', 'atc-ratelimit.check', 'atc-ratelimit.policies.create', 'atc-ratelimit.policies.patch'],
     excluded: [
       { ops: ['atc-ratelimit.policies.delete', 'atc-ratelimit.overrides.delete', 'atc-ratelimit.subjects.resetUsage'], reason: 'Irreversible; reset wipes counters.' },
       { ops: ['atc-ratelimit.overrides.set'], reason: 'Undoing an override needs a delete.' },
+      { ops: ['atc-ratelimit.subjects.resetMany'], reason: 'Wipes the counters of every subject it matches (all of them with all:true, which needs admin); irreversible.' },
+      { ops: ['atc-ratelimit.blocks.set'], reason: 'A block refuses a subject outright and undoing it needs a delete, like an override.' },
+      { ops: ['atc-ratelimit.blocks.delete'], reason: 'Lifting a block lets a refused subject back in; irreversible and a security decision for an operator.' },
       { ops: ['atc-ratelimit.checkBatch', 'atc-ratelimit.release'], reason: 'Consume or return real quota (check is exposed as a peek only).' },
     ],
   },
@@ -164,7 +168,8 @@ export const POLICY = {
     excluded: [
       { ops: ['atc-shortlink.links.delete'], reason: 'Irreversible.' },
       { ops: ['atc-shortlink.links.getQr', 'atc-shortlink.qr.getForText', 'atc-shortlink.qr.getPublic'], reason: 'Binary images.' },
-      { ops: ['atc-shortlink.redirect.follow', 'atc-shortlink.robots.get'], reason: 'Public browser endpoints that count clicks.' },
+      { ops: ['atc-shortlink.redirect.follow', 'atc-shortlink.redirect.head', 'atc-shortlink.redirect.unlock', 'atc-shortlink.robots.get'], reason: 'Public browser endpoints (redirect, password form, robots); follow counts clicks and unlock takes a link password.' },
+      { ops: ['atc-shortlink.links.exportClicks'], reason: 'Bulk click download with visitor data; read links.getStats instead, like the audit and translation exports.' },
     ],
   },
   'atc-status': {
