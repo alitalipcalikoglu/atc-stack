@@ -1303,7 +1303,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What happened, and the message afterwards. */
+            /** @description What happened, and the message afterwards. When the nack dead-lettered it into the queue's `deadLetterQueue`, `message` is the message as it now sits there (`message.queue` names the dead-letter queue, `message.meta.origin` this queue). */
             200: {
                 headers: {
                     [name: string]: unknown;

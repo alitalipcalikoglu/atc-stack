@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (281 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (290 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -123,6 +123,11 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-flags.flags.list": (init: FetchOptions<operations["atc-console.atc-flags.flags.list"]>) => client.GET("/api/services/{sid}/atc-flags/flags", init),
     "atc-console.atc-flags.flags.update": (init: FetchOptions<operations["atc-console.atc-flags.flags.update"]>) => client.PATCH("/api/services/{sid}/atc-flags/flags/{id}", init),
     "atc-console.atc-flags.history.list": (init: FetchOptions<operations["atc-console.atc-flags.history.list"]>) => client.GET("/api/services/{sid}/atc-flags/history", init),
+    "atc-console.atc-flags.segments.create": (init: FetchOptions<operations["atc-console.atc-flags.segments.create"]>) => client.POST("/api/services/{sid}/atc-flags/segments", init),
+    "atc-console.atc-flags.segments.delete": (init: FetchOptions<operations["atc-console.atc-flags.segments.delete"]>) => client.DELETE("/api/services/{sid}/atc-flags/segments/{id}", init),
+    "atc-console.atc-flags.segments.get": (init: FetchOptions<operations["atc-console.atc-flags.segments.get"]>) => client.GET("/api/services/{sid}/atc-flags/segments/{id}", init),
+    "atc-console.atc-flags.segments.list": (init: FetchOptions<operations["atc-console.atc-flags.segments.list"]>) => client.GET("/api/services/{sid}/atc-flags/segments", init),
+    "atc-console.atc-flags.segments.patch": (init: FetchOptions<operations["atc-console.atc-flags.segments.patch"]>) => client.PATCH("/api/services/{sid}/atc-flags/segments/{id}", init),
     "atc-console.atc-flags.stats.get": (init: FetchOptions<operations["atc-console.atc-flags.stats.get"]>) => client.GET("/api/services/{sid}/atc-flags/stats", init),
     "atc-console.atc-geo.collections.clear": (init: FetchOptions<operations["atc-console.atc-geo.collections.clear"]>) => client.POST("/api/services/{sid}/atc-geo/collections/{id}/clear", init),
     "atc-console.atc-geo.collections.create": (init: FetchOptions<operations["atc-console.atc-geo.collections.create"]>) => client.POST("/api/services/{sid}/atc-geo/collections", init),
@@ -239,6 +244,9 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-scheduler.jobs.run": (init: FetchOptions<operations["atc-console.atc-scheduler.jobs.run"]>) => client.POST("/api/services/{sid}/atc-scheduler/jobs/{id}/run", init),
     "atc-console.atc-scheduler.jobs.runs": (init: FetchOptions<operations["atc-console.atc-scheduler.jobs.runs"]>) => client.GET("/api/services/{sid}/atc-scheduler/jobs/{id}/runs", init),
     "atc-console.atc-scheduler.jobs.update": (init: FetchOptions<operations["atc-console.atc-scheduler.jobs.update"]>) => client.PATCH("/api/services/{sid}/atc-scheduler/jobs/{id}", init),
+    "atc-console.atc-scheduler.pause.clear": (init: FetchOptions<operations["atc-console.atc-scheduler.pause.clear"]>) => client.DELETE("/api/services/{sid}/atc-scheduler/pause", init),
+    "atc-console.atc-scheduler.pause.get": (init: FetchOptions<operations["atc-console.atc-scheduler.pause.get"]>) => client.GET("/api/services/{sid}/atc-scheduler/pause", init),
+    "atc-console.atc-scheduler.pause.set": (init: FetchOptions<operations["atc-console.atc-scheduler.pause.set"]>) => client.POST("/api/services/{sid}/atc-scheduler/pause", init),
     "atc-console.atc-scheduler.preview.get": (init: FetchOptions<operations["atc-console.atc-scheduler.preview.get"]>) => client.GET("/api/services/{sid}/atc-scheduler/preview", init),
     "atc-console.atc-scheduler.runs.cancel": (init: FetchOptions<operations["atc-console.atc-scheduler.runs.cancel"]>) => client.POST("/api/services/{sid}/atc-scheduler/runs/{id}/cancel", init),
     "atc-console.atc-scheduler.runs.get": (init: FetchOptions<operations["atc-console.atc-scheduler.runs.get"]>) => client.GET("/api/services/{sid}/atc-scheduler/runs/{id}", init),
@@ -295,6 +303,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-webhook-out.subscriptions.delete": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.delete"]>) => client.DELETE("/api/services/{sid}/atc-webhook-out/subscriptions/{id}", init),
     "atc-console.atc-webhook-out.subscriptions.get": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.get"]>) => client.GET("/api/services/{sid}/atc-webhook-out/subscriptions/{id}", init),
     "atc-console.atc-webhook-out.subscriptions.list": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.list"]>) => client.GET("/api/services/{sid}/atc-webhook-out/subscriptions", init),
+    "atc-console.atc-webhook-out.subscriptions.redeliver": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.redeliver"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/redeliver", init),
     "atc-console.atc-webhook-out.subscriptions.replay": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.replay"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/replay", init),
     "atc-console.atc-webhook-out.subscriptions.rotate": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.rotate"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/rotate", init),
     "atc-console.atc-webhook-out.subscriptions.test": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.test"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/test", init),
