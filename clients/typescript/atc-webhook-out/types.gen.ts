@@ -539,7 +539,7 @@ export interface components {
             filter?: components["schemas"]["Filter"];
             /** @description Deliveries per second to this receiver (token bucket in each worker process); 0 = unlimited. */
             maxPerSecond?: number;
-            /** @description Replaces the whole credential; `null` clears it. Omit to keep the current one. Never patched field by field. */
+            /** @description Replaces the whole credential (with its secret); `null` clears it. Omit to keep the current one, except that a `url` on another origin (scheme, host or port) without `auth` drops the stored credential (`authDropped: true` in the response), so an edited subscription cannot carry a credential to a host it was not given for. Never patched field by field. */
             auth?: components["schemas"]["AuthInput"];
         };
         /** @description The subscription's own retry policy; null = the server's `RETRY_SCHEDULE_SEC`. Attempt n (1-based) is retried after `min(backoffBaseSec × 2^(n-1), backoffCapSec)` seconds until `maxAttempts` attempts were made. Bounded by `MAX_RETRY_ATTEMPTS` and `MAX_BACKOFF_CAP_SEC` (`INVALID_RETRY`). */
@@ -1159,11 +1159,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         subscription: components["schemas"]["Subscription"];
+                        /** @description True when this patch moved `url` to another origin without sending `auth`: the stored receiver credential was cleared (`auth` is now null) and the change is in the audit meta. Send `auth` again, together with the new `url` or afterwards. */
+                        authDropped: boolean;
                     };
                 };
             };
             /**
-             * @description One of: `VALIDATION_FAILED`, `INVALID_URL`, `INVALID_PATTERN`, `INVALID_HEADER` — same
+             * @description One of: `VALIDATION_FAILED`, `INVALID_URL`, `INVALID_PATTERN`, `INVALID_HEADER`,
+             *     `INVALID_RETRY`, `INVALID_TIMEOUT`, `INVALID_FILTER`, `INVALID_RATE`, `INVALID_AUTH` — same
              *     meanings as on create.
              */
             400: {
