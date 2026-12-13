@@ -1018,11 +1018,7 @@ export interface paths {
          * Mint signed URLs for a file.
          * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `POST /v1/files/{id}/urls`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
-         *     A `POST` that only reads — it mints short-lived URLs and changes nothing — which is why it needs a session rather than the `admin` role. It is still a `POST`, so the CSRF header is required.
-         *
-         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
-         *
-         *     Recorded in console's own activity log (`GET /api/audit`).
+         *     A signed URL opens a private file to whoever holds it, so minting one is treated like a write: the `admin` role is required (`requireAdmin`), the CSRF header is required, and every minting is recorded in console's own activity log (`GET /api/audit`) as `atc-media.file.urls` with the file id and the requested lifetime.
          */
         post: operations["atc-console.atc-media.files.urls"];
         delete?: never;
@@ -13868,6 +13864,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: string;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -14277,6 +14274,7 @@ export interface operations {
                 status?: "pending" | "approved" | "rejected";
                 key?: string;
                 limit?: string;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -14526,6 +14524,8 @@ export interface operations {
     "atc-console.atc-status.subscribers.list": {
         parameters: {
             query?: {
+                /** @description Page size. Forwarded downstream as a number. */
+                limit?: components["parameters"]["Paging_limit"];
                 /** @description Opaque keyset cursor from the previous page. */
                 cursor?: components["parameters"]["Paging_cursor"];
             };
