@@ -1,10 +1,16 @@
 # Upgrading a running stack
 
-There is no `stack upgrade` command. An upgrade is this documented sequence of existing commands —
-`atc-stack backup`/`restore`/`status`/`up`/`down` (`npm run backup`/`restore`/`status`/`up`/`down`
-from `atc-stack/`, or `git`/`npm ci` per service — see `atc-stack/bin/stack.js:1-13` for the full command
-surface). See [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore
-outcome/rollback mechanics; this document only covers the upgrade sequence itself.
+`stack upgrade` runs the sequence below in one command: preflight (every repository present, on
+`main`, clean, official `origin`, fast-forwardable), `backup`, fast-forward of the stack checkout
+and re-execution from the new code, fast-forward plus `npm ci` of every other repository to the
+commits the new supported manifest records (`--ref main`: to the `main` heads), `setup`, `up` with
+a readiness check that stops the upgrade and names the snapshot to `restore`, and `status --matrix`.
+`stack upgrade --dry-run` prints the plan and changes nothing; `stack doctor` checks the host before
+and after. The sections below explain each step, what it relies on in the services, and how to do
+the same by hand (`git`/`npm ci` per service and the `backup`/`restore`/`status`/`up`/`down`
+commands) when a rollout needs to deviate, for example to upgrade one service at a time. See
+[BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
+mechanics; this document only covers the upgrade sequence itself.
 
 ## Preflight
 

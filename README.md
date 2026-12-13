@@ -126,6 +126,24 @@ npm run restore -- backups/<timestamp>            # stop, check the ports are cl
 See [docs/UPGRADE.md](docs/UPGRADE.md) for what's covered, restore's validation and atomicity, and
 rollback after a bad upgrade.
 
+Host checks and upgrades:
+
+```bash
+npm run doctor                                   # node, pm2, docker, repositories, .env files, ports, disk, keys, versions; exit 1 on a failing check
+npm run upgrade -- --dry-run                     # the plan: which repository moves from which commit to which
+npm run upgrade                                  # snapshot, fast-forward every repository to the supported release, setup, up, matrix
+npm run upgrade -- --ref main                    # the same against the current main heads (development workspaces)
+```
+
+`doctor` is read-only. `upgrade` refuses before taking the snapshot when any repository is dirty,
+off `main`, on another remote, or ahead of the target (fast-forward only; nothing is ever reset or
+stashed). It runs in two phases because the stack checkout is one of the repositories it moves:
+the old code verifies, backs up and fast-forwards its own checkout, then re-executes
+`bin/stack.js upgrade --continue` from the new code, which moves the other repositories to the
+commits the new supported manifest records, runs `npm ci` in each, then `setup`, `up` and the
+version matrix. Pass the same `--host`/`--public`/`--split-workers` you used for `setup` and `up`.
+When `up` reports a service down the upgrade stops and names the snapshot to `restore`.
+
 Operator maintenance (post-production Phase 4 — today: media only):
 
 ```bash
@@ -330,6 +348,8 @@ kept in `.release/v<version>.json` (untracked), so a failed step can simply be r
 | `SetupContext` | `src/setup-context.js` | In-memory envs, secrets, key issuing, routes and services.json, save |
 | `Stack` | `src/stack.js` | `setup`, `up`, `down`, `dev`, `status`, `matrix`, `backup`, `restore`, `maintenance`, first admin |
 | `Snapshot` | `src/snapshot.js` | Whole-workspace backup creation and validated restore |
+| `Doctor` | `src/doctor.js` | `doctor`: read-only host and workspace checks with ok/warn/fail per line |
+| `Upgrade` | `src/upgrade.js` | `upgrade`: two-phase fast-forward of every repository to the supported release, then setup, up, matrix |
 | `Release` | `src/release.js` | `release:prepare`, `release:verify`, `release:publish` |
 | `McpConfig` | `src/mcp-config.js` | `atc-mcp` keys per service, `mcp.env`, `.mcp.json` |
 | `Compose`, `ComposeContext` | `src/compose.js` | `compose`: docker-compose.yml, env files and config for containers |

@@ -22,6 +22,8 @@
     "dev": "node bin/stack.js dev",
     "down": "node bin/stack.js down",
     "status": "node bin/stack.js status",
+    "doctor": "node bin/stack.js doctor",
+    "upgrade": "node bin/stack.js upgrade",
     "backup": "node bin/stack.js backup",
     "restore": "node bin/stack.js restore",
     "compose": "node bin/stack.js compose",

@@ -5,28 +5,43 @@ import { fileURLToPath } from 'node:url';
 import { SERVICES } from '../src/manifest.js';
 import { Compose } from '../src/compose.js';
 import { Deps } from '../src/deps.js';
+import { Doctor } from '../src/doctor.js';
 import { LoadTest } from '../src/load-test.js';
 import { Release } from '../src/release.js';
 import { REPOSITORIES } from '../src/repository-catalog.js';
 import { Stack } from '../src/stack.js';
+import { Upgrade } from '../src/upgrade.js';
 
 /**
- * atc-stack <command> [options]
- *   install:all [--ref main] [--no-start] [--split-workers] [--dry-run]
- *   setup    --root <dir> --host <host> --public --install --admin-username <name> --admin-password <pw>
- *   up [--split-workers] | down [--split-workers] | status [--matrix] | dev   --root <dir>
- *   backup   --root <dir> --dir <snapshot dir>                     (default dir: <root>/backups/<timestamp>)
- *   restore  <snapshot dir> --root <dir> --service <id>             (default: every service the snapshot covers)
- *   deps:check [--json]                                              (npm audit + outdated for every service; fails on high/critical)
- *   sbom [--dir dir]                                                 (CycloneDX bill of materials per service, default <stack>/sbom)
- *   maintenance <service>   --root <dir>                            (one-shot; today: media only)
- *   keys [list] | keys rotate <issuer> <holder>                     (who may call what, no secrets; replace one key's secret)
- *   mcp:config [--read-only | --full] [--print]                     (MCP keys + mcp.env + .mcp.json)
- *   compose  [--port-offset n] --root <dir>                         (writes compose/docker-compose.yml + env files)
- *   load     [--url http://127.0.0.1:3000] [--duration 10] [--concurrency 10] [--routes "GET /health,..."|--profile writes] [--json]
- *   release:prepare|release:verify|release:publish <version>        (see README, "Releasing")
- * `--root` defaults to the parent folder of this checkout (the workspace with one folder per service).
+ * Every command with its options, as `--help` and the usage error print them. One table, so the
+ * usage text can never miss a command the switch below knows.
+ * @type {[string, string][]}
  */
+export const COMMANDS = [
+  ['install:all [--ref main] [--no-start] [--split-workers] [--dry-run] [--admin-password <pw>]', 'clone, verify, install, configure and start the supported release (or main)'],
+  ['setup [--host <host>] [--public] [--install] [--admin-username <name>] [--admin-password <pw>]', 'dependencies, secrets, keys, .env files, routes, console build, first admin'],
+  ['up [--split-workers]', 'pm2 startOrRestart every service, wait for /ready; exit 1 when one is not ready'],
+  ['down [--split-workers]', 'pm2 delete every app'],
+  ['dev', 'every service in this terminal with prefixed logs; Ctrl-C stops all'],
+  ['status [--matrix] [--json]', '/health and /ready of every service; --matrix adds each /v1/info; exit 1 when one is down'],
+  ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions'],
+  ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
+  ['backup [--dir <snapshot dir>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>)'],
+  ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore, start, wait for /ready'],
+  ['maintenance <service>', 'one-shot maintenance run; today: media only'],
+  ['keys [list] | keys rotate <issuer> <holder>', 'who may call what (no secrets); replace one key\'s secret on both sides'],
+  ['mcp:config [--read-only | --full] [--print]', 'MCP keys, mcp.env and .mcp.json'],
+  ['compose [--port-offset <n>]', 'compose/docker-compose.yml plus env files for containers'],
+  ['deps:check [--json]', 'npm audit and outdated for every service; fails on high or critical'],
+  ['sbom [--dir <dir>]', 'CycloneDX bill of materials per service (default <stack>/sbom)'],
+  ['load [--url <base>] [--duration <s>] [--concurrency <n>] [--routes "GET /health,..." | --profile writes] [--json]', 'fetch loops per route with latency percentiles'],
+  ['release:prepare | release:verify | release:publish <version>', 'the three release steps (README, "Releasing")'],
+];
+
+/** Usage text: one line per command, then the common options. */
+export const usage = () => ['usage: atc-stack <command> [options]', '', ...COMMANDS.map(([u, d]) => `  ${u}\n      ${d}`), '',
+  '  --root <dir>   workspace root; defaults to the parent folder of this checkout (one folder per service)'].join('\n');
+
 export class Cli {
   /** @param {string[]} argv */
   static parse(argv) {
@@ -106,6 +121,21 @@ export class Cli {
         if (r.skipped.length) console.log(`skipped (not in snapshot): ${r.skipped.join(', ')}`);
         return 0;
       }
+      case 'doctor': {
+        const doctor = new Doctor({ root, stackDir });
+        const r = await doctor.run();
+        console.log(flags.json ? JSON.stringify(r, null, 2) : Doctor.table(r.checks));
+        return r.ok ? 0 : 1;
+      }
+      case 'upgrade': {
+        const upgrade = new Upgrade({ root, stackDir, stack });
+        const r = await upgrade.run({
+          ref: flags.ref === undefined ? undefined : String(flags.ref), dryRun: flags['dry-run'] === true, backup: flags['no-backup'] !== true,
+          splitWorkers: flags['split-workers'] === true, host: String(flags.host ?? '127.0.0.1'), local: !flags.public,
+          continue: flags.continue === true, backupDir: flags['backup-dir'] === undefined ? undefined : String(flags['backup-dir']),
+        });
+        return r.code;
+      }
       case 'deps:check': {
         const report = await new Deps({ root, exec: Stack.exec }).check();
         console.log(flags.json ? JSON.stringify(report, null, 2) : Deps.table(report));
@@ -177,8 +207,12 @@ export class Cli {
         await release[step]();
         return 0;
       }
+      case '--help':
+      case 'help':
+        console.log(usage());
+        return 0;
       default:
-        console.log('usage: atc-stack install:all [--ref main] [--no-start] [--split-workers] [--dry-run] [--root dir] [--admin-username u] [--admin-password p] | setup [--root dir] [--host host] [--public] [--install] [--admin-username u] [--admin-password p] | up [--split-workers] | down [--split-workers] | status [--matrix] | dev | backup [--dir dir] | restore <snapshot dir> [--service id] | maintenance <service> | mcp:config [--read-only|--full] [--print] | compose [--port-offset n] | load [--url u] [--duration s] [--concurrency n] [--routes "GET /p,..."|--profile writes] [--json] | release:prepare|release:verify|release:publish <version>');
+        console.log(usage());
         return 2;
     }
   }
