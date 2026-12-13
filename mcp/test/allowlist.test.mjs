@@ -82,6 +82,9 @@ test('payments create requires an idempotency key; render always stores and neve
   const pay = TOOLS.find((t) => t.name === 'atc-payments.payments.create');
   assert.equal(z.object(/** @type {any} */ (pay).inputSchema).safeParse({ amount: 100, currency: 'eur' }).success, false);
   assert.equal(z.object(/** @type {any} */ (pay).inputSchema).safeParse({ amount: 100, currency: 'eur', idempotencyKey: 'order-1-pay' }).success, true);
+  // Off-session charges and manual capture move or hold money without a browser step: never through the tool.
+  for (const k of ['customerId', 'paymentMethodId', 'capture']) assert.ok(pay && !(k in pay.inputSchema), `${k} must not be a tool input`);
+  assert.equal(z.object(/** @type {any} */ (pay).inputSchema).strict().safeParse({ amount: 100, currency: 'eur', idempotencyKey: 'order-1-pay', paymentMethodId: 'pm_abcdefgh' }).success, false);
   const render = TOOLS.find((t) => t.name === 'atc-render.render.create');
   assert.ok(render && !('store' in render.inputSchema));
 });

@@ -25,5 +25,7 @@ export const OVERRIDES = {
   // The PDF is stored in atc-media; the result is the file reference, never the bytes.
   'atc-render.render.create': { omit: ['store'], body: { store: true }, description: 'The document is always stored in atc-media; the result references the stored file.' },
   'atc-export.exports.download': { description: 'Returns a short-lived signed URL, not the file.' },
-  'atc-payments.payments.create': { description: 'Requires idempotencyKey: the same key with the same body returns the same payment. Confirm the payment in the browser with the returned clientSecret.' },
+  // Off-session charging (customerId + paymentMethodId) and manual authorisation move or hold real
+  // money with no browser step; they stay out of the tool like capture and refunds (tool-policy.mjs).
+  'atc-payments.payments.create': { omit: ['customerId', 'paymentMethodId', 'capture'], description: 'Requires idempotencyKey: the same key with the same body returns the same payment. Confirm the payment in the browser with the returned clientSecret. Saved payment methods, off-session charges and manual capture are not available here.' },
 };

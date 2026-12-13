@@ -7893,7 +7893,7 @@
             "atc-payments.payments.cancel",
             "atc-payments.payments.capture"
           ],
-          "reason": "Moves, stops or takes real money; irreversible."
+          "reason": "Moves, stops or takes real money; irreversible. payments.create is exposed without customerId, paymentMethodId and capture (overrides.mjs) for the same reason."
         },
         {
           "ops": [
