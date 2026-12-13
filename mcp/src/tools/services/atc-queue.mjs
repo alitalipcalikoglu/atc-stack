@@ -58,7 +58,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-queue",
     operation: "atc-queue.queues.upsert",
-    description: "Create a queue or change its settings (admin). Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`); `null` detaches it. `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the…. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a queue or change its settings (admin). Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`), and a scoped key may name only a queue inside its scope (403 `FORBIDDEN`); `null` detaches it. `push` switches the queue to pu…. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       name: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')),
       description: z.string().max(500).optional(),

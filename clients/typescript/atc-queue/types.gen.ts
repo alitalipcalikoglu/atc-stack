@@ -130,7 +130,7 @@ export interface paths {
         get: operations["atc-queue.queues.get"];
         /**
          * Create a queue or change its settings (admin)
-         * @description Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`); `null` detaches it. `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the first time and kept when omitted later; `retry` and `timeoutMs` are kept when omitted and cleared with `null`), `push: null` back to pulling. 400 `PUSH_DISABLED` or `INVALID_PUSH_URL`.
+         * @description Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`), and a scoped key may name only a queue inside its scope (403 `FORBIDDEN`); `null` detaches it. `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the first time and kept when omitted later; `retry` and `timeoutMs` are kept when omitted and cleared with `null`), `push: null` back to pulling. 400 `PUSH_DISABLED` or `INVALID_PUSH_URL`.
          */
         put: operations["atc-queue.queues.upsert"];
         post?: never;
