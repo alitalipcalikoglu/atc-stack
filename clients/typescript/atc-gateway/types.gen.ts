@@ -98,7 +98,7 @@ export interface paths {
         };
         /**
          * Prometheus metrics
-         * @description Prometheus text exposition format: requests by route and status class, request and upstream latency histograms, byte counters, upstream errors, gateway-level rejection counters, circuit breaker state/failures/transitions per route and upstream, process uptime. The endpoint only exists when METRICS_TOKEN is configured — when it is not set, every request (regardless of credentials) gets 404, not 401.
+         * @description Prometheus text exposition format: requests by route and status class, request and upstream latency histograms, byte counters, upstream errors, gateway-level rejection counters, circuit breaker state/failures/transitions per route and upstream, retries and retry-budget refusals, in-flight exchanges and open WebSockets per route, process uptime. The endpoint only exists when METRICS_TOKEN is configured — when it is not set, every request (regardless of credentials) gets 404, not 401.
          */
         get: operations["atc-gateway.metrics.get"];
         put?: never;
@@ -115,7 +115,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code. Own endpoints: `UNAUTHORIZED` (401, metrics token), `NOT_FOUND` (404, metrics disabled or no route). Proxied routes, answered here before any upstream: `INVALID_PATH` (400); `UNAUTHORIZED` (no token), `EXPIRED`, `INVALID` (401, with `WWW-Authenticate`); `METHOD_NOT_ALLOWED` (405); `TOO_LARGE` (413); `RATE_LIMITED`, `BLOCKED` (429); `UPSTREAM_UNREACHABLE`, `UPSTREAM_ERROR` (502); `AUTH_UNAVAILABLE`, `RATE_LIMIT_UNAVAILABLE`, `NO_UPSTREAM` (503); `UPSTREAM_TIMEOUT` (504). */
+                /** @description Stable machine-readable error code. Own endpoints: `UNAUTHORIZED` (401, metrics token), `NOT_FOUND` (404, metrics disabled or no route). Proxied routes, answered here before any upstream: `INVALID_PATH`, `BODY_ERROR`, `WEBSOCKET_NOT_ENABLED` (400); `UNAUTHORIZED` (no token), `EXPIRED`, `INVALID` (401, with `WWW-Authenticate`); `ORIGIN_NOT_ALLOWED` (403, WebSocket handshake); `METHOD_NOT_ALLOWED` (405); `REQUEST_BODY_TIMEOUT` (408); `TOO_LARGE` (413); `RATE_LIMITED`, `BLOCKED` (429); `UPSTREAM_UNREACHABLE`, `UPSTREAM_ERROR` (502); `AUTH_UNAVAILABLE`, `RATE_LIMIT_UNAVAILABLE`, `NO_UPSTREAM`, `ROUTE_BUSY` (with `Retry-After`), `SHUTTING_DOWN` (503); `UPSTREAM_TIMEOUT` (504). `UPSTREAM_IDLE` (504) and `CLIENT_ABORTED` (499) are recorded in the access log only (the status line was already sent, or the client is gone). */
                 code: string;
                 message: string;
                 details?: Record<string, never> | unknown[];
@@ -148,7 +148,14 @@ export interface components {
              *       "upstream-health-tracking",
              *       "geo-headers",
              *       "cors",
-             *       "trace-propagation"
+             *       "trace-propagation",
+             *       "denial-audit",
+             *       "header-rewrite",
+             *       "retry-budget",
+             *       "websocket",
+             *       "upstream-tls",
+             *       "route-concurrency",
+             *       "breaker-persistence"
              *     ]
              */
             capabilities: string[];

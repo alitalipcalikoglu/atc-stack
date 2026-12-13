@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-ratelimit's openapi.yaml (21 total).
+ * One operationId-keyed method per operation in atc-ratelimit's openapi.yaml (25 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -39,6 +39,9 @@ export function createClient(config: ClientConfig) {
     credentials: config.credentials,
   });
   return {
+    "atc-ratelimit.blocks.delete": (init: FetchOptions<operations["atc-ratelimit.blocks.delete"]>) => client.DELETE("/v1/policies/{name}/blocks/{subject}", init),
+    "atc-ratelimit.blocks.list": (init: FetchOptions<operations["atc-ratelimit.blocks.list"]>) => client.GET("/v1/policies/{name}/blocks", init),
+    "atc-ratelimit.blocks.set": (init: FetchOptions<operations["atc-ratelimit.blocks.set"]>) => client.POST("/v1/policies/{name}/blocks", init),
     "atc-ratelimit.check": (init: FetchOptions<operations["atc-ratelimit.check"]>) => client.POST("/v1/check", init),
     "atc-ratelimit.checkBatch": (init: FetchOptions<operations["atc-ratelimit.checkBatch"]>) => client.POST("/v1/check/batch", init),
     "atc-ratelimit.health.check": (init: FetchOptions<operations["atc-ratelimit.health.check"]>) => client.GET("/health", init),
@@ -59,6 +62,7 @@ export function createClient(config: ClientConfig) {
     "atc-ratelimit.release": (init: FetchOptions<operations["atc-ratelimit.release"]>) => client.POST("/v1/release", init),
     "atc-ratelimit.stats.get": (init: FetchOptions<operations["atc-ratelimit.stats.get"]>) => client.GET("/v1/stats", init),
     "atc-ratelimit.subjects.getUsage": (init: FetchOptions<operations["atc-ratelimit.subjects.getUsage"]>) => client.GET("/v1/policies/{name}/subjects/{subject}", init),
+    "atc-ratelimit.subjects.resetMany": (init: FetchOptions<operations["atc-ratelimit.subjects.resetMany"]>) => client.POST("/v1/policies/{name}/subjects/reset", init),
     "atc-ratelimit.subjects.resetUsage": (init: FetchOptions<operations["atc-ratelimit.subjects.resetUsage"]>) => client.DELETE("/v1/policies/{name}/subjects/{subject}/usage", init),
   } as const;
 }

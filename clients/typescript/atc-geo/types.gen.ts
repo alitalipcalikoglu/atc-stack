@@ -170,6 +170,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ip/cidr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up networks (CIDR)
+         * @description Up to 100 networks per call (fixed; `MAX_BATCH` does not apply). More than 100 is `413 BATCH_TOO_LARGE`, checked before the body is validated. Host bits are cleared (`81.5.6.7/16` is `81.5.0.0/16`), the network address is looked up like `GET /v1/ip/{ip}`, and the answer names the database record it hit (`matchedNetwork`) and whether the requested range is wider than that record (`spansMultiple`). A bare address is a host route. Per-item errors (`INVALID_CIDR`, `DATABASE_UNAVAILABLE`) are reported inside the 200, like `/v1/ip/batch`.
+         */
+        post: operations["atc-geo.ip.lookupCidr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/timezone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time zone of a coordinate
+         * @description Point in polygon over `TZ_FILE` (GeoJSON, `properties.tzid`). A point no polygon covers gets the nautical zone of its longitude (`source: nautical`, e.g. `Etc/GMT+2`). Without a loaded file: `503 TIMEZONE_UNAVAILABLE`, and `/v1/info` omits `timezone-lookup`.
+         */
+        get: operations["atc-geo.timezone.locate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/database": {
         parameters: {
             query?: never;
@@ -179,7 +219,7 @@ export interface paths {
         };
         /**
          * Current IP database status
-         * @description Whether a city/ASN database is loaded, its metadata, when it was loaded, and lookup counters since process start.
+         * @description Whether a city/ASN database is loaded, its metadata, when it was loaded, lookup counters since process start, the refresh schedule and runs (`MMDB_REFRESH_URL`), the network flags list (`IP_FLAGS_FILE`) and the time zone polygons (`TZ_FILE`).
          */
         get: operations["atc-geo.database.getInfo"];
         put?: never;
@@ -507,6 +547,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The nearest places to a coordinate
+         * @description Across every collection, or one with `collection`. The search box widens through 1, 5, 25, 100, 500 … km up to `MAX_RADIUS_KM` until `limit` places lie within the radius (`searchedKm` is where it stopped); places beyond `MAX_RADIUS_KM` are never returned. A top-N, not a page: no cursor.
+         */
+        get: operations["atc-geo.places.reverse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/places/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Places whose name starts with a prefix
+         * @description Names and `q` are compared in a search form (accents dropped, lower-cased, Turkish dotless i folded, spaces collapsed); matching is on the start of the whole name. Ordered by search form, collection, id; keyset-paged with an opaque cursor (`400 INVALID_CURSOR` for any other value). `q` with no letter or digit after normalisation is `400 INVALID_QUERY`.
+         */
+        get: operations["atc-geo.places.search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stats": {
         parameters: {
             query?: never;
@@ -530,7 +610,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_IP`, `INVALID_COORDINATES`, `INVALID_PHONE`, `INVALID_PLACE`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `COUNTRY_NOT_FOUND`, `CURRENCY_NOT_FOUND`, `TIMEZONE_NOT_FOUND`, `COLLECTION_NOT_FOUND`, `PLACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `COLLECTION_EXISTS`, `DATABASE_RELOAD_FAILED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429); `DATABASE_UNAVAILABLE` (503). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_IP`, `INVALID_CIDR`, `INVALID_COORDINATES`, `INVALID_PHONE`, `INVALID_PLACE`, `INVALID_QUERY`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `COUNTRY_NOT_FOUND`, `CURRENCY_NOT_FOUND`, `TIMEZONE_NOT_FOUND`, `COLLECTION_NOT_FOUND`, `PLACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `COLLECTION_EXISTS`, `DATABASE_RELOAD_FAILED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429); `DATABASE_UNAVAILABLE`, `TIMEZONE_UNAVAILABLE` (503). */
                 code: string;
                 message: string;
                 details?: Record<string, never> | unknown[];
@@ -565,12 +645,17 @@ export interface components {
             /** @constant */
             apiVersion: "v1";
             /**
+             * @description Always ip-lookup, phone-normalize, distance, place-search, manual-reload, ip-cidr, reverse, place-name-search; timezone-lookup while TZ_FILE polygons are loaded, ip-flags while an IP_FLAGS_FILE list is loaded, mmdb-refresh with MMDB_REFRESH_URL.
              * @example [
              *       "ip-lookup",
              *       "phone-normalize",
              *       "distance",
              *       "place-search",
-             *       "manual-reload"
+             *       "manual-reload",
+             *       "ip-cidr",
+             *       "reverse",
+             *       "place-name-search",
+             *       "timezone-lookup"
              *     ]
              */
             capabilities: string[];
@@ -602,9 +687,11 @@ export interface components {
             version: 4 | 6;
             /** @enum {string} */
             kind: "public" | "private" | "loopback" | "link-local" | "multicast" | "reserved" | "unspecified";
+            /** @description Flags of every `IP_FLAGS_FILE` range containing the address, in this order; empty without a file. */
+            flags: ("vpn" | "hosting" | "tor" | "proxy")[];
             /** @description False for a special-range address, or a public address not covered by the loaded database. */
             found: boolean;
-            /** @description CIDR of the matched record */
+            /** @description CIDR of the matched record, the address masked to its prefix, e.g. "1.1.1.0/24". */
             network: string | null;
             country: components["schemas"]["IpCountry"] | null;
             registeredCountry: components["schemas"]["IpCountry"] | null;
@@ -656,6 +743,45 @@ export interface components {
         IpBatchResponse: {
             items: components["schemas"]["IpBatchItem"][];
         };
+        CidrBatchRequest: {
+            cidrs: string[];
+            lang?: string;
+        };
+        CidrResult: {
+            /** @description The requested CIDR with host bits cleared, e.g. "81.5.0.0/16". */
+            network: string;
+            /** @description The network address that was looked up. */
+            address: string;
+            prefixLength: number;
+            /** @description The database record that answered; null when not covered. */
+            matchedNetwork: string | null;
+            /** @description True when the requested range is wider than the matched record. */
+            spansMultiple: boolean;
+            lookup: components["schemas"]["IpLookupResult"];
+        };
+        CidrBatchItem: {
+            cidr: string;
+            ok: boolean;
+            result?: components["schemas"]["CidrResult"];
+            error?: {
+                /** @enum {string} */
+                code: "INVALID_CIDR" | "DATABASE_UNAVAILABLE";
+                message: string;
+            };
+        };
+        CidrBatchResponse: {
+            items: components["schemas"]["CidrBatchItem"][];
+        };
+        TimezoneLocateResult: {
+            lat: number;
+            lon: number;
+            /** @description IANA zone name from the polygon's tzid */
+            zone: string;
+            /** @enum {string} */
+            source: "polygon" | "nautical";
+            /** @description Same view as /v1/timezones/{name}; null when ICU does not know the zone. */
+            timezone: components["schemas"]["TimezoneView"] | null;
+        };
         MmdbInfo: {
             /** @example GeoLite2-City */
             type: string;
@@ -676,6 +802,46 @@ export interface components {
             modifiedAt: string | null;
         };
         DatabaseInfo: {
+            /** @description `{ enabled: false }` without MMDB_REFRESH_URL. */
+            refresh: {
+                enabled: boolean;
+                everyHours?: number;
+                running?: boolean;
+                /** Format: date-time */
+                lastAttemptAt?: string | null;
+                /** @enum {string|null} */
+                lastResult?: "updated" | "unchanged" | "failed" | null;
+                lastError?: string | null;
+                /** Format: date-time */
+                lastSuccessAt?: string | null;
+                /** Format: date-time */
+                nextAt?: string | null;
+                runs?: {
+                    updated?: number;
+                    unchanged?: number;
+                    failed?: number;
+                };
+            };
+            flags: {
+                configured?: boolean;
+                loaded?: boolean;
+                entries?: number;
+                byFlag?: Record<string, never> | null;
+                /** Format: date-time */
+                loadedAt?: string | null;
+                /** Format: date-time */
+                modifiedAt?: string | null;
+                error?: string | null;
+            } | null;
+            timezones: {
+                configured?: boolean;
+                loaded?: boolean;
+                zones?: number;
+                polygons?: number;
+                /** Format: date-time */
+                loadedAt?: string | null;
+                error?: string | null;
+            } | null;
             /** @description Whether MMDB_PATH is set. */
             configured: boolean;
             loaded: boolean;
@@ -811,6 +977,9 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        ReversePlace: {
+            collection: string;
+        } & components["schemas"]["NearbyPlace"];
         NearbyPlace: components["schemas"]["PlaceView"] & {
             /** @description Rounded to 3 decimals. */
             distanceKm: number;
@@ -1128,6 +1297,25 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description No time zone polygons are loaded (`TZ_FILE` unset, or it failed to load). */
+        TimezoneUnavailable: {
+            headers: {
+                "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                "Cache-Control": components["headers"]["CacheControl"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "TIMEZONE_UNAVAILABLE",
+                 *         "message": "no time zone polygons configured (TZ_FILE)"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description The reload attempt failed checksum verification, opening or validation; the previously loaded database (if any) is untouched and still serving. */
         DatabaseReloadFailed: {
             headers: {
@@ -1362,6 +1550,69 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             413: components["responses"]["BatchTooLarge"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-geo.ip.lookupCidr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CidrBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description One entry per input network, in order. */
+            200: {
+                headers: {
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CidrBatchResponse"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["BatchTooLarge"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-geo.timezone.locate": {
+        parameters: {
+            query: {
+                lat: string;
+                lon: string;
+                /** @description BCP 47 language tag for localized names. Invalid or unrecognized tags never error — they silently fall back to DEFAULT_LANG (env-configurable, default "en"). */
+                lang?: components["parameters"]["Lang"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zone. */
+            200: {
+                headers: {
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimezoneLocateResult"];
+                };
+            };
+            400: components["responses"]["InvalidCoordinates"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["TimezoneUnavailable"];
         };
     };
     "atc-geo.database.getInfo": {
@@ -2105,6 +2356,91 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidCoordinates"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CollectionNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-geo.places.reverse": {
+        parameters: {
+            query: {
+                lat: string;
+                lon: string;
+                collection?: string;
+                /** @description 1-10, default 1. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nearest first. */
+            200: {
+                headers: {
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        from: components["schemas"]["Point"];
+                        searchedKm: number;
+                        items: components["schemas"]["ReversePlace"][];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidCoordinates"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CollectionNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-geo.places.search": {
+        parameters: {
+            query: {
+                q: string;
+                collection?: string;
+                /** @description 1-100, default 20. */
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The search form of the query. */
+                        q: string;
+                        nextCursor: string | null;
+                        items: ({
+                            collection: string;
+                        } & components["schemas"]["PlaceView"])[];
+                    };
+                };
+            };
+            /** @description Validation failed, `INVALID_QUERY` or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["CollectionNotFound"];

@@ -1383,6 +1383,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-shortlink/links/{id}/clicks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the raw clicks of a link as CSV or NDJSON.
+         * @description Typed pass-through to the **shortlink** service instance named by `sid` — console relays this to its `GET /v1/links/{code}/clicks/export`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Streams the service's export through without buffering; only raw rows exist (days older than `CLICK_RAW_DAYS` are rolled up). A service refusal (`INVALID_RANGE`, `LINK_NOT_FOUND`) keeps its code. The export is recorded in console's activity log.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-shortlink.links.exportClicks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-shortlink/links/{id}/qr.png": {
         parameters: {
             query?: never;
@@ -2729,6 +2753,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-ratelimit/policies/{id}/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a policy's subject blocks.
+         * @description Typed pass-through to the **ratelimit** service instance named by `sid` — console relays this to its `GET /v1/policies/{name}/blocks`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-ratelimit.blocks.list"];
+        put?: never;
+        /**
+         * Block a subject.
+         * @description Typed pass-through to the **ratelimit** service instance named by `sid` — console relays this to its `POST /v1/policies/{name}/blocks`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     The service answers `201` for a new block and `200` when it replaces one in force; console relays that status.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-ratelimit.blocks.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-ratelimit/policies/{id}/blocks/{sub}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Lift a subject block.
+         * @description Typed pass-through to the **ratelimit** service instance named by `sid` — console relays this to its `DELETE /v1/policies/{name}/blocks/{subject}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        delete: operations["atc-console.atc-ratelimit.blocks.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-ratelimit/policies/{id}/subjects/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the counters of several subjects, or of all.
+         * @description Typed pass-through to the **ratelimit** service instance named by `sid` — console relays this to its `POST /v1/policies/{name}/subjects/reset`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Irreversible. The activity log keeps the count of subjects, not their names.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-ratelimit.subjects.resetMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-ratelimit/policies/{id}/subjects/{sub}": {
         parameters: {
             query?: never;
@@ -2883,6 +2989,100 @@ export interface paths {
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
          */
         get: operations["atc-console.atc-geo.ip.lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-geo/ip/cidr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up up to 100 networks (CIDR).
+         * @description Typed pass-through to the **geo** service instance named by `sid` — console relays this to its `POST /v1/ip/cidr`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Read-only, so a `viewer` may call it; being a `POST` it still needs the CSRF header. Per-item errors come back inside the 200.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        post: operations["atc-console.atc-geo.ip.cidr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-geo/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Nearest places to a coordinate.
+         * @description Typed pass-through to the **geo** service instance named by `sid` — console relays this to its `GET /v1/reverse`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-geo.reverse.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-geo/timezone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time zone of a coordinate.
+         * @description Typed pass-through to the **geo** service instance named by `sid` — console relays this to its `GET /v1/timezone`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Answers `503 TIMEZONE_UNAVAILABLE` while the service has no time zone polygons loaded.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-geo.timezone.locate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-geo/places/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Places whose name starts with a prefix.
+         * @description Typed pass-through to the **geo** service instance named by `sid` — console relays this to its `GET /v1/places/search`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Paged with the service's opaque cursor.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-geo.places.search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6087,6 +6287,8 @@ export interface components {
         ShortlinkQ_tag: string;
         ShortlinkQ_status: "active" | "disabled" | "expired" | "exhausted";
         ShortlinkQ_createdBy: string;
+        /** @description Only links served on this host (the main host = links without a domain). */
+        ShortlinkQ_domain: string;
         ShortlinkQ_limit: string;
         ShortlinkQ_cursor: string;
         /** @description Window, in days, for the stats aggregation. */
@@ -8676,6 +8878,8 @@ export interface operations {
                 tag?: components["parameters"]["ShortlinkQ_tag"];
                 status?: components["parameters"]["ShortlinkQ_status"];
                 createdBy?: components["parameters"]["ShortlinkQ_createdBy"];
+                /** @description Only links served on this host (the main host = links without a domain). */
+                domain?: components["parameters"]["ShortlinkQ_domain"];
                 limit?: components["parameters"]["ShortlinkQ_limit"];
                 cursor?: components["parameters"]["ShortlinkQ_cursor"];
                 /** @description Window, in days, for the stats aggregation. */
@@ -8733,10 +8937,51 @@ export interface operations {
                     maxClicks?: number | null;
                     tags?: string[];
                     note?: string | null;
+                    /** @enum {string} */
+                    utm?: "passthrough" | "strip" | "fixed";
+                    /** @description Only with `utm` `fixed`. */
+                    utmParams?: {
+                        utm_source?: string;
+                        utm_medium?: string;
+                        utm_campaign?: string;
+                        utm_term?: string;
+                        utm_content?: string;
+                        utm_id?: string;
+                    } | null;
+                    /** @description Matching targets share the traffic by `weight`; below a total of 100 the rest goes to `url`. */
+                    targets?: {
+                        url: string;
+                        weight?: number;
+                        match?: {
+                            /** @description ISO 3166-1 alpha-2 code or list */
+                            country?: string | string[];
+                            /** @description bot, mobile, desktop or other; one or a list */
+                            device?: ("bot" | "mobile" | "desktop" | "other") | ("bot" | "mobile" | "desktop" | "other")[];
+                            /** @description Primary language subtag or list */
+                            lang?: string | string[];
+                        };
+                    }[] | null;
+                    /** @description The main host or one of the service's `PUBLIC_HOSTS`; changing it stops the old short URL working. */
+                    domain?: string | null;
+                    /** @description Write-only; stored as a hash at the service, never returned, never logged. `null` removes it. */
+                    password?: string | null;
+                    interstitial?: boolean;
+                    webhookUrl?: string | null;
+                    /** @description Return an active link for the same normalised url and domain instead of creating one (`200`, `deduplicated: true`). */
+                    dedupe?: boolean;
                 };
             };
         };
         responses: {
+            /** @description `dedupe: true` matched an active link; it is returned unchanged with `deduplicated: true`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
             /** @description Created; the body is shortlink's own create response. console declares no response schema for this route, so no precise shape is asserted here — see the shortlink service's own OpenAPI document for the authoritative body. */
             201: {
                 headers: {
@@ -8761,6 +9006,8 @@ export interface operations {
                 tag?: components["parameters"]["ShortlinkQ_tag"];
                 status?: components["parameters"]["ShortlinkQ_status"];
                 createdBy?: components["parameters"]["ShortlinkQ_createdBy"];
+                /** @description Only links served on this host (the main host = links without a domain). */
+                domain?: components["parameters"]["ShortlinkQ_domain"];
                 limit?: components["parameters"]["ShortlinkQ_limit"];
                 cursor?: components["parameters"]["ShortlinkQ_cursor"];
                 /** @description Window, in days, for the stats aggregation. */
@@ -8854,6 +9101,36 @@ export interface operations {
                     maxClicks?: number | null;
                     tags?: string[];
                     note?: string | null;
+                    /** @enum {string} */
+                    utm?: "passthrough" | "strip" | "fixed";
+                    /** @description Only with `utm` `fixed`. */
+                    utmParams?: {
+                        utm_source?: string;
+                        utm_medium?: string;
+                        utm_campaign?: string;
+                        utm_term?: string;
+                        utm_content?: string;
+                        utm_id?: string;
+                    } | null;
+                    /** @description Matching targets share the traffic by `weight`; below a total of 100 the rest goes to `url`. */
+                    targets?: {
+                        url: string;
+                        weight?: number;
+                        match?: {
+                            /** @description ISO 3166-1 alpha-2 code or list */
+                            country?: string | string[];
+                            /** @description bot, mobile, desktop or other; one or a list */
+                            device?: ("bot" | "mobile" | "desktop" | "other") | ("bot" | "mobile" | "desktop" | "other")[];
+                            /** @description Primary language subtag or list */
+                            lang?: string | string[];
+                        };
+                    }[] | null;
+                    /** @description The main host or one of the service's `PUBLIC_HOSTS`; changing it stops the old short URL working. */
+                    domain?: string | null;
+                    /** @description Write-only; stored as a hash at the service, never returned, never logged. `null` removes it. */
+                    password?: string | null;
+                    interstitial?: boolean;
+                    webhookUrl?: string | null;
                 };
             };
         };
@@ -8882,6 +9159,8 @@ export interface operations {
                 tag?: components["parameters"]["ShortlinkQ_tag"];
                 status?: components["parameters"]["ShortlinkQ_status"];
                 createdBy?: components["parameters"]["ShortlinkQ_createdBy"];
+                /** @description Only links served on this host (the main host = links without a domain). */
+                domain?: components["parameters"]["ShortlinkQ_domain"];
                 limit?: components["parameters"]["ShortlinkQ_limit"];
                 cursor?: components["parameters"]["ShortlinkQ_cursor"];
                 /** @description Window, in days, for the stats aggregation. */
@@ -8918,6 +9197,47 @@ export interface operations {
             default: components["responses"]["DownstreamDefault"];
         };
     };
+    "atc-console.atc-shortlink.links.exportClicks": {
+        parameters: {
+            query?: {
+                format?: "csv" | "ndjson";
+                /** @description ISO 8601, inclusive. */
+                from?: string;
+                /** @description ISO 8601, exclusive. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The click rows, streamed — `text/csv` or `application/x-ndjson` by `format`. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name reduced to safe characters. */
+                    "Content-Disposition"?: string;
+                    /** @description Always `default-src 'none'; sandbox`. */
+                    "Content-Security-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
     "atc-console.atc-shortlink.links.qr": {
         parameters: {
             query?: {
@@ -8925,6 +9245,8 @@ export interface operations {
                 tag?: components["parameters"]["ShortlinkQ_tag"];
                 status?: components["parameters"]["ShortlinkQ_status"];
                 createdBy?: components["parameters"]["ShortlinkQ_createdBy"];
+                /** @description Only links served on this host (the main host = links without a domain). */
+                domain?: components["parameters"]["ShortlinkQ_domain"];
                 limit?: components["parameters"]["ShortlinkQ_limit"];
                 cursor?: components["parameters"]["ShortlinkQ_cursor"];
                 /** @description Window, in days, for the stats aggregation. */
@@ -8972,6 +9294,8 @@ export interface operations {
                 tag?: components["parameters"]["ShortlinkQ_tag"];
                 status?: components["parameters"]["ShortlinkQ_status"];
                 createdBy?: components["parameters"]["ShortlinkQ_createdBy"];
+                /** @description Only links served on this host (the main host = links without a domain). */
+                domain?: components["parameters"]["ShortlinkQ_domain"];
                 limit?: components["parameters"]["ShortlinkQ_limit"];
                 cursor?: components["parameters"]["ShortlinkQ_cursor"];
                 /** @description Window, in days, for the stats aggregation. */
@@ -11319,12 +11643,22 @@ export interface operations {
                 "application/json": {
                     name: string;
                     description?: string;
-                    limits: {
+                    limits?: {
                         /** @description Window length in seconds. */
                         window: number;
                         /** @description Allowed cost per window; `0` blocks everything. */
                         limit: number;
                     }[];
+                    /**
+                     * @description `sliding` takes `limits`; `token_bucket` takes `capacity` and `refillPerSec`; `leaky_bucket` takes `capacity` and `drainPerSec`. Changing the algorithm of a policy forgets its counters and overrides.
+                     * @enum {string}
+                     */
+                    algorithm?: "sliding" | "token_bucket" | "leaky_bucket";
+                    capacity?: number;
+                    refillPerSec?: number;
+                    drainPerSec?: number;
+                    /** @description Count and report `wouldDeny`, never deny. */
+                    dryRun?: boolean;
                 };
             };
         };
@@ -11433,6 +11767,16 @@ export interface operations {
                         /** @description Allowed cost per window; `0` blocks everything. */
                         limit: number;
                     }[];
+                    /**
+                     * @description `sliding` takes `limits`; `token_bucket` takes `capacity` and `refillPerSec`; `leaky_bucket` takes `capacity` and `drainPerSec`. Changing the algorithm of a policy forgets its counters and overrides.
+                     * @enum {string}
+                     */
+                    algorithm?: "sliding" | "token_bucket" | "leaky_bucket";
+                    capacity?: number;
+                    refillPerSec?: number;
+                    drainPerSec?: number;
+                    /** @description Count and report `wouldDeny`, never deny. */
+                    dryRun?: boolean;
                 };
             };
         };
@@ -11573,7 +11917,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    limits: {
+                    limits?: {
                         /** @description Window length in seconds. */
                         window: number;
                         /** @description Allowed cost per window; `0` blocks everything. */
@@ -11581,6 +11925,9 @@ export interface operations {
                     }[];
                     note?: string;
                     expiresAt?: string | null;
+                    capacity?: number;
+                    refillPerSec?: number;
+                    drainPerSec?: number;
                 };
             };
         };
@@ -11627,6 +11974,168 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-ratelimit.blocks.list": {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the ratelimit service's own `GET /v1/policies/{name}/blocks` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the ratelimit service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-ratelimit.blocks.create": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subject: string;
+                    reason?: string;
+                    /** @description ISO 8601 instant in the future; null or omitted blocks until removed. */
+                    expiresAt?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The block replaced one already in force (reason and expiry); the service's status is relayed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            /** @description Pass-through of the ratelimit service's own `POST /v1/policies/{name}/blocks` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the ratelimit service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-ratelimit.blocks.delete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. console discards ratelimit's response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-ratelimit.subjects.resetMany": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subjects?: string[];
+                    /** @constant */
+                    all?: true;
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            /** @description Pass-through of the ratelimit service's own `POST /v1/policies/{name}/subjects/reset` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the ratelimit service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
@@ -11851,6 +12360,141 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Pass-through of the geo service's own `GET /v1/ip` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the geo service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-geo.ip.cidr": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cidrs: string[];
+                    lang?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the geo service's own `POST /v1/ip/cidr` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the geo service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-geo.reverse.get": {
+        parameters: {
+            query: {
+                lat: string;
+                lon: string;
+                collection?: string;
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the geo service's own `GET /v1/reverse` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the geo service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-geo.timezone.locate": {
+        parameters: {
+            query: {
+                lat: string;
+                lon: string;
+                lang?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the geo service's own `GET /v1/timezone` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the geo service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-geo.places.search": {
+        parameters: {
+            query: {
+                q: string;
+                collection?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the geo service's own `GET /v1/places/search` response body, relayed unchanged. console declares no response schema for this route, so no precise shape is asserted here — see the geo service's own OpenAPI document for the authoritative body. */
             200: {
                 headers: {
                     [name: string]: unknown;

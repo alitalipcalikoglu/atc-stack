@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-shortlink's openapi.yaml (18 total).
+ * One operationId-keyed method per operation in atc-shortlink's openapi.yaml (21 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -44,6 +44,7 @@ export function createClient(config: ClientConfig) {
     "atc-shortlink.links.batch": (init: FetchOptions<operations["atc-shortlink.links.batch"]>) => client.POST("/v1/links/batch", init),
     "atc-shortlink.links.create": (init: FetchOptions<operations["atc-shortlink.links.create"]>) => client.POST("/v1/links", init),
     "atc-shortlink.links.delete": (init: FetchOptions<operations["atc-shortlink.links.delete"]>) => client.DELETE("/v1/links/{code}", init),
+    "atc-shortlink.links.exportClicks": (init: FetchOptions<operations["atc-shortlink.links.exportClicks"]>) => client.GET("/v1/links/{code}/clicks/export", init),
     "atc-shortlink.links.get": (init: FetchOptions<operations["atc-shortlink.links.get"]>) => client.GET("/v1/links/{code}", init),
     "atc-shortlink.links.getQr": (init: FetchOptions<operations["atc-shortlink.links.getQr"]>) => client.GET("/v1/links/{code}/qr", init),
     "atc-shortlink.links.getStats": (init: FetchOptions<operations["atc-shortlink.links.getStats"]>) => client.GET("/v1/links/{code}/stats", init),
@@ -55,6 +56,8 @@ export function createClient(config: ClientConfig) {
     "atc-shortlink.qr.getPublic": (init: FetchOptions<operations["atc-shortlink.qr.getPublic"]>) => client.GET("/{code}/qr", init),
     "atc-shortlink.ready.get": (init: FetchOptions<operations["atc-shortlink.ready.get"]>) => client.GET("/ready", init),
     "atc-shortlink.redirect.follow": (init: FetchOptions<operations["atc-shortlink.redirect.follow"]>) => client.GET("/{code}", init),
+    "atc-shortlink.redirect.head": (init: FetchOptions<operations["atc-shortlink.redirect.head"]>) => client.HEAD("/{code}", init),
+    "atc-shortlink.redirect.unlock": (init: FetchOptions<operations["atc-shortlink.redirect.unlock"]>) => client.POST("/{code}", init),
     "atc-shortlink.robots.get": (init: FetchOptions<operations["atc-shortlink.robots.get"]>) => client.GET("/robots.txt", init),
     "atc-shortlink.stats.get": (init: FetchOptions<operations["atc-shortlink.stats.get"]>) => client.GET("/v1/stats", init),
   } as const;

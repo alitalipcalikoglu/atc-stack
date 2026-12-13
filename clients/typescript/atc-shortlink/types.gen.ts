@@ -157,6 +157,11 @@ export interface paths {
          *     `SLUG_RESERVED` when it collides with a reserved platform word (`v1`, `health`, `ready`,
          *     `metrics`, `qr`, `api`, `admin`, `favicon.ico`, `robots.txt`, `sitemap.xml`, `.well-known`,
          *     case-insensitively) or as `SLUG_TAKEN` when already in use.
+         *
+         *     With `dedupe: true`, an active link for the same normalised `url` on the same `domain`
+         *     is returned instead of a new one (`200`, `deduplicated: true`; the rest of the body,
+         *     `slug` included, is then ignored). Every target url is checked like `url`, Safe Browsing
+         *     included. `password` is stored as an scrypt hash only and never returned.
          */
         post: operations["atc-shortlink.links.create"];
         delete?: never;
@@ -213,7 +218,8 @@ export interface paths {
          * Update a link
          * @description Requires the `write` role. Partial update — every property is optional but at least one
          *     must be present; only the properties given are changed. `enabled` and `slug`-independent
-         *     fields only; the code/slug itself is never patchable.
+         *     fields only; the code/slug itself is never patchable. `password: null` removes the password,
+         *     `targets: null` or `[]` removes the targets; leaving `utm: fixed` drops the fixed values.
          */
         patch: operations["atc-shortlink.links.patch"];
         trace?: never;
@@ -230,6 +236,31 @@ export interface paths {
          * @description Requires `read` access. `days` is the lookback window (default 7 is service-wide; this route's own default is 30).
          */
         get: operations["atc-shortlink.links.getStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/links/{code}/clicks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the raw clicks of a link
+         * @description Requires `read` access. Streams the raw click rows of the link, oldest first, as CSV
+         *     (default) or NDJSON, with `Content-Disposition: attachment`, `Cache-Control: no-store` and
+         *     `X-Content-Type-Options: nosniff`. `from` (inclusive) and `to` (exclusive) are ISO 8601
+         *     timestamps; both optional. Only raw rows are exported: days older than `CLICK_RAW_DAYS`
+         *     are rolled up and have no per-click detail. CSV cells that start with `=`, `+`, `-` or `@`
+         *     are prefixed with `'` so a spreadsheet does not evaluate them.
+         */
+        get: operations["atc-shortlink.links.exportClicks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -361,14 +392,46 @@ export interface paths {
          *     unknown code — `404 LINK_NOT_FOUND` — rather than a `400`, so probing does not distinguish
          *     "malformed" from "well-formed but absent."
          *
+         *     Link options change the redirect branch:
+         *
+         *     - **Targets**: the destination is chosen per visit from `targets` (country from the
+         *       `X-Geo-Country` header the gateway sets, device class from the `User-Agent`, primary
+         *       language of `Accept-Language`), split by `weight`, with the link's `url` as fallback. A
+         *       weighted draw sets the sticky `sl_ab` cookie (`AB_COOKIE_DAYS`, HttpOnly, SameSite=Lax,
+         *       Secure on an https `PUBLIC_BASE_URL`). A link with targets is never shared-cached.
+         *     - **UTM**: `passthrough` copies `utm_*` query parameters of this request onto the
+         *       destination, `strip` removes `utm_*` from it, `fixed` replaces them with `utmParams`.
+         *     - **Domain**: a link with `domain` answers only on that host; a host outside
+         *       `PUBLIC_HOSTS` counts as the `PUBLIC_BASE_URL` host. Any other combination is `404`.
+         *     - **Password**: `200 text/html` with a script-free form (CSP `default-src 'none'`,
+         *       `form-action 'self'`); nothing is counted until `POST /{code}` succeeds. The preview
+         *       of a protected link is the same form, never the destination.
+         *     - **Interstitial**: the visit is counted and `200 text/html` shows the destination with
+         *       a continue link, forwarding after `INTERSTITIAL_SECONDS` (`<meta http-equiv="refresh">`,
+         *       no script; `0` = no automatic forward).
+         *
          *     Rate limited per client address (the public bucket, `REDIRECT_RATE_LIMIT_MAX`).
          */
         get: operations["atc-shortlink.redirect.follow"];
         put?: never;
-        post?: never;
+        /**
+         * Submit the password of a protected link
+         * @description The password form posts here (`application/x-www-form-urlencoded`, `password` only, 4 KiB
+         *     body limit). Rate limited per client address and link: `PASSWORD_RATE_LIMIT_MAX` attempts
+         *     per 15 minutes, successful ones included. A correct password counts the click and answers
+         *     `303` to the destination (or the interstitial page); a wrong one answers `401` with the
+         *     form again. A link without a password answers `303` to `/{code}`.
+         */
+        post: operations["atc-shortlink.redirect.unlock"];
         delete?: never;
         options?: never;
-        head?: never;
+        /**
+         * Check where a short link leads, without counting a click
+         * @description Answers what `GET` would (status, `Location`) without recording a click, consuming
+         *     `maxClicks` or setting the `sl_ab` cookie. Password, interstitial and preview answers are
+         *     `200 text/html` with no body.
+         */
+        head: operations["atc-shortlink.redirect.head"];
         patch?: never;
         trace?: never;
     };
@@ -420,6 +483,59 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Host the link is served on; null = the `PUBLIC_BASE_URL` host. `shortUrl`, `previewUrl` and `qrUrl` use it. */
+            domain: string | null;
+            utm: components["schemas"]["UtmMode"];
+            utmParams: components["schemas"]["UtmParams"] | null;
+            targets: components["schemas"]["Target"][];
+            /** @description The link has a password (the hash is never returned). */
+            passwordProtected: boolean;
+            interstitial: boolean;
+            webhookUrl: string | null;
+        };
+        /**
+         * @description `passthrough` (default) copies incoming `utm_*` parameters onto the destination; `strip` removes `utm_*` from it; `fixed` replaces them with `utmParams`.
+         * @enum {string}
+         */
+        UtmMode: "passthrough" | "strip" | "fixed";
+        /** @description Only with `utm` `fixed`. */
+        UtmParams: {
+            utm_source?: string;
+            utm_medium?: string;
+            utm_campaign?: string;
+            utm_term?: string;
+            utm_content?: string;
+            utm_id?: string;
+        };
+        /**
+         * @description Every listed criterion must fit; no criteria = everyone. Matching targets share the
+         *     traffic by `weight`; below a total of 100 the rest goes to the link's `url`.
+         */
+        Target: {
+            /** @description Checked like the link url. */
+            url: string;
+            /** @default 100 */
+            weight: number;
+            match?: {
+                /** @description ISO 3166-1 alpha-2 codes (from `X-Geo-Country`). */
+                country?: string | string[];
+                device?: components["schemas"]["Device"] | components["schemas"]["Device"][];
+                /** @description Primary language subtags of `Accept-Language`. */
+                lang?: string | string[];
+            };
+        };
+        /** @description Fields shared by create and patch. */
+        LinkOptions: {
+            utm?: components["schemas"]["UtmMode"];
+            utmParams?: components["schemas"]["UtmParams"] | null;
+            targets?: components["schemas"]["Target"][] | null;
+            /** @description Must be the `PUBLIC_BASE_URL` host or one of `PUBLIC_HOSTS` (`DOMAIN_NOT_ALLOWED`). */
+            domain?: string | null;
+            /** @description Stored as an scrypt hash; null removes it. */
+            password?: string | null;
+            interstitial?: boolean;
+            /** @description https, host in `CLICK_WEBHOOK_ALLOWED_HOSTS`; needs `CLICK_WEBHOOK_SECRET` (`WEBHOOKS_DISABLED`). */
+            webhookUrl?: string | null;
         };
         LinkCreate: {
             /** @description Must be an absolute http/https URL with no embedded credentials */
@@ -432,6 +548,15 @@ export interface components {
             maxClicks?: number | null;
             tags?: string[];
             note?: string | null;
+            utm?: components["schemas"]["LinkOptions"]["utm"];
+            utmParams?: components["schemas"]["LinkOptions"]["utmParams"];
+            targets?: components["schemas"]["LinkOptions"]["targets"];
+            domain?: components["schemas"]["LinkOptions"]["domain"];
+            password?: components["schemas"]["LinkOptions"]["password"];
+            interstitial?: boolean;
+            webhookUrl?: components["schemas"]["LinkOptions"]["webhookUrl"];
+            /** @description Return an active link for the same normalised url and domain instead of creating one. */
+            dedupe?: boolean;
         };
         /** @description Every property is optional; at least one must be present. `code`/`slug` is never patchable. */
         LinkPatch: {
@@ -442,6 +567,13 @@ export interface components {
             maxClicks?: number | null;
             tags?: string[];
             note?: string | null;
+            utm?: components["schemas"]["LinkOptions"]["utm"];
+            utmParams?: components["schemas"]["LinkOptions"]["utmParams"];
+            targets?: components["schemas"]["LinkOptions"]["targets"];
+            domain?: components["schemas"]["LinkOptions"]["domain"];
+            password?: components["schemas"]["LinkOptions"]["password"];
+            interstitial?: boolean;
+            webhookUrl?: components["schemas"]["LinkOptions"]["webhookUrl"];
         };
         LinkList: {
             items: components["schemas"]["Link"][];
@@ -456,6 +588,10 @@ export interface components {
             /** @description Referrer hostname */
             referrer: string | null;
             device: components["schemas"]["Device"];
+            /** @description `X-Geo-Country` of the request, when present. */
+            country: string | null;
+            /** @description Index into `targets` that served the click; null = the link url. */
+            targetIndex: number | null;
         };
         ByDayEntry: {
             /** @description UTC calendar day, `YYYY-MM-DD`. */
@@ -492,12 +628,23 @@ export interface components {
             byDevice: {
                 [key: string]: number;
             };
+            /** @description Non-bot raw clicks in the window per serving target (`targetIndex` null = the link url). */
+            byTarget: {
+                targetIndex: number | null;
+                clicks: number;
+            }[];
+            /** @description Top 20 countries (non-bot raw clicks with an `X-Geo-Country`). */
+            byCountry: {
+                country: string;
+                clicks: number;
+            }[];
             /** @description Most recent 20 click-log rows for the link, newest first, independent of `days`. */
             recent: components["schemas"]["ClickRecent"][];
         };
         TopLink: {
             code: components["schemas"]["Code"];
             url: string;
+            domain: string | null;
             /** @description Non-bot clicks within the window. */
             clicks: number;
             shortUrl: string;
@@ -514,11 +661,18 @@ export interface components {
             };
             /** @description All click-log rows within the window (bots included). */
             clicksInWindow: number;
+            /** @description Raw rows plus rolled-up days (`click_days`), so windows longer than `CLICK_RAW_DAYS` are complete. */
             topLinks: components["schemas"]["TopLink"][];
+            /** @description Non-bot clicks in the window per serving host (raw rows plus rolled-up days, attributed to the link's current domain). */
+            byDomain: {
+                domain: string;
+                links: number;
+                clicks: number;
+            }[];
         };
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `SLUG_RESERVED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE`, `INVALID_EXPIRY`, `QR_TOO_LONG`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `LINK_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `SLUG_TAKEN`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `LINK_GONE` (410); `RATE_LIMITED` (429). */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `SLUG_RESERVED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE`, `INVALID_EXPIRY`, `QR_TOO_LONG`, `INVALID_CURSOR`, `INVALID_UTM`, `INVALID_TARGETS`, `DOMAIN_NOT_ALLOWED`, `INVALID_PASSWORD`, `INVALID_WEBHOOK_URL`, `WEBHOOKS_DISABLED`, `INVALID_RANGE` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `LINK_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `SLUG_TAKEN`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `LINK_GONE` (410); `RATE_LIMITED` (429); `URL_CHECK_UNAVAILABLE` (503, `SAFE_BROWSING_FAIL_CLOSED`). */
                 code: string;
                 message: string;
                 /** @description Present only for a subset of codes (validation failures, link-gone status, patch context). */
@@ -634,6 +788,23 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description `URL_CHECK_UNAVAILABLE` — Safe Browsing could not be asked and `SAFE_BROWSING_FAIL_CLOSED` is on. */
+        UrlCheckUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "URL_CHECK_UNAVAILABLE",
+                 *         "message": "the url reputation check is unavailable; try again later"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description Requested `slug` is already in use by another link. */
         SlugTaken: {
             headers: {
@@ -705,6 +876,8 @@ export interface components {
         ListStatus: "active" | "disabled" | "expired" | "exhausted";
         /** @description Filter by the API key id that created the link. */
         ListCreatedBy: string;
+        /** @description Only links served on this host (the `PUBLIC_BASE_URL` host = links without a domain). */
+        ListDomain: string;
         /** @description Page size, 1-200. Default 50. */
         ListLimit: string;
         /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
@@ -886,6 +1059,8 @@ export interface operations {
                 status?: components["parameters"]["ListStatus"];
                 /** @description Filter by the API key id that created the link. */
                 createdBy?: components["parameters"]["ListCreatedBy"];
+                /** @description Only links served on this host (the `PUBLIC_BASE_URL` host = links without a domain). */
+                domain?: components["parameters"]["ListDomain"];
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["ListLimit"];
                 /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
@@ -936,6 +1111,19 @@ export interface operations {
             };
         };
         responses: {
+            /** @description `dedupe: true` matched an existing active link; it is returned unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        link: components["schemas"]["Link"];
+                        /** @enum {boolean} */
+                        deduplicated: true;
+                    };
+                };
+            };
             /** @description Link created. */
             201: {
                 headers: {
@@ -946,10 +1134,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         link: components["schemas"]["Link"];
+                        /**
+                         * @description Present only when `dedupe` was requested.
+                         * @enum {boolean}
+                         */
+                        deduplicated?: false;
                     };
                 };
             };
-            /** @description Bad request — one of `VALIDATION_FAILED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE` (listed by Safe Browsing, only with `SAFE_BROWSING_API_KEY`), `INVALID_EXPIRY`, or `SLUG_RESERVED` (see description). */
+            /** @description Bad request — one of `VALIDATION_FAILED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE` (listed by Safe Browsing, only with `SAFE_BROWSING_API_KEY`), `INVALID_EXPIRY`, `INVALID_UTM`, `INVALID_TARGETS`, `DOMAIN_NOT_ALLOWED`, `INVALID_PASSWORD`, `INVALID_WEBHOOK_URL`, `WEBHOOKS_DISABLED`, or `SLUG_RESERVED` (see description). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -962,6 +1155,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["SlugTaken"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["UrlCheckUnavailable"];
         };
     };
     "atc-shortlink.links.batch": {
@@ -994,6 +1188,11 @@ export interface operations {
                         results: {
                             index: number;
                             link?: components["schemas"]["Link"];
+                            /**
+                             * @description The item matched an existing link (`dedupe`).
+                             * @enum {boolean}
+                             */
+                            deduplicated?: true;
                             error?: {
                                 code: string;
                                 message: string;
@@ -1023,6 +1222,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["UrlCheckUnavailable"];
         };
     };
     "atc-shortlink.links.get": {
@@ -1108,7 +1308,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description One of `VALIDATION_FAILED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE`, or `INVALID_EXPIRY`. */
+            /** @description One of `VALIDATION_FAILED`, `INVALID_URL`, `HOST_BLOCKED`, `URL_UNSAFE`, `INVALID_EXPIRY`, `INVALID_UTM`, `INVALID_TARGETS`, `DOMAIN_NOT_ALLOWED`, `INVALID_PASSWORD`, `INVALID_WEBHOOK_URL`, `WEBHOOKS_DISABLED`. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1121,6 +1321,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["LinkNotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["UrlCheckUnavailable"];
         };
     };
     "atc-shortlink.links.getStats": {
@@ -1148,6 +1349,48 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["LinkNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-shortlink.links.exportClicks": {
+        parameters: {
+            query?: {
+                format?: "csv" | "ndjson";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The link's short code. */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV columns: `at,visitor,referrer,device,country,target_index`. NDJSON: one `ClickRecent` object per line. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description `VALIDATION_FAILED` (unknown format or parameter) or `INVALID_RANGE` (unparsable timestamp, `from` not before `to`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["LinkNotFound"];
@@ -1290,7 +1533,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Preview page (preview branch — code ends with `+`). */
+            /** @description Preview page (preview branch — code ends with `+`), the password form, or the interstitial page. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1329,6 +1572,105 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-shortlink.redirect.unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The link's short code, optionally suffixed with a literal `+` to request the preview page
+                 *     instead of (or, for the QR route, in addition to gating on) the redirect/image. Any shape
+                 *     that does not match a real code, once the optional `+` is stripped, is treated as an
+                 *     unknown link (`404`), not a validation error — this parameter intentionally accepts any
+                 *     short string rather than the strict code pattern.
+                 */
+                code: components["parameters"]["PublicCodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Interstitial page (correct password, link with `interstitial`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Correct password; `Location` is the destination. `Cache-Control: no-store`. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description Wrong password; the form again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            404: components["responses"]["LinkNotFound"];
+            410: components["responses"]["LinkGone"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-shortlink.redirect.head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The link's short code, optionally suffixed with a literal `+` to request the preview page
+                 *     instead of (or, for the QR route, in addition to gating on) the redirect/image. Any shape
+                 *     that does not match a real code, once the optional `+` is stripped, is treated as an
+                 *     unknown link (`404`), not a validation error — this parameter intentionally accepts any
+                 *     short string rather than the strict code pattern.
+                 */
+                code: components["parameters"]["PublicCodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link answers with a page (password, interstitial, preview). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permanent redirect. */
+            301: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Temporary redirect. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["LinkNotFound"];
+            410: components["responses"]["LinkGone"];
             429: components["responses"]["RateLimited"];
         };
     };

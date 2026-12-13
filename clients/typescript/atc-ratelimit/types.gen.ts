@@ -356,6 +356,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/policies/{name}/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a policy's subject blocks
+         * @description Requires a `read` (or `readwrite`, `admin`) API key, scoped to this policy. Ordered by subject, expired ones included until the cleanup worker removes them (`expired: true`).
+         */
+        get: operations["atc-ratelimit.blocks.list"];
+        put?: never;
+        /**
+         * Block a subject
+         * @description Requires a `write` (or `readwrite`, `admin`) API key, scoped to this policy. The subject's checks answer `allowed: false, reason: blocked, blocked: true` without counting until the block is deleted or `expiresAt` passes (`retryAfter` is the seconds to expiry, null without one). Enforced in dry-run too, and a blocked check denies its whole batch. `201` for a new block, `200` when it replaces one in force. Audit `atc-ratelimit.block.create`.
+         */
+        post: operations["atc-ratelimit.blocks.set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/policies/{name}/blocks/{subject}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Lift a subject block
+         * @description Requires a `write` (or `readwrite`, `admin`) API key, scoped to this policy. `404 BLOCK_NOT_FOUND` when the subject has no block row. Audit `atc-ratelimit.block.delete`.
+         */
+        delete: operations["atc-ratelimit.blocks.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/policies/{name}/subjects/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the counters of several subjects, or of every subject
+         * @description `{ subjects: [...] }` (at most 500; `write`, `readwrite` or `admin` key) or `{ all: true }` (`admin` key only, `403 FORBIDDEN` otherwise). Counters are removed from the counter backend and from SQLite, windows and buckets alike. More than 500 subjects is `413 BATCH_TOO_LARGE`, checked before body validation. Irreversible. Audit `atc-ratelimit.subject.reset_bulk`.
+         */
+        post: operations["atc-ratelimit.subjects.resetMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stats": {
         parameters: {
             query?: never;
@@ -382,7 +446,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LIMITS`, `COST_TOO_HIGH`, `DUPLICATE_CHECK`, `INVALID_CONSUMED_AT`, `UNKNOWN_WINDOW` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `POLICY_NOT_FOUND`, `OVERRIDE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `POLICY_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE` (413, more checks than `MAX_BATCH`); `RATE_LIMITED` (429, the API key's own request limit, not a policy decision). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LIMITS`, `COST_TOO_HIGH`, `DUPLICATE_CHECK`, `INVALID_CONSUMED_AT`, `UNKNOWN_WINDOW`, `INVALID_BLOCK`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `POLICY_NOT_FOUND`, `OVERRIDE_NOT_FOUND`, `BLOCK_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `POLICY_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE` (413, more checks than `MAX_BATCH`, or more than 500 subjects in a bulk reset); `RATE_LIMITED` (429, the API key's own request limit, not a policy decision). */
                 code: string;
                 message: string;
                 details?: Record<string, never> | unknown[];
@@ -436,7 +500,7 @@ export interface components {
         Limits: components["schemas"]["Limit"][];
         /** @description State of one window for one subject, evaluated at the decision's `consumedAt`. */
         LimitState: {
-            /** @description Window size in seconds. */
+            /** @description Window size in seconds; 0 for the state of a token or leaky bucket. */
             window: number;
             limit: number;
             /** @description Sliding-window usage estimate (weighted blend of the previous and current window's counts). */
@@ -465,7 +529,18 @@ export interface components {
              * @enum {string}
              */
             source: "policy" | "override";
-            /** @description True when the effective limits include a limit-0 window (a hard block), independent of `allowed`. */
+            /** @enum {string} */
+            algorithm: "sliding" | "token_bucket" | "leaky_bucket";
+            /** @description The policy is in dry-run; `allowed` is then always true for this check (a block still refuses). */
+            dryRun: boolean;
+            /** @description Whether enforcement would have denied this check on its own; reported for dry-run policies too. */
+            wouldDeny: boolean;
+            /**
+             * @description Why `allowed` is false: `blocked` (a subject block, a limit-0 window or a capacity-0 bucket, or a batch that contains one), `limited` (no room). Null when allowed.
+             * @enum {string|null}
+             */
+            reason: "blocked" | "limited" | null;
+            /** @description True when the subject is blocked (a block entry, a limit-0 window, a capacity-0 bucket), independent of `allowed`. */
             blocked: boolean;
             /** @description Limit of the most restrictive window. */
             limit: number;
@@ -514,17 +589,42 @@ export interface components {
             /** @description ISO 8601 instant the units were originally consumed at. Default now. */
             consumedAt?: string;
         };
+        /**
+         * @description `sliding` (default): `limits` windows. `token_bucket`: starts full with `capacity` tokens, refills `refillPerSec` per second; a check takes `cost` tokens. `leaky_bucket`: starts empty, drains `drainPerSec` per second; a check adds `cost` while it stays within `capacity`. A release gives units back: to the window that was consumed (`consumedAt`) for `sliding`, into the bucket now for the bucket algorithms.
+         * @enum {string}
+         */
+        Algorithm: "sliding" | "token_bucket" | "leaky_bucket";
+        /** @description Bucket size; 0 blocks every subject. */
+        Capacity: number;
+        Rate: number;
+        /** @description `sliding` needs `limits`; `token_bucket` needs `capacity` and `refillPerSec`; `leaky_bucket` needs `capacity` and `drainPerSec`. Fields of another algorithm are refused (`INVALID_LIMITS`). */
         CreatePolicyRequest: {
             name: components["schemas"]["PolicyNameValue"];
             description?: string;
-            limits: components["schemas"]["Limits"];
+            algorithm?: components["schemas"]["Algorithm"];
+            limits?: components["schemas"]["Limits"];
+            capacity?: components["schemas"]["Capacity"];
+            refillPerSec?: components["schemas"]["Rate"];
+            drainPerSec?: components["schemas"]["Rate"];
+            /** @description Count and report `wouldDeny`, never deny. Default false. */
+            dryRun?: boolean;
         };
+        /** @description Fields of the current algorithm merge with the stored ones. Changing `algorithm` needs the complete new definition and forgets the policy's counters and overrides. */
         PatchPolicyRequest: {
             description?: string;
+            algorithm?: components["schemas"]["Algorithm"];
             limits?: components["schemas"]["Limits"];
+            capacity?: components["schemas"]["Capacity"];
+            refillPerSec?: components["schemas"]["Rate"];
+            drainPerSec?: components["schemas"]["Rate"];
+            dryRun?: boolean;
         };
+        /** @description `limits` for a sliding policy; `capacity` (and optionally the policy's rate field, `refillPerSec` or `drainPerSec`, default the policy's) for a bucket policy. */
         OverrideRequest: {
-            limits: components["schemas"]["Limits"];
+            limits?: components["schemas"]["Limits"];
+            capacity?: components["schemas"]["Capacity"];
+            refillPerSec?: components["schemas"]["Rate"];
+            drainPerSec?: components["schemas"]["Rate"];
             note?: string;
             /** @description ISO 8601 instant, must be in the future. Null or omitted means no expiry. */
             expiresAt?: string | null;
@@ -532,9 +632,17 @@ export interface components {
         Policy: {
             name: string;
             description: string;
-            limits: components["schemas"]["Limits"];
+            algorithm: components["schemas"]["Algorithm"];
+            /** @description Windows of a sliding policy; empty for bucket algorithms. */
+            limits: components["schemas"]["Limit"][];
+            capacity: number | null;
+            refillPerSec: number | null;
+            drainPerSec: number | null;
+            dryRun: boolean;
             /** @description Count of active subject overrides for this policy. */
             overrides: number;
+            /** @description Subject blocks in force. */
+            blocks: number;
             /** @description Distinct subjects with a live counter window right now. */
             activeSubjects: number;
             last24h: {
@@ -551,8 +659,13 @@ export interface components {
         Override: {
             policy: string;
             subject: string;
-            limits: components["schemas"]["Limits"];
-            /** @description True when limits includes a limit-0 window. */
+            /** @description Windows (sliding policy); empty for a bucket policy. */
+            limits: components["schemas"]["Limit"][];
+            /** @description Bucket size (bucket policy); null for a sliding policy. */
+            capacity: number | null;
+            /** @description Refill or drain rate per second (bucket policy); null for a sliding policy. */
+            rate: number | null;
+            /** @description True when limits includes a limit-0 window, or capacity is 0. */
             blocked: boolean;
             note: string;
             /** Format: date-time */
@@ -612,9 +725,49 @@ export interface components {
         OverrideResponse: {
             override: components["schemas"]["Override"];
         };
+        Block: {
+            policy: string;
+            subject: string;
+            reason: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            expired: boolean;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BlockRequest: {
+            subject: components["schemas"]["SubjectValue"];
+            reason?: string;
+            /** @description ISO 8601 instant in the future (`INVALID_BLOCK` otherwise); null or omitted blocks until removed. */
+            expiresAt?: string | null;
+        };
+        BlockResponse: {
+            block: components["schemas"]["Block"];
+        };
+        BlocksListResponse: {
+            items: components["schemas"]["Block"][];
+            /** @description Blocks in force on the policy. */
+            total: number;
+            /** @description Opaque; pass back as `cursor`. Null on the last page. */
+            nextCursor: string | null;
+        };
+        /** @description Exactly one of `subjects` (at most 500, write role) or `all: true` (admin role). */
+        ResetSubjectsRequest: {
+            subjects?: components["schemas"]["SubjectValue"][];
+            /** @constant */
+            all?: true;
+        } & (unknown | unknown);
+        ResetSubjectsResponse: {
+            /** @description Counter rows (windows and buckets) removed. */
+            removed: number;
+            /** @description Distinct subjects named; null for `all`. */
+            subjects: number | null;
+        };
         SubjectUsageResponse: {
             usage: components["schemas"]["Decision"];
             override: components["schemas"]["Override"] | null;
+            block: components["schemas"]["Block"] | null;
         };
         ResetUsageResponse: {
             /** @description Counter rows removed. */
@@ -1486,6 +1639,173 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["PolicyNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-ratelimit.blocks.list": {
+        parameters: {
+            query?: {
+                /** @description Page size, 1-1000. Default 50. */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Policy name. */
+                name: components["parameters"]["PolicyName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blocks for this policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlocksListResponse"];
+                };
+            };
+            /** @description Validation failed or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-ratelimit.blocks.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy name. */
+                name: components["parameters"]["PolicyName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockRequest"];
+            };
+        };
+        responses: {
+            /** @description Block in force replaced (reason and expiry). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockResponse"];
+                };
+            };
+            /** @description Block created. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockResponse"];
+                };
+            };
+            /** @description Validation failed, or `expiresAt` is not a future ISO 8601 date (`INVALID_BLOCK`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-ratelimit.blocks.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy name. */
+                name: components["parameters"]["PolicyName"];
+                /** @description Subject identifier (opaque to this service — a user id, an IP, an API key id, ...). */
+                subject: components["parameters"]["Subject"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Block removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The policy does not exist (`POLICY_NOT_FOUND`), or the subject is not blocked (`BLOCK_NOT_FOUND`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-ratelimit.subjects.resetMany": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy name. */
+                name: components["parameters"]["PolicyName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetSubjectsRequest"];
+            };
+        };
+        responses: {
+            /** @description Counters removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetSubjectsResponse"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            /** @description More than 500 subjects (`BATCH_TOO_LARGE`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };

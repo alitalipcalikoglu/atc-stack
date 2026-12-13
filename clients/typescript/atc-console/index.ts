@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (290 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (299 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -143,12 +143,16 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-geo.database.reload": (init: FetchOptions<operations["atc-console.atc-geo.database.reload"]>) => client.POST("/api/services/{sid}/atc-geo/database/reload", init),
     "atc-console.atc-geo.distance.get": (init: FetchOptions<operations["atc-console.atc-geo.distance.get"]>) => client.GET("/api/services/{sid}/atc-geo/distance", init),
     "atc-console.atc-geo.ip.batch": (init: FetchOptions<operations["atc-console.atc-geo.ip.batch"]>) => client.POST("/api/services/{sid}/atc-geo/ip/batch", init),
+    "atc-console.atc-geo.ip.cidr": (init: FetchOptions<operations["atc-console.atc-geo.ip.cidr"]>) => client.POST("/api/services/{sid}/atc-geo/ip/cidr", init),
     "atc-console.atc-geo.ip.lookup": (init: FetchOptions<operations["atc-console.atc-geo.ip.lookup"]>) => client.GET("/api/services/{sid}/atc-geo/ip", init),
     "atc-console.atc-geo.phone.lookup": (init: FetchOptions<operations["atc-console.atc-geo.phone.lookup"]>) => client.GET("/api/services/{sid}/atc-geo/phone", init),
     "atc-console.atc-geo.places.delete": (init: FetchOptions<operations["atc-console.atc-geo.places.delete"]>) => client.DELETE("/api/services/{sid}/atc-geo/collections/{id}/places/{sub}", init),
     "atc-console.atc-geo.places.list": (init: FetchOptions<operations["atc-console.atc-geo.places.list"]>) => client.GET("/api/services/{sid}/atc-geo/collections/{id}/places", init),
+    "atc-console.atc-geo.places.search": (init: FetchOptions<operations["atc-console.atc-geo.places.search"]>) => client.GET("/api/services/{sid}/atc-geo/places/search", init),
     "atc-console.atc-geo.places.upsert": (init: FetchOptions<operations["atc-console.atc-geo.places.upsert"]>) => client.PUT("/api/services/{sid}/atc-geo/collections/{id}/places", init),
+    "atc-console.atc-geo.reverse.get": (init: FetchOptions<operations["atc-console.atc-geo.reverse.get"]>) => client.GET("/api/services/{sid}/atc-geo/reverse", init),
     "atc-console.atc-geo.stats.get": (init: FetchOptions<operations["atc-console.atc-geo.stats.get"]>) => client.GET("/api/services/{sid}/atc-geo/stats", init),
+    "atc-console.atc-geo.timezone.locate": (init: FetchOptions<operations["atc-console.atc-geo.timezone.locate"]>) => client.GET("/api/services/{sid}/atc-geo/timezone", init),
     "atc-console.atc-geo.timezones.list": (init: FetchOptions<operations["atc-console.atc-geo.timezones.list"]>) => client.GET("/api/services/{sid}/atc-geo/timezones", init),
     "atc-console.atc-media.files.bytes": (init: FetchOptions<operations["atc-console.atc-media.files.bytes"]>) => client.GET("/api/services/{sid}/atc-media/files/{id}/bytes/{sub}", init),
     "atc-console.atc-media.files.delete": (init: FetchOptions<operations["atc-console.atc-media.files.delete"]>) => client.DELETE("/api/services/{sid}/atc-media/files/{id}", init),
@@ -208,6 +212,9 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-queue.queues.redrive": (init: FetchOptions<operations["atc-console.atc-queue.queues.redrive"]>) => client.POST("/api/services/{sid}/atc-queue/queues/{id}/redrive", init),
     "atc-console.atc-queue.queues.upsert": (init: FetchOptions<operations["atc-console.atc-queue.queues.upsert"]>) => client.PUT("/api/services/{sid}/atc-queue/queues/{id}", init),
     "atc-console.atc-queue.stats.get": (init: FetchOptions<operations["atc-console.atc-queue.stats.get"]>) => client.GET("/api/services/{sid}/atc-queue/stats", init),
+    "atc-console.atc-ratelimit.blocks.create": (init: FetchOptions<operations["atc-console.atc-ratelimit.blocks.create"]>) => client.POST("/api/services/{sid}/atc-ratelimit/policies/{id}/blocks", init),
+    "atc-console.atc-ratelimit.blocks.delete": (init: FetchOptions<operations["atc-console.atc-ratelimit.blocks.delete"]>) => client.DELETE("/api/services/{sid}/atc-ratelimit/policies/{id}/blocks/{sub}", init),
+    "atc-console.atc-ratelimit.blocks.list": (init: FetchOptions<operations["atc-console.atc-ratelimit.blocks.list"]>) => client.GET("/api/services/{sid}/atc-ratelimit/policies/{id}/blocks", init),
     "atc-console.atc-ratelimit.check.post": (init: FetchOptions<operations["atc-console.atc-ratelimit.check.post"]>) => client.POST("/api/services/{sid}/atc-ratelimit/check", init),
     "atc-console.atc-ratelimit.overrides.delete": (init: FetchOptions<operations["atc-console.atc-ratelimit.overrides.delete"]>) => client.DELETE("/api/services/{sid}/atc-ratelimit/policies/{id}/overrides/{sub}", init),
     "atc-console.atc-ratelimit.overrides.list": (init: FetchOptions<operations["atc-console.atc-ratelimit.overrides.list"]>) => client.GET("/api/services/{sid}/atc-ratelimit/policies/{id}/overrides", init),
@@ -221,6 +228,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-ratelimit.policies.update": (init: FetchOptions<operations["atc-console.atc-ratelimit.policies.update"]>) => client.PATCH("/api/services/{sid}/atc-ratelimit/policies/{id}", init),
     "atc-console.atc-ratelimit.stats.get": (init: FetchOptions<operations["atc-console.atc-ratelimit.stats.get"]>) => client.GET("/api/services/{sid}/atc-ratelimit/stats", init),
     "atc-console.atc-ratelimit.subjects.get": (init: FetchOptions<operations["atc-console.atc-ratelimit.subjects.get"]>) => client.GET("/api/services/{sid}/atc-ratelimit/policies/{id}/subjects/{sub}", init),
+    "atc-console.atc-ratelimit.subjects.resetMany": (init: FetchOptions<operations["atc-console.atc-ratelimit.subjects.resetMany"]>) => client.POST("/api/services/{sid}/atc-ratelimit/policies/{id}/subjects/reset", init),
     "atc-console.atc-ratelimit.subjects.resetUsage": (init: FetchOptions<operations["atc-console.atc-ratelimit.subjects.resetUsage"]>) => client.DELETE("/api/services/{sid}/atc-ratelimit/policies/{id}/subjects/{sub}/usage", init),
     "atc-console.atc-render.fonts.list": (init: FetchOptions<operations["atc-console.atc-render.fonts.list"]>) => client.GET("/api/services/{sid}/atc-render/fonts", init),
     "atc-console.atc-render.jobs.cancel": (init: FetchOptions<operations["atc-console.atc-render.jobs.cancel"]>) => client.POST("/api/services/{sid}/atc-render/renders/{id}/cancel", init),
@@ -269,6 +277,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-shortlink.links.batch": (init: FetchOptions<operations["atc-console.atc-shortlink.links.batch"]>) => client.POST("/api/services/{sid}/atc-shortlink/links/batch", init),
     "atc-console.atc-shortlink.links.create": (init: FetchOptions<operations["atc-console.atc-shortlink.links.create"]>) => client.POST("/api/services/{sid}/atc-shortlink/links", init),
     "atc-console.atc-shortlink.links.delete": (init: FetchOptions<operations["atc-console.atc-shortlink.links.delete"]>) => client.DELETE("/api/services/{sid}/atc-shortlink/links/{id}", init),
+    "atc-console.atc-shortlink.links.exportClicks": (init: FetchOptions<operations["atc-console.atc-shortlink.links.exportClicks"]>) => client.GET("/api/services/{sid}/atc-shortlink/links/{id}/clicks/export", init),
     "atc-console.atc-shortlink.links.get": (init: FetchOptions<operations["atc-console.atc-shortlink.links.get"]>) => client.GET("/api/services/{sid}/atc-shortlink/links/{id}", init),
     "atc-console.atc-shortlink.links.list": (init: FetchOptions<operations["atc-console.atc-shortlink.links.list"]>) => client.GET("/api/services/{sid}/atc-shortlink/links", init),
     "atc-console.atc-shortlink.links.qr": (init: FetchOptions<operations["atc-console.atc-shortlink.links.qr"]>) => client.GET("/api/services/{sid}/atc-shortlink/links/{id}/qr.png", init),

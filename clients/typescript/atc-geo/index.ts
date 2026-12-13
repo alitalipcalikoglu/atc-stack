@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-geo's openapi.yaml (31 total).
+ * One operationId-keyed method per operation in atc-geo's openapi.yaml (35 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -56,6 +56,7 @@ export function createClient(config: ClientConfig) {
     "atc-geo.info.get": (init: FetchOptions<operations["atc-geo.info.get"]>) => client.GET("/v1/info", init),
     "atc-geo.ip.lookup": (init: FetchOptions<operations["atc-geo.ip.lookup"]>) => client.GET("/v1/ip/{ip}", init),
     "atc-geo.ip.lookupBatch": (init: FetchOptions<operations["atc-geo.ip.lookupBatch"]>) => client.POST("/v1/ip/batch", init),
+    "atc-geo.ip.lookupCidr": (init: FetchOptions<operations["atc-geo.ip.lookupCidr"]>) => client.POST("/v1/ip/cidr", init),
     "atc-geo.ip.lookupSelf": (init: FetchOptions<operations["atc-geo.ip.lookupSelf"]>) => client.GET("/v1/ip/self", init),
     "atc-geo.metrics.get": (init: FetchOptions<operations["atc-geo.metrics.get"]>) => client.GET("/metrics", init),
     "atc-geo.openapi": (init: FetchOptions<operations["atc-geo.openapi"]>) => client.GET("/openapi.yaml", init),
@@ -65,9 +66,12 @@ export function createClient(config: ClientConfig) {
     "atc-geo.places.get": (init: FetchOptions<operations["atc-geo.places.get"]>) => client.GET("/v1/collections/{name}/places/{id}", init),
     "atc-geo.places.list": (init: FetchOptions<operations["atc-geo.places.list"]>) => client.GET("/v1/collections/{name}/places", init),
     "atc-geo.places.nearby": (init: FetchOptions<operations["atc-geo.places.nearby"]>) => client.GET("/v1/collections/{name}/nearby", init),
+    "atc-geo.places.reverse": (init: FetchOptions<operations["atc-geo.places.reverse"]>) => client.GET("/v1/reverse", init),
+    "atc-geo.places.search": (init: FetchOptions<operations["atc-geo.places.search"]>) => client.GET("/v1/places/search", init),
     "atc-geo.places.upsert": (init: FetchOptions<operations["atc-geo.places.upsert"]>) => client.PUT("/v1/collections/{name}/places", init),
     "atc-geo.ready.check": (init: FetchOptions<operations["atc-geo.ready.check"]>) => client.GET("/ready", init),
     "atc-geo.stats.get": (init: FetchOptions<operations["atc-geo.stats.get"]>) => client.GET("/v1/stats", init),
+    "atc-geo.timezone.locate": (init: FetchOptions<operations["atc-geo.timezone.locate"]>) => client.GET("/v1/timezone", init),
     "atc-geo.timezones.get": (init: FetchOptions<operations["atc-geo.timezones.get"]>) => client.GET("/v1/timezones/{tzPath}", init),
     "atc-geo.timezones.list": (init: FetchOptions<operations["atc-geo.timezones.list"]>) => client.GET("/v1/timezones", init),
   } as const;
