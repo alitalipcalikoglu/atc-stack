@@ -14,7 +14,7 @@
  *   Extra files to write into the service folder, by relative path.
  * @property {(ctx: import('./setup-context.js').SetupContext) => Promise<void>} [prepare]
  *   One-off preparation before the env is computed (key pairs, builds).
- * @property {{ type: string, label: string, keyEnv?: string, metricsTokenEnv?: string, polling?: { enabled: boolean, intervalSec: number } }} [console]
+ * @property {{ type: string, label: string, keyEnv?: string, metricsTokenEnv?: string, actorSigningKeyEnv?: string, polling?: { enabled: boolean, intervalSec: number } }} [console]
  *   How the service appears in the console's `services.json`.
  * @property {boolean} [splitWorkers]
  *   True for a service whose `ecosystem.config.cjs` ships a commented-out split template
@@ -102,8 +102,9 @@ export const SERVICES = [
   },
   {
     id: 'atc-flags', port: 3007, keysVar: 'FLAGS_API_KEYS',
-    env: (c) => ({ ...auditEnv(c, 'atc-flags'), ...eventsEnv(c, 'atc-flags'), ACTOR_KEYS: 'atc-console', PROTECTED_ENVS: c.keep('atc-flags', 'PROTECTED_ENVS', '') }),
-    console: { type: 'atc-flags', label: 'Flags', keyEnv: 'FLAGS_API_KEY' },
+    // The console names the signed-in admin in X-Actor and proves it with a signature under a secret both sides hold.
+    env: (c) => ({ ...auditEnv(c, 'atc-flags'), ...eventsEnv(c, 'atc-flags'), ACTOR_KEYS: 'atc-console', ACTOR_SIGNING_KEY: c.secret('atc-flags', 'ACTOR_SIGNING_KEY'), PROTECTED_ENVS: c.keep('atc-flags', 'PROTECTED_ENVS', '') }),
+    console: { type: 'atc-flags', label: 'Flags', keyEnv: 'FLAGS_API_KEY', actorSigningKeyEnv: 'FLAGS_ACTOR_SIGNING_KEY' },
   },
   {
     id: 'atc-scheduler', port: 3008, keysVar: 'SCHEDULER_API_KEYS', splitWorkers: true,
@@ -255,6 +256,7 @@ export const SERVICES = [
     env: (c) => ({
       COOKIE_SECURE: c.local ? 'false' : 'true',
       GATEWAY_METRICS_TOKEN: c.secret('atc-gateway', 'METRICS_TOKEN'),
+      FLAGS_ACTOR_SIGNING_KEY: c.secret('atc-flags', 'ACTOR_SIGNING_KEY'),
       ...Object.fromEntries(c.consoleServices().filter((s) => s.console?.keyEnv).map((s) => [/** @type {string} */ (s.console?.keyEnv), c.issue(s.id, 'atc-console', c.consoleRole(s.id))])),
     }),
     files: (c) => ({ 'services.json': `${JSON.stringify(c.consoleServicesJson(), null, 2)}\n` }),

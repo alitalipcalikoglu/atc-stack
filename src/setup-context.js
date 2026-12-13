@@ -172,7 +172,7 @@ export class SetupContext {
     return {
       services: this.consoleServices().map((s) => {
         const c = /** @type {NonNullable<import('./manifest.js').Service['console']>} */ (s.console);
-        return { id: s.id, type: c.type, label: c.label, url: this.url(s.id), ...(c.keyEnv ? { apiKeyEnv: c.keyEnv } : {}), ...(c.metricsTokenEnv ? { metricsTokenEnv: c.metricsTokenEnv } : {}), ...(c.polling ? { polling: c.polling } : {}) };
+        return { id: s.id, type: c.type, label: c.label, url: this.url(s.id), ...(c.keyEnv ? { apiKeyEnv: c.keyEnv } : {}), ...(c.metricsTokenEnv ? { metricsTokenEnv: c.metricsTokenEnv } : {}), ...(c.actorSigningKeyEnv ? { actorSigningKeyEnv: c.actorSigningKeyEnv } : {}), ...(c.polling ? { polling: c.polling } : {}) };
       }),
     };
   }

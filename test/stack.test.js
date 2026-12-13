@@ -20,7 +20,7 @@ const TEMPLATES = /** @type {Record<string, string>} */ ({
   'atc-media': 'PORT=3003\nHOST=0.0.0.0\nPUBLIC_BASE_URL=https://media.example.com\nMEDIA_API_KEYS=shop-backend:REPLACE_WITH_64_HEX_CHARS\nSIGNING_SECRET=REPLACE_WITH_64_HEX_CHARS\nCORS_ORIGINS=https://shop.example.com\n',
   'atc-audit': 'PORT=3005\nHOST=0.0.0.0\nAUDIT_API_KEYS=auth:REPLACE_WITH_64_HEX_CHARS:write,console:REPLACE_WITH_64_HEX_CHARS:read\n',
   'atc-shortlink': 'PORT=3006\nHOST=0.0.0.0\nPUBLIC_BASE_URL=https://s.example.com\nSHORTLINK_API_KEYS=shop-backend:REPLACE_WITH_64_HEX_CHARS,console:REPLACE_WITH_64_HEX_CHARS\nHASH_SECRET=REPLACE_WITH_64_HEX_CHARS\n',
-  'atc-flags': 'PORT=3007\nHOST=0.0.0.0\nFLAGS_API_KEYS=console:REPLACE_WITH_64_HEX_CHARS,shop-backend:REPLACE_WITH_64_HEX_CHARS:read:prod\n',
+  'atc-flags': 'PORT=3007\nHOST=0.0.0.0\nFLAGS_API_KEYS=console:REPLACE_WITH_64_HEX_CHARS,shop-backend:REPLACE_WITH_64_HEX_CHARS:read:prod\nACTOR_KEYS=\nACTOR_SIGNING_KEY=\n',
   'atc-scheduler': 'PORT=3008\nHOST=0.0.0.0\nSCHEDULER_API_KEYS=console:REPLACE_WITH_64_HEX_CHARS\nSIGNING_SECRET=REPLACE_WITH_64_HEX_CHARS\nTARGET_KEYS=flags:REPLACE_WITH_THE_SCHEDULER_KEY_FROM_FLAGS_API_KEYS\nTARGET_ALLOW_HTTP=false\nTARGET_ALLOW_PRIVATE=false\nTARGET_ALLOWED_HOSTS=\n',
   'atc-webhook-out': 'PORT=3009\nHOST=0.0.0.0\nSECRETS_KEY=REPLACE_WITH_64_HEX_CHARS\nWEBHOOK_API_KEYS=console:REPLACE_WITH_64_HEX_CHARS,shop-backend:REPLACE_WITH_64_HEX_CHARS:publish\nTARGET_ALLOW_HTTP=false\nTARGET_ALLOW_PRIVATE=false\nTARGET_ALLOWED_HOSTS=\n',
   'atc-search': 'PORT=3010\nHOST=0.0.0.0\nSEARCH_API_KEYS=console:REPLACE_WITH_64_HEX_CHARS,shop-backend:REPLACE_WITH_64_HEX_CHARS:write:products\n',
@@ -34,7 +34,7 @@ const TEMPLATES = /** @type {Record<string, string>} */ ({
   'atc-status': 'PORT=3018\nHOST=0.0.0.0\nSTATUS_API_KEYS=atc-console:REPLACE_WITH_64_HEX_CHARS:admin\nMONITOR_SEEDS=\nALERT_EMAILS=\n',
   'atc-payments': 'PORT=3019\nHOST=0.0.0.0\nPAYMENTS_API_KEYS=atc-console:REPLACE_WITH_64_HEX_CHARS:write\nSTRIPE_SECRET_KEY=\nSTRIPE_WEBHOOK_SECRET=\n',
   'atc-gateway': 'PORT=3000\nHOST=0.0.0.0\nMETRICS_TOKEN=\nAUTH_API_KEY=REPLACE_WITH_THE_GATEWAY_KEY_FROM_AUTH_API_KEYS\nMEDIA_API_KEY=REPLACE_WITH_THE_GATEWAY_KEY_FROM_MEDIA_API_KEYS\nNOTIFY_API_KEY=REPLACE_WITH_THE_GATEWAY_KEY_FROM_NOTIFY_API_KEYS\n',
-  'atc-console': 'PORT=3004\nHOST=0.0.0.0\nCOOKIE_SECURE=true\nNOTIFY_API_KEY=REPLACE_WITH_THE_CONSOLE_KEY_FROM_NOTIFY_API_KEYS\nAUTH_API_KEY=REPLACE_WITH\nMEDIA_API_KEY=REPLACE_WITH\nGATEWAY_METRICS_TOKEN=REPLACE_WITH\nAUDIT_API_KEY=REPLACE_WITH\nSHORTLINK_API_KEY=REPLACE_WITH\nFLAGS_API_KEY=REPLACE_WITH\nSCHEDULER_API_KEY=REPLACE_WITH\nWEBHOOK_OUT_API_KEY=REPLACE_WITH\nSEARCH_API_KEY=REPLACE_WITH\n',
+  'atc-console': 'PORT=3004\nHOST=0.0.0.0\nCOOKIE_SECURE=true\nNOTIFY_API_KEY=REPLACE_WITH_THE_CONSOLE_KEY_FROM_NOTIFY_API_KEYS\nAUTH_API_KEY=REPLACE_WITH\nMEDIA_API_KEY=REPLACE_WITH\nGATEWAY_METRICS_TOKEN=REPLACE_WITH\nAUDIT_API_KEY=REPLACE_WITH\nSHORTLINK_API_KEY=REPLACE_WITH\nFLAGS_API_KEY=REPLACE_WITH\nFLAGS_ACTOR_SIGNING_KEY=REPLACE_WITH\nSCHEDULER_API_KEY=REPLACE_WITH\nWEBHOOK_OUT_API_KEY=REPLACE_WITH\nSEARCH_API_KEY=REPLACE_WITH\n',
 });
 for (const [id, text] of Object.entries(TEMPLATES)) { mkdirSync(join(root, id), { recursive: true }); writeFileSync(join(root, id, '.env.example'), text); }
 mkdirSync(join(root, 'atc-auth', 'keys'), { recursive: true }); writeFileSync(join(root, 'atc-auth', 'keys', 'jwt-private.pem'), 'x');
@@ -66,6 +66,8 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   for (const id of Object.keys(TEMPLATES)) assert.equal(/REPLACE_WITH/.test(written[`${id}/.env`]), false, `${id} has no placeholders left`);
   // Console holds a key issued by every service it shows, with the right role.
   assert.equal(env('atc-console').FLAGS_API_KEY, keys('atc-flags', 'FLAGS_API_KEYS')['atc-console'].secret);
+  assert.match(env('atc-flags').ACTOR_SIGNING_KEY, /^[0-9a-f]{64}$/, 'flags gets an actor signing secret');
+  assert.equal(env('atc-console').FLAGS_ACTOR_SIGNING_KEY, env('atc-flags').ACTOR_SIGNING_KEY, 'the console holds the same secret to sign X-Actor');
   assert.equal(keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].role, 'readwrite');
   assert.equal(env('atc-console').AUDIT_API_KEY, keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].secret);
   assert.equal(keys('atc-notify', 'NOTIFY_API_KEYS')['atc-console'].role, 'admin', 'the console sees every sender\'s messages');
@@ -153,6 +155,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual(services.map((/** @type {any} */ s) => s.id), SERVICES.filter((s) => s.console).map((s) => s.id));
   assert.deepEqual(services.find((/** @type {any} */ s) => s.id === 'atc-gateway'), { id: 'atc-gateway', type: 'atc-gateway', label: 'Gateway', url: 'http://127.0.0.1:3000', metricsTokenEnv: 'GATEWAY_METRICS_TOKEN' });
   assert.deepEqual(services.find((/** @type {any} */ s) => s.id === 'atc-notify').polling, { enabled: true, intervalSec: 30 });
+  assert.equal(services.find((/** @type {any} */ s) => s.id === 'atc-flags').actorSigningKeyEnv, 'FLAGS_ACTOR_SIGNING_KEY');
   const routes = JSON.parse(written['atc-gateway/routes.json']);
   assert.equal(routes.jwt.jwksUrl, 'http://127.0.0.1:3002/.well-known/jwks.json');
   assert.deepEqual(routes.routes.map((/** @type {any} */ r) => r.id), ['auth-public', 'media-user', 'media-files', 'content-bundles', 'jwks', 'status-page', 'payments-webhooks']);
