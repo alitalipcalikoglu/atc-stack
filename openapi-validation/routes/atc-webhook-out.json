@@ -14,6 +14,7 @@
     { "method": "POST", "path": "/v1/subscriptions/{id}/rotate" },
     { "method": "POST", "path": "/v1/subscriptions/{id}/test" },
     { "method": "POST", "path": "/v1/subscriptions/{id}/replay" },
+    { "method": "POST", "path": "/v1/subscriptions/{id}/redeliver" },
     { "method": "GET", "path": "/v1/subscriptions/{id}/deliveries" },
     { "method": "POST", "path": "/v1/events" },
     { "method": "GET", "path": "/v1/events" },

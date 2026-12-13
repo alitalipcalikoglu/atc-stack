@@ -186,7 +186,7 @@ export const POLICY = {
     excluded: [
       { ops: ['atc-webhook-out.subscriptions.delete', 'atc-webhook-out.deliveries.cancel'], reason: 'Irreversible.' },
       { ops: ['atc-webhook-out.subscriptions.rotate'], reason: 'Signing-secret change: breaks receivers until they update.' },
-      { ops: ['atc-webhook-out.subscriptions.test', 'atc-webhook-out.subscriptions.replay', 'atc-webhook-out.deliveries.redeliver'], reason: 'Re-sends deliveries to external receivers.' },
+      { ops: ['atc-webhook-out.subscriptions.test', 'atc-webhook-out.subscriptions.replay', 'atc-webhook-out.subscriptions.redeliver', 'atc-webhook-out.deliveries.redeliver'], reason: 'Re-sends deliveries to external receivers.' },
     ],
   },
 };

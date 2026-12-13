@@ -206,6 +206,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/subscriptions/{id}/redeliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk redelivery of a time window to this subscription
+         * @description Queues one new delivery for every non-test event in `[since, until)` that this subscription
+         *     wants (type patterns and payload filter) and that it has not received and is not about to:
+         *     a pair (subscription, event) with a `succeeded`, `pending`, `running` or `retrying` delivery
+         *     is skipped. What it catches: `failed` and `cancelled` deliveries, and events the subscription
+         *     never got (created while it was paused or disabled, or filtered out at the time). Idempotent
+         *     per pair: a second call over the same window queues nothing, because the first call's
+         *     deliveries are now pending. Unlike `replay`, which always creates new rows, this never
+         *     duplicates a successful or in-progress delivery.
+         *
+         *     Paged by event `seq`: at most `limit` events (default 200, max 1000) are scanned per call,
+         *     `nextCursor` is the `seq` to pass as `cursor` for the next page, `null` once the window is
+         *     exhausted. `types` narrows the window to exact event types. `until` defaults to now.
+         */
+        post: operations["atc-webhook-out.subscriptions.redeliver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/subscriptions/{id}/replay": {
         parameters: {
             query?: never;
@@ -423,7 +454,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_URL`, `INVALID_PATTERN`, `INVALID_HEADER`, `INVALID_EVENT_TYPE`, `INVALID_RANGE`, `INVALID_IDEMPOTENCY_KEY` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `SUBSCRIPTION_NOT_FOUND`, `EVENT_NOT_FOUND`, `DELIVERY_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `SUBSCRIPTION_EXISTS`, `DELIVERY_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `EVENT_TOO_LARGE` (413); `RATE_LIMITED` (429). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_URL`, `INVALID_PATTERN`, `INVALID_HEADER`, `INVALID_EVENT_TYPE`, `INVALID_RANGE`, `INVALID_IDEMPOTENCY_KEY`, `INVALID_RETRY`, `INVALID_TIMEOUT`, `INVALID_FILTER`, `INVALID_RATE`, `INVALID_AUTH` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `SUBSCRIPTION_NOT_FOUND`, `EVENT_NOT_FOUND`, `DELIVERY_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `SUBSCRIPTION_EXISTS`, `DELIVERY_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `EVENT_TOO_LARGE` (413); `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 /** @description Present only on some errors (e.g. VALIDATION_FAILED's field-level list). */
@@ -485,6 +516,13 @@ export interface components {
             enabled?: boolean;
             /** @description Best-effort in-order delivery for this subscription (at most one in-flight delivery at a time). Default false. */
             ordered?: boolean;
+            retry?: components["schemas"]["RetryPolicy"];
+            /** @description Per-attempt timeout for this receiver; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
+            timeoutMs?: number | null;
+            filter?: components["schemas"]["Filter"];
+            /** @description Deliveries per second to this receiver (token bucket in each worker process); 0 = unlimited. */
+            maxPerSecond?: number;
+            auth?: components["schemas"]["AuthInput"];
         };
         PatchSubscriptionBody: {
             name?: components["schemas"]["SubscriptionName"];
@@ -495,7 +533,54 @@ export interface components {
             /** @description true resumes (also from `disabled`, resetting the failure counter); false pauses. */
             enabled?: boolean;
             ordered?: boolean;
+            retry?: components["schemas"]["RetryPolicy"];
+            /** @description Per-attempt timeout for this receiver; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
+            timeoutMs?: number | null;
+            filter?: components["schemas"]["Filter"];
+            /** @description Deliveries per second to this receiver (token bucket in each worker process); 0 = unlimited. */
+            maxPerSecond?: number;
+            /** @description Replaces the whole credential; `null` clears it. Omit to keep the current one. Never patched field by field. */
+            auth?: components["schemas"]["AuthInput"];
         };
+        /** @description The subscription's own retry policy; null = the server's `RETRY_SCHEDULE_SEC`. Attempt n (1-based) is retried after `min(backoffBaseSec × 2^(n-1), backoffCapSec)` seconds until `maxAttempts` attempts were made. Bounded by `MAX_RETRY_ATTEMPTS` and `MAX_BACKOFF_CAP_SEC` (`INVALID_RETRY`). */
+        RetryPolicy: {
+            maxAttempts: number;
+            /** @default 60 */
+            backoffBaseSec: number;
+            /** @default 3600 */
+            backoffCapSec: number;
+        } | null;
+        /** @description Payload rules on the event's `data`; every rule must match for the event to be queued (evaluated at publish, replay and bulk redeliver). A filtered-out event leaves no delivery. `path` is a dot path (`order.total`); arrays are opaque (`items.0` never matches). */
+        Filter: {
+            path: string;
+            /** @enum {string} */
+            op: "eq" | "neq" | "in" | "exists";
+            /** @description `eq`/`neq`: a string, number, boolean or null; `in`: 1–50 such scalars; `exists`: boolean, default true. `neq` passes when the field is missing. */
+            value?: unknown;
+        }[];
+        /** @description Receiver credential sent as `Authorization` on top of the signature. Write-only: responses show `AuthSummary`. `oauth2` is the client-credentials grant (RFC 6749 §4.4; client id and secret in the Basic header, `scope` optional) against `tokenUrl`, which obeys the same outbound-target policy as `url`; the token is cached per subscription until 30 s before `expires_in` (300 s when absent) and refreshed once when the receiver answers 401. */
+        AuthInput: {
+            /** @enum {string} */
+            type: "oauth2" | "bearer" | "basic";
+            tokenUrl?: string;
+            clientId?: string;
+            clientSecret?: string;
+            scope?: string;
+            token?: string;
+            username?: string;
+            password?: string;
+        } | null;
+        /** @description The credential as the API shows it: kind and non-secret parts; `secret: set` stands in for the secret. */
+        AuthSummary: {
+            /** @enum {string} */
+            type: "oauth2" | "bearer" | "basic";
+            /** @constant */
+            secret: "set";
+            tokenUrl?: string;
+            clientId?: string;
+            scope?: string | null;
+            username?: string;
+        } | null;
         Subscription: {
             id: components["schemas"]["SubscriptionId"];
             name: string;
@@ -523,6 +608,11 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             ordered: boolean;
+            retry: components["schemas"]["RetryPolicy"];
+            timeoutMs: number | null;
+            filter: components["schemas"]["Filter"];
+            maxPerSecond: number;
+            auth: components["schemas"]["AuthSummary"];
         };
         SubscriptionWithSecret: {
             subscription: components["schemas"]["Subscription"];
@@ -623,6 +713,8 @@ export interface components {
                     failed: number;
                     retried: number;
                     disabled: number;
+                    /** @description Due deliveries a pass left queued because their subscription's `maxPerSecond` was spent (a delivery counts once per pass it waits). */
+                    throttled: number;
                 };
             };
         };
@@ -863,7 +955,12 @@ export interface operations {
                          *       "replay",
                          *       "rotate",
                          *       "test-delivery",
-                         *       "redeliver"
+                         *       "redeliver",
+                         *       "bulk-redeliver",
+                         *       "per-subscription-retry",
+                         *       "payload-filter",
+                         *       "rate-limit",
+                         *       "receiver-auth"
                          *     ]
                          */
                         capabilities: string[];
@@ -967,7 +1064,9 @@ export interface operations {
              * @description One of: `VALIDATION_FAILED` (request body fails the JSON Schema), `INVALID_URL`
              *     (target URL rejected by the outbound-target guard — scheme, host or private-network
              *     policy), `INVALID_PATTERN` (an `events` entry is not an exact type, `*`, or a
-             *     `name.*` prefix), `INVALID_HEADER` (a custom header name/value is not allowed).
+             *     `name.*` prefix), `INVALID_HEADER` (a custom header name/value is not allowed),
+             *     `INVALID_RETRY`, `INVALID_TIMEOUT`, `INVALID_FILTER`, `INVALID_RATE`, `INVALID_AUTH`
+             *     (a policy field is outside the server's bounds or malformed).
              */
             400: {
                 headers: {
@@ -1153,6 +1252,70 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["SubscriptionNotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-webhook-out.subscriptions.redeliver": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: components["schemas"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    since: components["schemas"]["IsoDateTimeString"];
+                    until?: components["schemas"]["IsoDateTimeString"];
+                    types?: components["schemas"]["EventType"][];
+                    /** @default 200 */
+                    limit?: number;
+                    /** @description `nextCursor` of the previous page; 0 or absent starts at the beginning of the window. */
+                    cursor?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted; the page has been scanned and its deliveries queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "scanned": 200,
+                     *       "queued": 17,
+                     *       "skipped": 183,
+                     *       "nextCursor": 4821
+                     *     }
+                     */
+                    "application/json": {
+                        /** @description Events in this page, wanted or not. */
+                        scanned: number;
+                        queued: number;
+                        /** @description Wanted events that already have a succeeded or active delivery. */
+                        skipped: number;
+                        nextCursor: number | null;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED` (shape), `INVALID_RANGE` (`since`/`until` fails `Date.parse`, or `until` is not after `since`), `INVALID_EVENT_TYPE` (a `types` entry). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["SubscriptionNotFound"];
         };
     };
     "atc-webhook-out.subscriptions.replay": {

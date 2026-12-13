@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-webhook-out's openapi.yaml (23 total).
+ * One operationId-keyed method per operation in atc-webhook-out's openapi.yaml (24 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -59,6 +59,7 @@ export function createClient(config: ClientConfig) {
     "atc-webhook-out.subscriptions.list": (init: FetchOptions<operations["atc-webhook-out.subscriptions.list"]>) => client.GET("/v1/subscriptions", init),
     "atc-webhook-out.subscriptions.listDeliveries": (init: FetchOptions<operations["atc-webhook-out.subscriptions.listDeliveries"]>) => client.GET("/v1/subscriptions/{id}/deliveries", init),
     "atc-webhook-out.subscriptions.patch": (init: FetchOptions<operations["atc-webhook-out.subscriptions.patch"]>) => client.PATCH("/v1/subscriptions/{id}", init),
+    "atc-webhook-out.subscriptions.redeliver": (init: FetchOptions<operations["atc-webhook-out.subscriptions.redeliver"]>) => client.POST("/v1/subscriptions/{id}/redeliver", init),
     "atc-webhook-out.subscriptions.replay": (init: FetchOptions<operations["atc-webhook-out.subscriptions.replay"]>) => client.POST("/v1/subscriptions/{id}/replay", init),
     "atc-webhook-out.subscriptions.rotate": (init: FetchOptions<operations["atc-webhook-out.subscriptions.rotate"]>) => client.POST("/v1/subscriptions/{id}/rotate", init),
     "atc-webhook-out.subscriptions.test": (init: FetchOptions<operations["atc-webhook-out.subscriptions.test"]>) => client.POST("/v1/subscriptions/{id}/test", init),
