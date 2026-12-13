@@ -525,7 +525,11 @@ export class Release {
   /** @param {string} cwd @param {string[]} argv @param {Record<string, string>} [env] */
   async #run(cwd, argv, env) {
     const result = await this.exec(cwd, argv, { stdio: 'pipe', env });
-    if (result.code !== 0) throw new ReleaseError(`${argv.join(' ')} failed in ${cwd} (exit ${result.code})\n${result.out.slice(-2000)}`);
+    if (result.code !== 0) {
+      // A TAP run prints the failing tests long before its summary; the tail alone hides them.
+      const failing = result.out.split('\n').filter((line) => /^\s*not ok /.test(line)).slice(0, 20);
+      throw new ReleaseError(`${argv.join(' ')} failed in ${cwd} (exit ${result.code})\n${failing.length ? `${failing.join('\n')}\n` : ''}${result.out.slice(-2000)}`);
+    }
     return result;
   }
 
