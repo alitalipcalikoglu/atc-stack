@@ -130,13 +130,13 @@ export interface paths {
         get: operations["atc-queue.queues.get"];
         /**
          * Create a queue or change its settings (admin)
-         * @description Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s). `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the first time and kept when omitted later), `push: null` back to pulling. 400 `PUSH_DISABLED` or `INVALID_PUSH_URL`.
+         * @description Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`); `null` detaches it. `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the first time and kept when omitted later; `retry` and `timeoutMs` are kept when omitted and cleared with `null`), `push: null` back to pulling. 400 `PUSH_DISABLED` or `INVALID_PUSH_URL`.
          */
         put: operations["atc-queue.queues.upsert"];
         post?: never;
         /**
          * Delete a queue (admin)
-         * @description Refused with `409 QUEUE_NOT_EMPTY` while it holds messages, unless `force=true` (all messages are deleted with it).
+         * @description Refused with `409 QUEUE_NOT_EMPTY` while it holds messages or is the `deadLetterQueue` of other queues (`details.users`), unless `force=true` (all messages are deleted with it and the users dead-letter in place again).
          */
         delete: operations["atc-queue.queues.delete"];
         options?: never;
@@ -178,8 +178,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Move dead letters back to ready (admin)
-         * @description Attempts are reset. Pass `ids` for some, or `all` for every dead letter of the queue.
+         * Move dead letters back to ready, or dead-lettered messages back to their origin queue (admin)
+         * @description Attempts are reset. Pass `ids` for some, or `all` for every dead letter of the queue. With `back: true` the queue is treated as a dead-letter queue: its ready messages that carry `meta.origin` are moved back to the queue they came from (same id, `meta.origin` becomes `meta.redrivenFrom`); a message whose origin queue no longer exists stays. The count covers only what moved.
          */
         post: operations["atc-queue.queues.redrive"];
         delete?: never;
@@ -224,6 +224,50 @@ export interface paths {
         put?: never;
         /** Enqueue up to MAX_BATCH messages in one transaction (write); more items than MAX_BATCH (default 100) is 413 BATCH_TOO_LARGE */
         post: operations["atc-queue.messages.enqueueBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/queues/{name}/messages/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge up to 100 leased messages in one call (write)
+         * @description Each receipt is acked on its own: `ok: true`, or `ok: false` with `code` `LEASE_LOST` (token not current) or `MESSAGE_NOT_FOUND`. More than 100 receipts is `413 BATCH_TOO_LARGE`. Not replayed by `Idempotency-Key` (like ack).
+         */
+        post: operations["atc-queue.messages.ackMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/queues/{name}/messages/nack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give up to 100 leased messages back in one call (write)
+         * @description `delaySec`, `error` and `dead` apply to every receipt; each result carries its own `outcome` (`retry` or `dead`) or failure `code`. More than 100 receipts is `413 BATCH_TOO_LARGE`.
+         */
+        post: operations["atc-queue.messages.nackMany"];
         delete?: never;
         options?: never;
         head?: never;
@@ -359,7 +403,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `PUSH_DISABLED`, `INVALID_PUSH_URL` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `QUEUE_NOT_FOUND`, `MESSAGE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `LEASE_LOST`, `QUEUE_FULL`, `QUEUE_NOT_EMPTY`, `INVALID_STATE`, `LIMIT_EXCEEDED` (the queue count), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `MESSAGE_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `PUSH_DISABLED`, `INVALID_PUSH_URL` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `QUEUE_NOT_FOUND`, `MESSAGE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `LEASE_LOST`, `QUEUE_NOT_EMPTY`, `INVALID_STATE`, `LIMIT_EXCEEDED` (the queue count), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `MESSAGE_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `QUEUE_FULL` (since 1.38; was 409), `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -377,6 +421,12 @@ export interface components {
             backoffMaxSec?: number;
             /** @description Pulls return nothing and nothing is pushed while paused; enqueue still works. */
             paused?: boolean;
+            /** @description TTL for messages enqueued without `ttlSec`; 0 (default) = they never expire. An expired ready message is removed by the sweep (counter `ttl_expired`), or moved to the dead-letter queue with reason `expired`. */
+            defaultTtlSec?: number;
+            /** @description Another existing queue that receives this queue's dead messages (same id, attempts reset, `meta.origin` set, dedupe key and TTL dropped). null = dead messages stay here as state `dead`. When the dead-letter queue is full or gone, the message stays `dead` in place. */
+            deadLetterQueue?: string | null;
+            /** @description Messages (any state) this queue may hold; enqueue beyond it is `429 QUEUE_FULL`. 0 (default) = only MAX_QUEUE_DEPTH applies. */
+            maxDepth?: number;
             /** @description Push delivery: every due message is POSTed to `url` as `{ id, queue, attempt, priority, enqueuedAt, body }` with `x-queue-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`; a 2xx answer acks it, anything else nacks it (backoff, maxAttempts, dead letters as for pulls). At most `concurrency` deliveries in flight. null = pull mode. */
             push?: null | {
                 /** @description https (http only with PUSH_ALLOW_HTTP); public hosts only unless PUSH_ALLOW_PRIVATE. */
@@ -385,6 +435,16 @@ export interface components {
                 secret?: string;
                 /** @default 1 */
                 concurrency: number;
+                /** @description Retry policy of the push path alone, separate from the queue's `maxAttempts`/backoff (which keep ruling pulls): `maxAttempts` deliveries, retry n after `min(backoffBaseSec × 2^(n-1), backoffCapSec)` seconds. Omit to keep, null to clear. */
+                retry?: {
+                    maxAttempts: number;
+                    /** @default 5 */
+                    backoffBaseSec: number;
+                    /** @default 900 */
+                    backoffCapSec: number;
+                } | null;
+                /** @description Per-delivery timeout for this queue; null = PUSH_TIMEOUT_MS. At most PUSH_MAX_TIMEOUT_MS (400 INVALID_ARGUMENT above it). */
+                timeoutMs?: number | null;
             };
         };
         Queue: {
@@ -395,10 +455,19 @@ export interface components {
             backoffBaseSec?: number;
             backoffMaxSec?: number;
             paused?: boolean;
+            defaultTtlSec?: number;
+            deadLetterQueue?: string | null;
+            maxDepth?: number;
             /** @description Push settings without the secret; null in pull mode. */
             push?: {
                 url?: string;
                 concurrency?: number;
+                retry?: {
+                    maxAttempts?: number;
+                    backoffBaseSec?: number;
+                    backoffCapSec?: number;
+                } | null;
+                timeoutMs?: number | null;
             } | null;
             createdBy?: string;
             /** Format: date-time */
@@ -427,6 +496,27 @@ export interface components {
             priority?: number;
             /** @description While a message with this key is in the queue, enqueuing it again returns that message. */
             dedupeKey?: string;
+            /** @description Seconds until the message expires; 0 = never; omitted = the queue's `defaultTtlSec`. Must be greater than `delaySec` (400 INVALID_ARGUMENT). */
+            ttlSec?: number;
+        };
+        /** @description Up to 100 (id, leaseToken) pairs; more is 413 BATCH_TOO_LARGE. */
+        Receipts: {
+            id: components["schemas"]["MessageId"];
+            leaseToken: components["schemas"]["LeaseToken"];
+        }[];
+        ReceiptResult: {
+            id: components["schemas"]["MessageId"];
+            ok: boolean;
+            /**
+             * @description Why this receipt failed; absent when ok.
+             * @enum {string}
+             */
+            code?: "LEASE_LOST" | "MESSAGE_NOT_FOUND";
+            /**
+             * @description Nack only; absent when the receipt failed.
+             * @enum {string}
+             */
+            outcome?: "retry" | "dead";
         };
         Message: {
             id?: components["schemas"]["MessageId"];
@@ -447,6 +537,24 @@ export interface components {
             enqueuedAt?: string;
             /** Format: date-time */
             deadAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the TTL runs out; null = never.
+             */
+            expiresAt?: string | null;
+            /** @description Set for messages that passed through a dead-letter queue: `origin` while in the dead-letter queue, `redrivenFrom` after coming back. */
+            meta?: {
+                origin?: {
+                    queue?: string;
+                    attempts?: number;
+                    lastError?: string | null;
+                    /** @enum {string} */
+                    reason?: "attempts" | "nack" | "expired" | "lease";
+                    /** Format: date-time */
+                    at?: string;
+                };
+                redrivenFrom?: string;
+            } | null;
         };
         LeasedMessage: components["schemas"]["Message"] & {
             leaseToken: components["schemas"]["LeaseToken"];
@@ -490,7 +598,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `LEASE_LOST`, `QUEUE_FULL`, `QUEUE_NOT_EMPTY`, `INVALID_STATE`, `LIMIT_EXCEEDED`. */
+        /** @description `LEASE_LOST`, `QUEUE_NOT_EMPTY`, `INVALID_STATE`, `LIMIT_EXCEEDED`. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -499,8 +607,17 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `MESSAGE_TOO_LARGE`. */
+        /** @description `MESSAGE_TOO_LARGE` or `BATCH_TOO_LARGE`. */
         TooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `QUEUE_FULL`: the queue's `maxDepth` or the server's `MAX_QUEUE_DEPTH` would be exceeded (`details.depth`, `details.limit`); back off and retry. */
+        QueueFull: {
             headers: {
                 [name: string]: unknown;
             };
@@ -653,7 +770,7 @@ export interface operations {
                         version: string;
                         /** @constant */
                         apiVersion: "v1";
-                        /** @description `leases`, `delays`, `priorities`, `dedupe`, `dead-letters`, `long-poll`, `queue-scoped-keys`. */
+                        /** @description `leases`, `delays`, `priorities`, `dedupe`, `dead-letters`, `long-poll`, `queue-scoped-keys`, `ttl`, `batch-ack`, `dead-letter-queues`, `max-depth`, and with PUSH_SECRETS_KEY `push`, `push-retry`. */
                         capabilities: string[];
                         schemaVersion: number;
                         serviceCore: string;
@@ -671,7 +788,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `queue_messages{queue,state}`, `queue_oldest_ready_seconds{queue}`, `queue_events_total{queue,event}` (persisted lifetime counters: enqueued, delivered, acked, nacked, expired, dead, redriven), `queue_process_uptime_seconds`. */
+            /** @description `queue_messages{queue,state}`, `queue_depth{queue}` (every state, what maxDepth counts), `queue_expired_total{queue}` (TTL expiries, persisted), `queue_oldest_ready_seconds{queue}`, `queue_events_total{queue,event}` (persisted lifetime counters: enqueued, delivered, acked, nacked, expired, dead, dead_lettered, ttl_expired, redriven), `queue_process_uptime_seconds`; with push: `queue_push_deliveries_total{result}` and the histograms `queue_push_duration_seconds{queue}` and `queue_push_lag_seconds{queue}`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -847,6 +964,8 @@ export interface operations {
                     ids?: components["schemas"]["MessageId"][];
                     /** @constant */
                     all?: true;
+                    /** @description Send dead-lettered messages back to their origin queues instead of reviving in-table dead letters. */
+                    back?: boolean;
                 };
             };
         };
@@ -928,6 +1047,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
+            429: components["responses"]["QueueFull"];
         };
     };
     "atc-queue.messages.enqueueBatch": {
@@ -969,6 +1089,80 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["QueueFull"];
+        };
+    };
+    "atc-queue.messages.ackMany": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    receipts: components["schemas"]["Receipts"];
+                };
+            };
+        };
+        responses: {
+            /** @description One result per receipt, in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: components["schemas"]["ReceiptResult"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    "atc-queue.messages.nackMany": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    receipts: components["schemas"]["Receipts"];
+                    delaySec?: number;
+                    error?: string;
+                    dead?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description One result per receipt, in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: components["schemas"]["ReceiptResult"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
         };
     };

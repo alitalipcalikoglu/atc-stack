@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-queue's openapi.yaml (21 total).
+ * One operationId-keyed method per operation in atc-queue's openapi.yaml (23 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -42,6 +42,7 @@ export function createClient(config: ClientConfig) {
     "atc-queue.health.get": (init: FetchOptions<operations["atc-queue.health.get"]>) => client.GET("/health", init),
     "atc-queue.info.get": (init: FetchOptions<operations["atc-queue.info.get"]>) => client.GET("/v1/info", init),
     "atc-queue.messages.ack": (init: FetchOptions<operations["atc-queue.messages.ack"]>) => client.POST("/v1/queues/{name}/messages/{id}/ack", init),
+    "atc-queue.messages.ackMany": (init: FetchOptions<operations["atc-queue.messages.ackMany"]>) => client.POST("/v1/queues/{name}/messages/ack", init),
     "atc-queue.messages.delete": (init: FetchOptions<operations["atc-queue.messages.delete"]>) => client.DELETE("/v1/queues/{name}/messages/{id}", init),
     "atc-queue.messages.enqueue": (init: FetchOptions<operations["atc-queue.messages.enqueue"]>) => client.POST("/v1/queues/{name}/messages", init),
     "atc-queue.messages.enqueueBatch": (init: FetchOptions<operations["atc-queue.messages.enqueueBatch"]>) => client.POST("/v1/queues/{name}/messages/batch", init),
@@ -49,6 +50,7 @@ export function createClient(config: ClientConfig) {
     "atc-queue.messages.get": (init: FetchOptions<operations["atc-queue.messages.get"]>) => client.GET("/v1/queues/{name}/messages/{id}", init),
     "atc-queue.messages.list": (init: FetchOptions<operations["atc-queue.messages.list"]>) => client.GET("/v1/queues/{name}/messages", init),
     "atc-queue.messages.nack": (init: FetchOptions<operations["atc-queue.messages.nack"]>) => client.POST("/v1/queues/{name}/messages/{id}/nack", init),
+    "atc-queue.messages.nackMany": (init: FetchOptions<operations["atc-queue.messages.nackMany"]>) => client.POST("/v1/queues/{name}/messages/nack", init),
     "atc-queue.messages.pull": (init: FetchOptions<operations["atc-queue.messages.pull"]>) => client.POST("/v1/queues/{name}/pull", init),
     "atc-queue.metrics.get": (init: FetchOptions<operations["atc-queue.metrics.get"]>) => client.GET("/metrics", init),
     "atc-queue.openapi": (init: FetchOptions<operations["atc-queue.openapi"]>) => client.GET("/openapi.yaml", init),

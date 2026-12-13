@@ -58,7 +58,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-queue",
     operation: "atc-queue.queues.upsert",
-    description: "Create a queue or change its settings (admin). Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s). `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the first time and kept when omitted later), `push: null` back to pulling. 400 `PUSH_DISABLED` or `INVALID_PUSH_URL`. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a queue or change its settings (admin). Omitted fields keep their current value (defaults on create - visibility 30 s, 5 attempts, backoff 5 s doubling to 900 s, no TTL, no dead-letter queue, no own depth cap). `deadLetterQueue` must name another existing queue that does not dead-letter back into this one (400 `INVALID_ARGUMENT`); `null` detaches it. `push` switches the queue to push delivery (needs PUSH_SECRETS_KEY on the server; `secret` is required the…. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       name: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')),
       description: z.string().max(500).optional(),
@@ -67,9 +67,12 @@ export const TOOLS = [
       backoffBaseSec: z.number().int().min(0).max(86400).optional(),
       backoffMaxSec: z.number().int().min(0).max(604800).optional(),
       paused: z.boolean().describe("Pulls return nothing and nothing is pushed while paused; enqueue still works.").optional(),
-      push: z.object({ url: z.string().min(8).max(2048).describe("https (http only with PUSH_ALLOW_HTTP); public hosts only unless PUSH_ALLOW_PRIVATE."), secret: z.string().min(32).max(256).describe("Signing secret; stored encrypted").optional(), concurrency: z.number().int().min(1).max(32).optional() }).strict().nullable().describe("Push delivery: every due message is POSTed to `url` as `{ id, queue, attempt, priority, enqueuedAt, body }` with `x-queue-signature: t=<unix>,v1=<hex HMAC-SHA2…").optional(),
+      defaultTtlSec: z.number().int().min(0).max(31536000).describe("TTL for messages enqueued without `ttlSec`; 0 (default) = they never expire. An expired ready message is removed by the sweep (counter `ttl_expired`), or moved…").optional(),
+      deadLetterQueue: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')).nullable().describe("Another existing queue that receives this queue's dead messages (same id, attempts reset, `meta.origin` set, dedupe key and TTL dropped). null = dead messages …").optional(),
+      maxDepth: z.number().int().min(0).max(100000000).describe("Messages (any state) this queue may hold; enqueue beyond it is `429 QUEUE_FULL`. 0 (default) = only MAX_QUEUE_DEPTH applies.").optional(),
+      push: z.object({ url: z.string().min(8).max(2048).describe("https (http only with PUSH_ALLOW_HTTP); public hosts only unless PUSH_ALLOW_PRIVATE."), secret: z.string().min(32).max(256).describe("Signing secret; stored encrypted").optional(), concurrency: z.number().int().min(1).max(32).optional(), retry: z.object({ maxAttempts: z.number().int().min(1).max(100), backoffBaseSec: z.number().int().min(0).max(86400).optional(), backoffCapSec: z.number().int().min(0).max(604800).optional() }).strict().nullable().describe("Retry policy of the push path alone, separate from the queue's `maxAttempts`/backoff (which keep ruling pulls): `maxAttempts` deliveries, retry n after `min(ba…").optional(), timeoutMs: z.number().int().min(500).max(120000).nullable().describe("Per-delivery timeout for this queue; null = PUSH_TIMEOUT_MS. At most PUSH_MAX_TIMEOUT_MS (400 INVALID_ARGUMENT above it).").optional() }).strict().nullable().describe("Push delivery: every due message is POSTed to `url` as `{ id, queue, attempt, priority, enqueuedAt, body }` with `x-queue-signature: t=<unix>,v1=<hex HMAC-SHA2…").optional(),
     },
-    map: {"path":{"name":"name"},"body":"flat","bodyFields":["description","visibilitySec","maxAttempts","backoffBaseSec","backoffMaxSec","paused","push"]},
+    map: {"path":{"name":"name"},"body":"flat","bodyFields":["description","visibilitySec","maxAttempts","backoffBaseSec","backoffMaxSec","paused","defaultTtlSec","deadLetterQueue","maxDepth","push"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
@@ -83,8 +86,9 @@ export const TOOLS = [
       delaySec: z.number().int().min(0).max(1209600).optional(),
       priority: z.number().int().min(-100).max(100).describe("Higher first; default 0.").optional(),
       dedupeKey: z.string().min(1).max(200).describe("While a message with this key is in the queue, enqueuing it again returns that message.").optional(),
+      ttlSec: z.number().int().min(0).max(31536000).describe("Seconds until the message expires; 0 = never; omitted = the queue's `defaultTtlSec`. Must be greater than `delaySec` (400 INVALID_ARGUMENT).").optional(),
     },
-    map: {"path":{"name":"name"},"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["body","delaySec","priority","dedupeKey"]},
+    map: {"path":{"name":"name"},"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["body","delaySec","priority","dedupeKey","ttlSec"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }),
   operationTool({
@@ -94,7 +98,7 @@ export const TOOLS = [
     input: {
       name: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')),
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
-      messages: z.array(z.object({ body: z.unknown().describe("Any JSON"), delaySec: z.number().int().min(0).max(1209600).optional(), priority: z.number().int().min(-100).max(100).describe("Higher first; default 0.").optional(), dedupeKey: z.string().min(1).max(200).describe("While a message with this key is in the queue, enqueuing it again returns that message.").optional() }).strict()).min(1).max(1000),
+      messages: z.array(z.object({ body: z.unknown().describe("Any JSON"), delaySec: z.number().int().min(0).max(1209600).optional(), priority: z.number().int().min(-100).max(100).describe("Higher first; default 0.").optional(), dedupeKey: z.string().min(1).max(200).describe("While a message with this key is in the queue, enqueuing it again returns that message.").optional(), ttlSec: z.number().int().min(0).max(31536000).describe("Seconds until the message expires; 0 = never; omitted = the queue's `defaultTtlSec`. Must be greater than `delaySec` (400 INVALID_ARGUMENT).").optional() }).strict()).min(1).max(1000),
     },
     map: {"path":{"name":"name"},"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["messages"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

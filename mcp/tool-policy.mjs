@@ -122,7 +122,7 @@ export const POLICY = {
     tools: ['atc-queue.queues.list', 'atc-queue.queues.get', 'atc-queue.messages.list', 'atc-queue.messages.get', 'atc-queue.stats.get', 'atc-queue.queues.upsert', 'atc-queue.messages.enqueue', 'atc-queue.messages.enqueueBatch'],
     excluded: [
       { ops: ['atc-queue.queues.delete', 'atc-queue.queues.purge', 'atc-queue.messages.delete'], reason: 'Deletes messages irreversibly.' },
-      { ops: ['atc-queue.messages.pull', 'atc-queue.messages.ack', 'atc-queue.messages.nack', 'atc-queue.messages.extend'], reason: 'Worker data plane: leasing and acking another consumer\'s work.' },
+      { ops: ['atc-queue.messages.pull', 'atc-queue.messages.ack', 'atc-queue.messages.nack', 'atc-queue.messages.ackMany', 'atc-queue.messages.nackMany', 'atc-queue.messages.extend'], reason: 'Worker data plane: leasing and acking another consumer\'s work.' },
       { ops: ['atc-queue.queues.redrive'], reason: 'Dead-letter handling is an operator decision in the console.' },
     ],
   },
