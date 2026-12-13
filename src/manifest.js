@@ -43,7 +43,7 @@ const eventsEnv = (c, id) => ({ WEBHOOK_OUT_URL: String(c.url('atc-webhook-out')
  * Media must accept export files and database backups: append those types to whatever the operator allows.
  * @param {string} list
  */
-const withDataTypes = (list) => [...new Set([...list.split(',').map((t) => t.trim()).filter(Boolean), 'text/csv', 'application/x-ndjson', 'application/vnd.sqlite3', 'application/gzip', 'application/vnd.atc-backup'])].join(',');
+const withDataTypes = (list) => [...new Set([...list.split(',').map((t) => t.trim()).filter(Boolean), 'text/csv', 'application/x-ndjson', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.sqlite3', 'application/gzip', 'application/vnd.atc-backup'])].join(',');
 
 /** Files and directories atc-backup archives besides the databases: the media blobs and the signing keys (relative to the workspace). */
 export const BACKUP_TREES = Object.freeze({
@@ -165,7 +165,7 @@ export const SERVICES = [
   {
     id: 'atc-export', port: 3014, keysVar: 'EXPORT_API_KEYS',
     env: (c) => ({
-      ...auditEnv(c, 'atc-export'),
+      ...auditEnv(c, 'atc-export'), ...eventsEnv(c, 'atc-export'), // completion events: export.completed|failed
       ACTOR_KEYS: 'atc-console', // the console names the signed-in admin in X-Actor
       MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-export'),
       NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-export'),
@@ -182,14 +182,15 @@ export const SERVICES = [
       SOURCE_STATUS_URL: c.url('atc-status'), SOURCE_STATUS_API_KEY: c.issue('atc-status', 'atc-export', 'read'),
       SOURCE_QUEUE_URL: c.url('atc-queue'), SOURCE_QUEUE_API_KEY: c.issue('atc-queue', 'atc-export', 'read'),
       SOURCE_SCHEDULER_URL: c.url('atc-scheduler'), SOURCE_SCHEDULER_API_KEY: c.issue('atc-scheduler', 'atc-export', 'read'),
-      SOURCE_WEBHOOK_OUT_URL: c.url('atc-webhook-out'), SOURCE_WEBHOOK_OUT_API_KEY: c.issue('atc-webhook-out', 'atc-export', 'read'),
+      // webhook-out: the publish key above and this read key are different holders (one key per holder).
+      SOURCE_WEBHOOK_OUT_URL: c.url('atc-webhook-out'), SOURCE_WEBHOOK_OUT_API_KEY: c.issue('atc-webhook-out', 'atc-export-reader', 'read'),
     }),
     console: { type: 'atc-export', label: 'Exports', keyEnv: 'EXPORT_API_KEY' },
   },
   {
     id: 'atc-render', port: 3015, keysVar: 'RENDER_API_KEYS',
-    // Media is its only network peer: image blocks by file id and stored renders.
-    env: (c) => ({ ...auditEnv(c, 'atc-render'), ACTOR_KEYS: 'atc-console', MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-render') }),
+    // Media serves image blocks and stores renders; webhook-out carries render.completed|failed|cancelled.
+    env: (c) => ({ ...auditEnv(c, 'atc-render'), ...eventsEnv(c, 'atc-render'), ACTOR_KEYS: 'atc-console', MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-render') }),
     console: { type: 'atc-render', label: 'Render', keyEnv: 'RENDER_API_KEY' },
   },
   {
@@ -286,5 +287,6 @@ export const CONSOLE_ROLES = /** @type {Record<string, string>} */ ({
   'atc-backup': 'admin', // downloads, restores and deletes backups (write would only run, verify and drill)
   'atc-status': 'admin', // deletes monitors and windows and manages subscribers (write would only create, change and check)
   'atc-payments': 'write', // creates, cancels, syncs and refunds payments
+  'atc-search': 'admin', // optimize and integrity are admin routes (write would answer 502 UPSTREAM_AUTH in the console)
   'atc-export': 'admin', // may also export the personal-data sources (notify recipients, the suppression list)
 });

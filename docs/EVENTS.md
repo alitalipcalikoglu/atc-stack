@@ -30,6 +30,8 @@ For systems that react to a change. They carry identifiers and never personal da
 | `auth.user.created`, `.disabled`, `.enabled`, `.deleted` | atc-auth | `id` |
 | `incident.opened`, `incident.closed` | atc-status | `id`, `monitor`, `name`, `cause`, `failures` |
 | `backup.completed` | atc-backup | `source`, `id`, `size`, `sha256` |
+| `export.completed`, `export.failed` | atc-export | `id`, `status`, `source`, `format`, `rows`, `bytes`, `file`, `error`, `finishedAt` |
+| `render.completed`, `render.failed`, `render.cancelled` | atc-render | `id`, `status`, `template`, `version`, `pages`, `bytes`, `mediaId`, `error`, `finishedAt` |
 | `payment.*`, `refund.*` | atc-payments | see its `examples/events.md` |
 
 ## Subscribing

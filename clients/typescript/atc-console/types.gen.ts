@@ -2565,6 +2565,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-search/indexes/{id}/synonyms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the synonym groups of an index.
+         * @description Typed pass-through to the **search** service instance named by `sid` — console relays this to its `PUT /v1/indexes/{name}/synonyms`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Replaces the whole list (`[]` removes every group). Each group holds 2-20 entries; at most 1 000 groups. This route accepts bodies up to 2 MiB. The activity log keeps the group count, never the words.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        put: operations["atc-console.atc-search.indexes.synonyms"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-search/indexes/{id}/stopwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the stop-words of an index.
+         * @description Typed pass-through to the **search** service instance named by `sid` — console relays this to its `PUT /v1/indexes/{name}/stopwords`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Replaces the whole list (`[]` removes every word); at most 1 000 words. This route accepts bodies up to 2 MiB.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        put: operations["atc-console.atc-search.indexes.stopwords"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-search/indexes/{id}/optimize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize the full-text table and vacuum the index's trigram rows.
+         * @description Typed pass-through to the **search** service instance named by `sid` — console relays this to its `POST /v1/indexes/{name}/optimize`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Synchronous and blocking: the service holds its write lock for the whole run, so run it off-peak. The full-text table is shared by every index.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-search.indexes.optimize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-search/indexes/{id}/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run the FTS5 integrity check.
+         * @description Typed pass-through to the **search** service instance named by `sid` — console relays this to its `GET /v1/indexes/{name}/integrity`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     The answer is `ok` or `corrupted` (with SQLite's message) and covers every index: the full-text table is shared.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        get: operations["atc-console.atc-search.indexes.integrity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-ratelimit/stats": {
         parameters: {
             query?: never;
@@ -3941,6 +4057,91 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-export/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recurring exports, newest first.
+         * @description Typed pass-through to the **export** service instance named by `sid` — console relays this to its `GET /v1/schedules`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-export.schedules.list"];
+        put?: never;
+        /**
+         * Create a recurring export.
+         * @description Typed pass-through to the **export** service instance named by `sid` — console relays this to its `POST /v1/schedules`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     A 5-field cron in UTC plus the body of an export; personal-data sources need an admin key at the service. More schedules than the service allows: `429 QUOTA_EXCEEDED`.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-export.schedules.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-export/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One recurring export with its next and last run.
+         * @description Typed pass-through to the **export** service instance named by `sid` — console relays this to its `GET /v1/schedules/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-export.schedules.get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a recurring export.
+         * @description Typed pass-through to the **export** service instance named by `sid` — console relays this to its `DELETE /v1/schedules/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Irreversible. Jobs it already created stay, with their `scheduleId`.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        delete: operations["atc-console.atc-export.schedules.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change, pause or resume a recurring export.
+         * @description Typed pass-through to the **export** service instance named by `sid` — console relays this to its `PATCH /v1/schedules/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Any subset of the create fields; `null` clears `name`, `columns`, `compress` and `notifyEmail`.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        patch: operations["atc-console.atc-export.schedules.update"];
         trace?: never;
     };
     "/api/services/{sid}/atc-render/stats": {
@@ -5527,6 +5728,247 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A key's value history, newest first.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/namespaces/{ns}/keys/{key}/history`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-content.keys.history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A key's comments, newest first.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/namespaces/{ns}/keys/{key}/comments`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-content.comments.list"];
+        put?: never;
+        /**
+         * Comment on a key.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `POST /v1/namespaces/{ns}/keys/{key}/comments`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-content.comments.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments/{third}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a comment.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `DELETE /v1/namespaces/{ns}/keys/{key}/comments/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Irreversible. The service decides who may delete: the comment's author or an admin key; its `403` reaches the caller unchanged.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        delete: operations["atc-console.atc-content.comments.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/mt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Machine-translate the default value into one locale.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `POST /v1/namespaces/{ns}/keys/{key}/mt`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Outbound at the service: the key's default-locale text is sent to its machine-translation hook, and the answer is stored as a pending value with origin `mt`. `201` when a value was added, `200` when it changed or was already the same; `503 MT_UNAVAILABLE` without a hook, `409 TRANSLATION_EXISTS` when the target has a value and `overwrite` is not set, `502 MT_FAILED` when the hook fails.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-content.keys.translate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/namespaces/{id}/reviews/{sub}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Assign (or unassign) the review of one value.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `PATCH /v1/namespaces/{ns}/reviews/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     The `sub` segment is `<key>:<locale>`. `assignee: null` clears the assignment.
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        patch: operations["atc-console.atc-content.reviews.assign"];
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/namespaces/{id}/releases/{sub}/diff/{third}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What changed between two releases.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/namespaces/{ns}/releases/{a}/diff/{b}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         *
+         *
+         *     `sub` is the older release, `third` the newer one. At most 10 000 entries across `added`, `removed` and `changed`; `truncated` is true when more were left out.
+         */
+        get: operations["atc-console.atc-content.releases.diff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review items across namespaces.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/reviews`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-content.reviews.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/tm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translation memory suggestions.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/tm`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-content.tm.search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-content/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Capabilities of the content service.
+         * @description Typed pass-through to the **content** service instance named by `sid` — console relays this to its `GET /v1/info`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         *
+         *
+         *     Answers only `{ capabilities: string[] }` (empty when the service is unreachable or too old to have `/v1/info`), so the pages can tell whether machine translation is wired.
+         */
+        get: operations["atc-console.atc-content.info.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-render/fonts": {
         parameters: {
             query?: never;
@@ -5643,6 +6085,35 @@ export interface paths {
         get: operations["atc-console.atc-render.jobs.pdf"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-render/templates/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a stored template version and download the PDF through the console.
+         * @description Typed pass-through to the **render** service instance named by `sid` — console relays this to its `POST /v1/templates/{name}/preview`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *
+         *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *
+         *     Without `data` the service renders the version's stored sample data (`x-render-sample-data: true`). Nothing is stored at the service. Service errors keep their code and details (`422 RENDER_FAILED`, `404 VERSION_NOT_FOUND`).
+         *
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-render.templates.preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6365,6 +6836,8 @@ export interface components {
         EmailParam: string;
         /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
         SubParam: string;
+        /** @description Third-level downstream resource id (a comment id, or the newer release of a release diff), passed through URL-encoded. */
+        ThirdParam: string;
         /** @description Console administrator id (`adm_<time><random>`). */
         AdminIdParam: string;
         /** @description A notify template name. */
@@ -11203,6 +11676,7 @@ export interface operations {
                     facets?: string[];
                     /** @enum {string} */
                     language?: "none" | "tr";
+                    typoTolerance?: boolean;
                 };
             };
         };
@@ -11313,6 +11787,7 @@ export interface operations {
                     facets?: string[];
                     /** @enum {string} */
                     language?: "none" | "tr";
+                    typoTolerance?: boolean;
                 };
             };
         };
@@ -11398,6 +11873,8 @@ export interface operations {
                     highlight?: boolean;
                     /** @enum {string} */
                     sort?: "relevance" | "newest" | "oldest";
+                    /** @description Typo correction; omitted means the index's `typoTolerance`. */
+                    typo?: boolean;
                 };
             };
         };
@@ -11560,6 +12037,151 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-search.indexes.synonyms": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    groups: string[][];
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the search service's own `PUT /v1/indexes/{name}/synonyms` response body, relayed unchanged. See the search service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-search.indexes.stopwords": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    words: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the search service's own `PUT /v1/indexes/{name}/stopwords` response body, relayed unchanged. See the search service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-search.indexes.optimize": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the search service's own `POST /v1/indexes/{name}/optimize` response body, relayed unchanged. See the search service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-search.indexes.integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the search service's own `GET /v1/indexes/{name}/integrity` response body, relayed unchanged. See the search service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
@@ -13128,7 +13750,10 @@ export interface operations {
     };
     "atc-console.atc-content.namespaces.list": {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
             header?: never;
             path: {
                 /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
@@ -13525,7 +14150,10 @@ export interface operations {
     };
     "atc-console.atc-content.translations.import": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description true runs the import and rolls it back: the report shows what would change, nothing is stored. */
+                dryRun?: "true" | "false";
+            };
             header: {
                 /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
                 "x-console-request": components["parameters"]["CsrfHeader"];
@@ -13543,6 +14171,8 @@ export interface operations {
                 "application/json": {
                     locale: string;
                     strings: Record<string, never>;
+                    /** @enum {string} */
+                    mode?: "merge" | "replace";
                 };
             };
         };
@@ -13809,6 +14439,8 @@ export interface operations {
                 source?: string;
                 limit?: string;
                 cursor?: string;
+                /** @description Only jobs this schedule created. */
+                scheduleId?: string;
             };
             header?: never;
             path: {
@@ -13853,7 +14485,18 @@ export interface operations {
                 "application/json": {
                     source: string;
                     /** @enum {string} */
-                    format: "csv" | "ndjson";
+                    format: "csv" | "ndjson" | "xlsx";
+                    csv?: {
+                        /** @enum {string} */
+                        delimiter?: "," | ";" | "\t";
+                        bom?: boolean;
+                    };
+                    columns?: {
+                        key: string;
+                        header?: string;
+                    }[];
+                    /** @enum {string} */
+                    compress?: "gzip";
                     filters?: {
                         [key: string]: string;
                     };
@@ -14076,6 +14719,221 @@ export interface operations {
             default: components["responses"]["DownstreamDefault"];
         };
     };
+    "atc-console.atc-export.schedules.list": {
+        parameters: {
+            query?: {
+                enabled?: "true" | "false";
+                source?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the export service's own `GET /v1/schedules` response body, relayed unchanged. See the export service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-export.schedules.create": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    /** @description 5 fields, UTC. */
+                    cron: string;
+                    enabled?: boolean;
+                    source: string;
+                    /** @enum {string} */
+                    format: "csv" | "ndjson" | "xlsx";
+                    filters?: {
+                        [key: string]: string;
+                    };
+                    csv?: {
+                        /** @enum {string} */
+                        delimiter?: "," | ";" | "\t";
+                        bom?: boolean;
+                    };
+                    columns?: {
+                        key: string;
+                        header?: string;
+                    }[];
+                    /** @enum {string} */
+                    compress?: "gzip";
+                    /** Format: email */
+                    notifyEmail?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the export service's own `POST /v1/schedules` response body, relayed unchanged. See the export service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-export.schedules.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the export service's own `GET /v1/schedules/{id}` response body, relayed unchanged. See the export service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-export.schedules.delete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. console discards export's response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-export.schedules.update": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string | null;
+                    /** @description 5 fields, UTC. */
+                    cron?: string;
+                    enabled?: boolean;
+                    source?: string;
+                    /** @enum {string} */
+                    format?: "csv" | "ndjson" | "xlsx";
+                    filters?: {
+                        [key: string]: string;
+                    };
+                    csv?: {
+                        /** @enum {string} */
+                        delimiter?: "," | ";" | "\t";
+                        bom?: boolean;
+                    };
+                    columns?: {
+                        key: string;
+                        header?: string;
+                    }[] | null;
+                    compress?: "gzip" | null;
+                    notifyEmail?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the export service's own `PATCH /v1/schedules/{id}` response body, relayed unchanged. See the export service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
     "atc-console.atc-render.stats.get": {
         parameters: {
             query?: never;
@@ -14154,6 +15012,7 @@ export interface operations {
                         blocks: unknown[];
                     };
                     note?: string;
+                    sampleData?: Record<string, never>;
                 };
             };
         };
@@ -14299,6 +15158,7 @@ export interface operations {
                         blocks: unknown[];
                     };
                     note?: string;
+                    sampleData?: Record<string, never>;
                 };
             };
         };
@@ -14372,6 +15232,7 @@ export interface operations {
                         blocks: unknown[];
                     };
                     data?: Record<string, never>;
+                    pdfa?: boolean;
                 };
             };
         };
@@ -16843,6 +17704,370 @@ export interface operations {
             default: components["responses"]["DownstreamDefault"];
         };
     };
+    "atc-console.atc-content.keys.history": {
+        parameters: {
+            query?: {
+                locale?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/namespaces/{ns}/keys/{key}/history` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.comments.list": {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/namespaces/{ns}/keys/{key}/comments` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.comments.create": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    mediaId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the content service's own `POST /v1/namespaces/{ns}/keys/{key}/comments` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.comments.delete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+                /** @description Third-level downstream resource id (a comment id, or the newer release of a release diff), passed through URL-encoded. */
+                third: components["parameters"]["ThirdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. console discards content's response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.keys.translate": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target: string;
+                    overwrite?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the content service's own `POST /v1/namespaces/{ns}/keys/{key}/mt` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.reviews.assign": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    assignee: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the content service's own `PATCH /v1/namespaces/{ns}/reviews/{id}` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.releases.diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
+                sub: components["parameters"]["SubParam"];
+                /** @description Third-level downstream resource id (a comment id, or the newer release of a release diff), passed through URL-encoded. */
+                third: components["parameters"]["ThirdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/namespaces/{ns}/releases/{a}/diff/{b}` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.reviews.list": {
+        parameters: {
+            query?: {
+                assignee?: string;
+                state?: "pending" | "approved" | "rejected";
+                namespace?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/reviews` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.tm.search": {
+        parameters: {
+            query: {
+                q: string;
+                source: string;
+                target: string;
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/tm` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-content.info.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the content service's own `GET /v1/info` response body, relayed unchanged. See the content service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
     "atc-console.atc-render.fonts.list": {
         parameters: {
             query?: never;
@@ -16924,6 +18149,7 @@ export interface operations {
                     data?: Record<string, never>;
                     filename?: string;
                     store?: boolean;
+                    pdfa?: boolean;
                 };
             };
         };
@@ -17024,6 +18250,48 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The finished PDF, streamed through the console as an attachment (never rendered inline), sandboxed and not cached. `409` from the render service while the job is not finished is relayed as is. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-render.templates.preview": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                    data?: Record<string, never>;
+                    pdfa?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The PDF, streamed as an attachment with `content-security-policy: default-src 'none'; sandbox` and `cache-control: no-store`. */
             200: {
                 headers: {
                     [name: string]: unknown;

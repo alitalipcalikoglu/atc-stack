@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (299 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (319 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -80,9 +80,15 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-backup.sources.backup": (init: FetchOptions<operations["atc-console.atc-backup.sources.backup"]>) => client.POST("/api/services/{sid}/atc-backup/sources/{id}/backups", init),
     "atc-console.atc-backup.sources.list": (init: FetchOptions<operations["atc-console.atc-backup.sources.list"]>) => client.GET("/api/services/{sid}/atc-backup/sources", init),
     "atc-console.atc-backup.stats.get": (init: FetchOptions<operations["atc-console.atc-backup.stats.get"]>) => client.GET("/api/services/{sid}/atc-backup/stats", init),
+    "atc-console.atc-content.comments.create": (init: FetchOptions<operations["atc-console.atc-content.comments.create"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments", init),
+    "atc-console.atc-content.comments.delete": (init: FetchOptions<operations["atc-console.atc-content.comments.delete"]>) => client.DELETE("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments/{third}", init),
+    "atc-console.atc-content.comments.list": (init: FetchOptions<operations["atc-console.atc-content.comments.list"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments", init),
+    "atc-console.atc-content.info.get": (init: FetchOptions<operations["atc-console.atc-content.info.get"]>) => client.GET("/api/services/{sid}/atc-content/info", init),
     "atc-console.atc-content.keys.delete": (init: FetchOptions<operations["atc-console.atc-content.keys.delete"]>) => client.DELETE("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}", init),
     "atc-console.atc-content.keys.get": (init: FetchOptions<operations["atc-console.atc-content.keys.get"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}", init),
+    "atc-console.atc-content.keys.history": (init: FetchOptions<operations["atc-console.atc-content.keys.history"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/history", init),
     "atc-console.atc-content.keys.list": (init: FetchOptions<operations["atc-console.atc-content.keys.list"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/keys", init),
+    "atc-console.atc-content.keys.translate": (init: FetchOptions<operations["atc-console.atc-content.keys.translate"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/mt", init),
     "atc-console.atc-content.keys.upsert": (init: FetchOptions<operations["atc-console.atc-content.keys.upsert"]>) => client.PUT("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}", init),
     "atc-console.atc-content.locales.delete": (init: FetchOptions<operations["atc-console.atc-content.locales.delete"]>) => client.DELETE("/api/services/{sid}/atc-content/namespaces/{id}/locales/{sub}", init),
     "atc-console.atc-content.locales.upsert": (init: FetchOptions<operations["atc-console.atc-content.locales.upsert"]>) => client.PUT("/api/services/{sid}/atc-content/namespaces/{id}/locales/{sub}", init),
@@ -91,11 +97,15 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-content.namespaces.get": (init: FetchOptions<operations["atc-console.atc-content.namespaces.get"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}", init),
     "atc-console.atc-content.namespaces.list": (init: FetchOptions<operations["atc-console.atc-content.namespaces.list"]>) => client.GET("/api/services/{sid}/atc-content/namespaces", init),
     "atc-console.atc-content.namespaces.update": (init: FetchOptions<operations["atc-console.atc-content.namespaces.update"]>) => client.PATCH("/api/services/{sid}/atc-content/namespaces/{id}", init),
+    "atc-console.atc-content.releases.diff": (init: FetchOptions<operations["atc-console.atc-content.releases.diff"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/releases/{sub}/diff/{third}", init),
     "atc-console.atc-content.releases.get": (init: FetchOptions<operations["atc-console.atc-content.releases.get"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/releases/{sub}", init),
     "atc-console.atc-content.releases.list": (init: FetchOptions<operations["atc-console.atc-content.releases.list"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/releases", init),
     "atc-console.atc-content.releases.publish": (init: FetchOptions<operations["atc-console.atc-content.releases.publish"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/publish", init),
     "atc-console.atc-content.releases.rollback": (init: FetchOptions<operations["atc-console.atc-content.releases.rollback"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/rollback", init),
+    "atc-console.atc-content.reviews.assign": (init: FetchOptions<operations["atc-console.atc-content.reviews.assign"]>) => client.PATCH("/api/services/{sid}/atc-content/namespaces/{id}/reviews/{sub}", init),
+    "atc-console.atc-content.reviews.list": (init: FetchOptions<operations["atc-console.atc-content.reviews.list"]>) => client.GET("/api/services/{sid}/atc-content/reviews", init),
     "atc-console.atc-content.stats.get": (init: FetchOptions<operations["atc-console.atc-content.stats.get"]>) => client.GET("/api/services/{sid}/atc-content/stats", init),
+    "atc-console.atc-content.tm.search": (init: FetchOptions<operations["atc-console.atc-content.tm.search"]>) => client.GET("/api/services/{sid}/atc-content/tm", init),
     "atc-console.atc-content.translations.export": (init: FetchOptions<operations["atc-console.atc-content.translations.export"]>) => client.GET("/api/services/{sid}/atc-content/namespaces/{id}/export/{sub}", init),
     "atc-console.atc-content.translations.import": (init: FetchOptions<operations["atc-console.atc-content.translations.import"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/import", init),
     "atc-console.atc-content.values.review": (init: FetchOptions<operations["atc-console.atc-content.values.review"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/review", init),
@@ -107,6 +117,11 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-export.exports.get": (init: FetchOptions<operations["atc-console.atc-export.exports.get"]>) => client.GET("/api/services/{sid}/atc-export/exports/{id}", init),
     "atc-console.atc-export.exports.list": (init: FetchOptions<operations["atc-console.atc-export.exports.list"]>) => client.GET("/api/services/{sid}/atc-export/exports", init),
     "atc-console.atc-export.exports.retry": (init: FetchOptions<operations["atc-console.atc-export.exports.retry"]>) => client.POST("/api/services/{sid}/atc-export/exports/{id}/retry", init),
+    "atc-console.atc-export.schedules.create": (init: FetchOptions<operations["atc-console.atc-export.schedules.create"]>) => client.POST("/api/services/{sid}/atc-export/schedules", init),
+    "atc-console.atc-export.schedules.delete": (init: FetchOptions<operations["atc-console.atc-export.schedules.delete"]>) => client.DELETE("/api/services/{sid}/atc-export/schedules/{id}", init),
+    "atc-console.atc-export.schedules.get": (init: FetchOptions<operations["atc-console.atc-export.schedules.get"]>) => client.GET("/api/services/{sid}/atc-export/schedules/{id}", init),
+    "atc-console.atc-export.schedules.list": (init: FetchOptions<operations["atc-console.atc-export.schedules.list"]>) => client.GET("/api/services/{sid}/atc-export/schedules", init),
+    "atc-console.atc-export.schedules.update": (init: FetchOptions<operations["atc-console.atc-export.schedules.update"]>) => client.PATCH("/api/services/{sid}/atc-export/schedules/{id}", init),
     "atc-console.atc-export.sources.list": (init: FetchOptions<operations["atc-console.atc-export.sources.list"]>) => client.GET("/api/services/{sid}/atc-export/sources", init),
     "atc-console.atc-export.stats.get": (init: FetchOptions<operations["atc-console.atc-export.stats.get"]>) => client.GET("/api/services/{sid}/atc-export/stats", init),
     "atc-console.atc-flags.changes.approve": (init: FetchOptions<operations["atc-console.atc-flags.changes.approve"]>) => client.POST("/api/services/{sid}/atc-flags/changes/{id}/approve", init),
@@ -242,6 +257,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-render.templates.delete": (init: FetchOptions<operations["atc-console.atc-render.templates.delete"]>) => client.DELETE("/api/services/{sid}/atc-render/templates/{id}", init),
     "atc-console.atc-render.templates.get": (init: FetchOptions<operations["atc-console.atc-render.templates.get"]>) => client.GET("/api/services/{sid}/atc-render/templates/{id}", init),
     "atc-console.atc-render.templates.list": (init: FetchOptions<operations["atc-console.atc-render.templates.list"]>) => client.GET("/api/services/{sid}/atc-render/templates", init),
+    "atc-console.atc-render.templates.preview": (init: FetchOptions<operations["atc-console.atc-render.templates.preview"]>) => client.POST("/api/services/{sid}/atc-render/templates/{id}/preview", init),
     "atc-console.atc-render.templates.update": (init: FetchOptions<operations["atc-console.atc-render.templates.update"]>) => client.PATCH("/api/services/{sid}/atc-render/templates/{id}", init),
     "atc-console.atc-render.versions.create": (init: FetchOptions<operations["atc-console.atc-render.versions.create"]>) => client.POST("/api/services/{sid}/atc-render/templates/{id}/versions", init),
     "atc-console.atc-render.versions.get": (init: FetchOptions<operations["atc-console.atc-render.versions.get"]>) => client.GET("/api/services/{sid}/atc-render/templates/{id}/versions/{sub}", init),
@@ -270,8 +286,12 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-search.indexes.create": (init: FetchOptions<operations["atc-console.atc-search.indexes.create"]>) => client.POST("/api/services/{sid}/atc-search/indexes", init),
     "atc-console.atc-search.indexes.delete": (init: FetchOptions<operations["atc-console.atc-search.indexes.delete"]>) => client.DELETE("/api/services/{sid}/atc-search/indexes/{id}", init),
     "atc-console.atc-search.indexes.get": (init: FetchOptions<operations["atc-console.atc-search.indexes.get"]>) => client.GET("/api/services/{sid}/atc-search/indexes/{id}", init),
+    "atc-console.atc-search.indexes.integrity": (init: FetchOptions<operations["atc-console.atc-search.indexes.integrity"]>) => client.GET("/api/services/{sid}/atc-search/indexes/{id}/integrity", init),
     "atc-console.atc-search.indexes.list": (init: FetchOptions<operations["atc-console.atc-search.indexes.list"]>) => client.GET("/api/services/{sid}/atc-search/indexes", init),
+    "atc-console.atc-search.indexes.optimize": (init: FetchOptions<operations["atc-console.atc-search.indexes.optimize"]>) => client.POST("/api/services/{sid}/atc-search/indexes/{id}/optimize", init),
     "atc-console.atc-search.indexes.search": (init: FetchOptions<operations["atc-console.atc-search.indexes.search"]>) => client.POST("/api/services/{sid}/atc-search/indexes/{id}/search", init),
+    "atc-console.atc-search.indexes.stopwords": (init: FetchOptions<operations["atc-console.atc-search.indexes.stopwords"]>) => client.PUT("/api/services/{sid}/atc-search/indexes/{id}/stopwords", init),
+    "atc-console.atc-search.indexes.synonyms": (init: FetchOptions<operations["atc-console.atc-search.indexes.synonyms"]>) => client.PUT("/api/services/{sid}/atc-search/indexes/{id}/synonyms", init),
     "atc-console.atc-search.indexes.update": (init: FetchOptions<operations["atc-console.atc-search.indexes.update"]>) => client.PATCH("/api/services/{sid}/atc-search/indexes/{id}", init),
     "atc-console.atc-search.stats.get": (init: FetchOptions<operations["atc-console.atc-search.stats.get"]>) => client.GET("/api/services/{sid}/atc-search/stats", init),
     "atc-console.atc-shortlink.links.batch": (init: FetchOptions<operations["atc-console.atc-shortlink.links.batch"]>) => client.POST("/api/services/{sid}/atc-shortlink/links/batch", init),

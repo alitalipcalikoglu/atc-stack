@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-search's openapi.yaml (21 total).
+ * One operationId-keyed method per operation in atc-search's openapi.yaml (25 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -49,8 +49,12 @@ export function createClient(config: ClientConfig) {
     "atc-search.indexes.create": (init: FetchOptions<operations["atc-search.indexes.create"]>) => client.POST("/v1/indexes", init),
     "atc-search.indexes.delete": (init: FetchOptions<operations["atc-search.indexes.delete"]>) => client.DELETE("/v1/indexes/{name}", init),
     "atc-search.indexes.get": (init: FetchOptions<operations["atc-search.indexes.get"]>) => client.GET("/v1/indexes/{name}", init),
+    "atc-search.indexes.integrity": (init: FetchOptions<operations["atc-search.indexes.integrity"]>) => client.GET("/v1/indexes/{name}/integrity", init),
     "atc-search.indexes.list": (init: FetchOptions<operations["atc-search.indexes.list"]>) => client.GET("/v1/indexes", init),
+    "atc-search.indexes.optimize": (init: FetchOptions<operations["atc-search.indexes.optimize"]>) => client.POST("/v1/indexes/{name}/optimize", init),
     "atc-search.indexes.patch": (init: FetchOptions<operations["atc-search.indexes.patch"]>) => client.PATCH("/v1/indexes/{name}", init),
+    "atc-search.indexes.stopwords": (init: FetchOptions<operations["atc-search.indexes.stopwords"]>) => client.PUT("/v1/indexes/{name}/stopwords", init),
+    "atc-search.indexes.synonyms": (init: FetchOptions<operations["atc-search.indexes.synonyms"]>) => client.PUT("/v1/indexes/{name}/synonyms", init),
     "atc-search.openapi": (init: FetchOptions<operations["atc-search.openapi"]>) => client.GET("/openapi.yaml", init),
     "atc-search.query.get": (init: FetchOptions<operations["atc-search.query.get"]>) => client.GET("/v1/indexes/{name}/search", init),
     "atc-search.query.post": (init: FetchOptions<operations["atc-search.query.post"]>) => client.POST("/v1/indexes/{name}/search", init),

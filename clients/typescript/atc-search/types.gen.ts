@@ -98,7 +98,7 @@ export interface paths {
         };
         /**
          * Prometheus metrics
-         * @description Prometheus text exposition format. Requires a `read`-role API key but, unlike every other authenticated route, is **not** index-scoped: a key scoped to a subset of indexes still sees per-index metric lines for every index, not only its own. Also, unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`.
+         * @description Prometheus text exposition format. Requires a `read`-role API key but, unlike every other authenticated route, is **not** index-scoped: a key scoped to a subset of indexes still sees per-index metric lines for every index, not only its own. Also, unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`. Includes `search_sync_lag_seconds{index}` (seconds from a content release's publication to its mirroring) for every content-synced index whose release carried a publication time.
          */
         get: operations["atc-search.system.metrics"];
         put?: never;
@@ -158,9 +158,97 @@ export interface paths {
         head?: never;
         /**
          * Update an index
-         * @description Requires a `write`-role key scoped to this index (or unscoped). At least one of `description`, `weights`, `facets` is required; each given field replaces the corresponding stored value in full (`weights`/`facets` are not merged key-by-key beyond what the domain layer does internally with existing weights).
+         * @description Requires a `write`-role key scoped to this index (or unscoped). At least one of `description`, `weights`, `facets`, `language`, `typoTolerance` is required; each given field replaces the corresponding stored value in full (`weights`/`facets` are not merged key-by-key beyond what the domain layer does internally with existing weights).
          */
         patch: operations["atc-search.indexes.patch"];
+        trace?: never;
+    };
+    "/v1/indexes/{name}/synonyms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the synonym groups of an index
+         * @description Requires a `write`-role key scoped to this index (or unscoped). Replaces the whole list (`[]` removes every group). Each group holds 2-20 entries; an entry may be several words (a phrase). At query time a single query word equal to an entry (after folding and the index's stemming) matches any entry of its groups (`("tv" OR "televizyon" OR "smart tv")`). Applied when searching, so nothing is reindexed. At most 1 000 groups.
+         */
+        put: operations["atc-search.indexes.synonyms"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/indexes/{name}/stopwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the stop-words of an index
+         * @description Requires a `write`-role key scoped to this index (or unscoped). Replaces the whole list (`[]` removes every word). A stop-word (compared after folding) is dropped from queries, unless the query holds nothing but stop-words; words inside quoted phrases are kept. Applied when searching, so nothing is reindexed. At most 1 000 words.
+         */
+        put: operations["atc-search.indexes.stopwords"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/indexes/{name}/optimize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize the full-text table and vacuum the index's trigram rows
+         * @description Requires an `admin`-role key scoped to this index (or unscoped). Runs FTS5 `optimize` (merges the b-trees of the full-text table; the table is shared by every index, so the merge covers all of them) and rebuilds this index's term and trigram rows from its documents, in one transaction. Synchronous: on a large database it holds the write lock and the event loop for its duration, so run it off-peak. `FTS_OPTIMIZE_HOURS` runs the same work for every index on a schedule.
+         */
+        post: operations["atc-search.indexes.optimize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/indexes/{name}/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * FTS5 integrity check
+         * @description Requires an `admin`-role key scoped to this index (or unscoped). Runs FTS5 `integrity-check` on the full-text table (shared by every index, so the answer covers all of them) and answers `ok` or `corrupted` with SQLite's message. A corrupted table is repaired by restoring a backup or by reindexing from the owning systems. Audited like a write (`atc-search.index.integrity_check`).
+         */
+        get: operations["atc-search.indexes.integrity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/indexes/{name}/clear": {
@@ -196,7 +284,7 @@ export interface paths {
         };
         /**
          * Browse documents (no query)
-         * @description Requires a `read`-role key scoped to this index (or unscoped). Equivalent to an empty search sorted newest-first; every returned item omits `score` entirely (it is stripped, not `null`, unlike a real search hit). Default `limit` is **50** here (search's default is 20), clamped to `maxPage` (default 100, `MAX_PAGE`). Pass `nextCursor` back as `cursor` for the next page.
+         * @description Requires a `read`-role key scoped to this index (or unscoped). Keyset paging, newest first over `(updatedAt, id)`: a page never shifts when documents are written meanwhile, and there is no depth limit (unlike the ranked search, whose offset cursor stops at `MAX_OFFSET`). Items carry no `score`. Default `limit` is **50** here (search's default is 20), clamped to `maxPage` (default 100, `MAX_PAGE`). Pass `nextCursor` back as `cursor` for the next page; the cursor is opaque. Browsing is not counted as a search.
          */
         get: operations["atc-search.documents.browse"];
         /**
@@ -250,15 +338,15 @@ export interface paths {
         /**
          * Search (query-string form)
          * @description Requires a `read`-role key scoped to this index (or unscoped). Query form of the same search as `POST` on this path, sharing the same response shape (`SearchResult`) — but the two are intentionally **not** validated the same way:
-         *     This endpoint's querystring schema is permissive: any additional query parameter is accepted as long as its value is a string of at most 2000 characters (`additionalProperties: { type: string, maxLength: 2000 }`), regardless of its name. Of those, only parameters whose name starts with the literal prefix `filter.` are actually consumed — `filter.<attrKey>=v1,v2` becomes an AND-across-keys, OR-within-key attribute filter (comma-split, one attribute key per parameter). Any other unrecognized parameter is accepted by validation and then silently ignored. This dynamic `filter.*`-prefix pattern cannot be expressed as a fixed OpenAPI parameter list; `filter.<key>` here documents the pattern, not a literal parameter named `<key>`.
+         *     This endpoint's querystring schema is permissive: any additional query parameter is accepted as long as its value is a string of at most 2000 characters (`additionalProperties: { type: string, maxLength: 2000 }`), regardless of its name. Of those, only parameters whose name starts with the literal prefix `filter.` are actually consumed — `filter.<attrKey>=v1,v2` becomes an AND-across-keys, OR-within-key attribute filter. A parameter given once is comma-split; a parameter repeated (`filter.size=M,L&filter.size=XL`) keeps every occurrence as one whole value, the way to filter on a value containing a comma. A value `gte:N`, `lte:N`, `gt:N`, `lt:N` or `between:A,B` is a numeric range on the key's number values (never comma-split); the ranges of one key are intersected and ANDed with its equality values. Any other unrecognized parameter is accepted by validation and then silently ignored. This dynamic `filter.*`-prefix pattern cannot be expressed as a fixed OpenAPI parameter list; `filter.<key>` here documents the pattern, not a literal parameter named `<key>`.
          *     The `POST` form below is the strict opposite: `filters` is one explicit object field and the request body schema rejects any unknown field (`additionalProperties: false`).
-         *     Default `limit` is **20** here (browse's default is 50), clamped to `maxPage` (default 100). Default `sort` is `relevance`, `highlight` is `false`. Pass `nextCursor` back as `cursor` for the next page; it is `null` on the last page and once the next page would start past `maxOffset` (default 10000, `MAX_OFFSET`).
+         *     Default `limit` is **20** here (browse's default is 50), clamped to `maxPage` (default 100). Default `sort` is `relevance`, `highlight` is `false`. Pass `nextCursor` back as `cursor` for the next page; it is `null` on the last page and once the next page would start past `maxOffset` (default 10000, `MAX_OFFSET`). This offset cursor is the one documented exception to keyset paging: a ranked result has no stable key order. For deep or exhaustive listing use `GET /v1/indexes/{name}/documents` (keyset).
          */
         get: operations["atc-search.query.get"];
         put?: never;
         /**
          * Search (JSON body form)
-         * @description Requires a `read`-role key scoped to this index (or unscoped). Body form of the same search as `GET` on this path, sharing the same response shape (`SearchResult`). Unlike the `GET` form, the request body schema is strict: `additionalProperties: false`, `filters` is one explicit object field (`{ "<attrKey>": ["v1", "v2"] }`, up to 20 keys, up to 50 values per key), and `highlight` is a real JSON boolean. Default `limit` is 20, clamped to `maxPage` (default 100); default `sort` is `relevance`; `cursor` takes the previous `nextCursor`.
+         * @description Requires a `read`-role key scoped to this index (or unscoped). Body form of the same search as `GET` on this path, sharing the same response shape (`SearchResult`). Unlike the `GET` form, the request body schema is strict: `additionalProperties: false`, `filters` is one explicit object field (`{ "<attrKey>": ["v1", "v2"] }`, up to 20 keys, up to 50 values per key; range values like `"gte:10"` work as in the GET form), and `highlight`/`typo` are real JSON booleans. Default `limit` is 20, clamped to `maxPage` (default 100); default `sort` is `relevance`; `cursor` takes the previous `nextCursor`.
          */
         post: operations["atc-search.query.post"];
         delete?: never;
@@ -298,7 +386,7 @@ export interface paths {
         };
         /**
          * Aggregate stats
-         * @description Requires a `read`-role key. Not index-path-scoped (there is no `:name` parameter), but the aggregation itself only includes indexes visible to the key's own scope, unlike `GET /metrics` which reports every index regardless of scope.
+         * @description Requires a `read`-role key. Not index-path-scoped (there is no `:name` parameter), but the aggregation itself only includes indexes visible to the key's own scope, unlike `GET /metrics` which reports every index regardless of scope. Each item carries the content mirror state (`sync`, null for an index the content sync does not write).
          */
         get: operations["atc-search.stats.get"];
         put?: never;
@@ -355,7 +443,7 @@ export interface components {
     schemas: {
         IndexNameValue: string;
         Error: {
-            /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_DOCUMENT`, `INVALID_QUERY`, `INVALID_CURSOR` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `INDEX_NOT_FOUND`, `DOCUMENT_NOT_FOUND`, `NAMESPACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INDEX_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE`, `DOCUMENT_TOO_LARGE` (413); `RATE_LIMITED` (429); `UPSTREAM_FAILED` (502); `SYNC_DISABLED`, `HOOK_DISABLED` (503). */
+            /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_JSON`, `INVALID_DOCUMENT`, `INVALID_QUERY`, `INVALID_CURSOR` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `INDEX_NOT_FOUND`, `DOCUMENT_NOT_FOUND`, `NAMESPACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INDEX_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE`, `DOCUMENT_TOO_LARGE` (413); `RATE_LIMITED` (429); `UPSTREAM_FAILED` (502); `SYNC_DISABLED`, `HOOK_DISABLED` (503). */
             code: string;
             message: string;
             /** @description Present only on some errors. An object for a domain error's extra context, or an array of `{ path, message, params }` for `VALIDATION_FAILED`. */
@@ -394,12 +482,18 @@ export interface components {
              * @enum {string}
              */
             language: "none" | "tr";
+            /** @description Synonym groups, as set with `PUT /v1/indexes/{name}/synonyms`. */
+            synonyms: string[][];
+            /** @description Stop-words, as set with `PUT /v1/indexes/{name}/stopwords`. */
+            stopwords: string[];
+            typoTolerance: boolean;
             /** @description Live document count. */
             documents: number;
             /** Format: date-time */
             lastIndexedAt: string | null;
             /** @description Search requests served since process start (resets on restart, not persisted). */
             searchesSinceStart: number;
+            sync: components["schemas"]["SyncState"];
             /** @description API key id that created the index. */
             createdBy: string;
             /** Format: date-time */
@@ -425,6 +519,8 @@ export interface components {
              * @enum {string}
              */
             language?: "none" | "tr";
+            /** @description Correct query words the index does not hold when a search does not say (`typo`). Default `false`. */
+            typoTolerance?: boolean;
         };
         PatchIndexRequest: {
             description?: string;
@@ -435,6 +531,8 @@ export interface components {
              * @enum {string}
              */
             language?: "none" | "tr";
+            /** @description Correct query words the index does not hold when a search does not say (`typo`). Default `false`. */
+            typoTolerance?: boolean;
         };
         ContentSyncResult: {
             index: string;
@@ -442,7 +540,66 @@ export interface components {
             /** @description Documents of the previous release. */
             removed: number;
             indexed: number;
+            /** @description Present and true when the release is older than the one the index mirrors: nothing changed. */
+            skipped?: boolean;
+            /** @description Release the index mirrors */
+            mirrored?: number;
         };
+        /**
+         * @example {
+         *       "groups": [
+         *         [
+         *           "tv",
+         *           "televizyon",
+         *           "smart tv"
+         *         ],
+         *         [
+         *           "kot",
+         *           "jean",
+         *           "denim"
+         *         ]
+         *       ]
+         *     }
+         */
+        SynonymsRequest: {
+            /** @description At most 1 000 groups (more is `413 BATCH_TOO_LARGE`). */
+            groups: string[][];
+        };
+        /**
+         * @example {
+         *       "words": [
+         *         "ve",
+         *         "ile",
+         *         "için"
+         *       ]
+         *     }
+         */
+        StopwordsRequest: {
+            /** @description One word each; at most 1 000 (more is `413 BATCH_TOO_LARGE`). */
+            words: string[];
+        };
+        OptimizeResult: {
+            index: string;
+            /** @description Distinct terms of the index after the vacuum. */
+            terms: number;
+            /** @description Trigram rows of the index after the vacuum. */
+            trigrams: number;
+            durationMs: number;
+        };
+        IntegrityResult: {
+            index: string;
+            /** @enum {string} */
+            status: "ok" | "corrupted";
+            /** @description SQLite's message when corrupted. */
+            message: string | null;
+        };
+        /** @description Content mirror state; null for an index the content sync does not write. `lagSeconds` is the time from the release's publication in atc-content to its mirroring here (null when atc-content gave no publication time). */
+        SyncState: {
+            release: number;
+            /** Format: date-time */
+            syncedAt: string;
+            lagSeconds: number | null;
+        } | null;
         ClearResult: {
             /** @description Number of documents deleted. */
             removed: number;
@@ -503,6 +660,11 @@ export interface components {
         };
         SearchResult: {
             total: number;
+            /** @description Typo correction applied: the positive query words as analyzed (folded, stemmed for a `tr` index) before (`from`) and after (`to`, the best correction of each changed word). Null when nothing was corrected. */
+            corrected: {
+                from: string;
+                to: string;
+            } | null;
             /** @description Pass as `cursor` for the next page; `null` on the last page and when the next page would start past `maxOffset`. */
             nextCursor: string | null;
             /** @description The parsed FTS5 match expression actually run (not the raw `q`/`filter.*` input) — empty string when the input had no usable terms. */
@@ -515,7 +677,7 @@ export interface components {
         };
         SearchRequestBody: {
             q?: string;
-            /** @description AND across keys, OR within a key. Up to 20 keys, up to 50 values per key. */
+            /** @description AND across keys, OR within a key. Up to 20 keys, up to 50 values per key. `gte:N`, `lte:N`, `gt:N`, `lt:N` and `between:A,B` values are numeric ranges on number attributes, intersected per key and ANDed with the key's equality values. */
             filters?: {
                 [key: string]: string[];
             };
@@ -527,6 +689,8 @@ export interface components {
             /** @description Real JSON boolean here (the `GET` form uses a `"true"`/`"false"` string). */
             highlight?: boolean;
             sort?: components["schemas"]["SortParam"];
+            /** @description Typo correction; omitted = the index's `typoTolerance`. */
+            typo?: boolean;
         };
         SuggestItem: {
             id: string;
@@ -539,6 +703,7 @@ export interface components {
             items: components["schemas"]["SuggestItem"][];
         };
         StatsItem: {
+            sync: components["schemas"]["SyncState"];
             name: string;
             documents: number;
             searchesSinceStart: number;
@@ -546,6 +711,8 @@ export interface components {
             lastIndexedAt: string | null;
         };
         StatsResponse: {
+            /** @description Always null; one item per visible index. */
+            nextCursor: null;
             /** @description Count of visible indexes. */
             indexes: number;
             /** @description Sum of documents across visible indexes. */
@@ -917,6 +1084,154 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    "atc-search.indexes.synonyms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SynonymsRequest"];
+            };
+        };
+        responses: {
+            /** @description The index with its new synonyms. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexResponse"];
+                };
+            };
+            /** @description `VALIDATION_FAILED` (schema: group sizes, entry lengths, unknown fields) or `INVALID_QUERY` (an entry without letters or digits, a group with fewer than two different entries after folding). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["IndexNotFound"];
+            /** @description `BATCH_TOO_LARGE`: more than 1 000 groups. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-search.indexes.stopwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopwordsRequest"];
+            };
+        };
+        responses: {
+            /** @description The index with its new stop-words. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexResponse"];
+                };
+            };
+            /** @description `VALIDATION_FAILED` (schema) or `INVALID_QUERY` (an entry that is not exactly one word). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["IndexNotFound"];
+            /** @description `BATCH_TOO_LARGE`: more than 1 000 words. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-search.indexes.optimize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptimizeResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["IndexNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-search.indexes.integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["IndexName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result of the check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrityResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["IndexNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     "atc-search.indexes.clear": {
         parameters: {
             query?: never;
@@ -951,8 +1266,8 @@ export interface operations {
             query?: {
                 /** @description Page size. Default 50, clamped to `maxPage` (default 100). */
                 limit?: components["schemas"]["LimitParam"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["CursorParam"];
+                /** @description Opaque `nextCursor` from the previous page (up to 512 characters; it carries a document id). */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -971,7 +1286,7 @@ export interface operations {
                     "application/json": components["schemas"]["BrowseResponse"];
                 };
             };
-            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`) or `VALIDATION_FAILED` (`limit`/ `cursor` fail their pattern, or an unknown query parameter is present — this endpoint's querystring schema is strict, unlike the search endpoints). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`, or an offset cursor of an earlier version) or `VALIDATION_FAILED` (`limit`/ `cursor` fail their pattern, or an unknown query parameter is present — this endpoint's querystring schema is strict, unlike the search endpoints). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1107,7 +1422,7 @@ export interface operations {
     "atc-search.query.get": {
         parameters: {
             query?: {
-                /** @description Search text: words are AND'd, `"phrases"` match as a unit, `-word` excludes, the last word matches as a prefix. Empty or omitted means "browse" (no ranking, `score` is `null` on every hit). */
+                /** @description Search text: words are AND'd, `"phrases"` match as a unit, `-word` excludes, the last word matches as a prefix; `title:foo`, `body:"bar baz"` and `-tags:x` restrict a word or phrase to one column (other field names are `400 INVALID_QUERY`; quote text that contains `name:` to search for it literally). Synonyms and stop-words of the index apply. Empty or omitted means "browse" (no ranking, `score` is `null` on every hit). */
                 q?: string;
                 /** @description Page size. Default 20, clamped to `maxPage` (default 100). */
                 limit?: components["schemas"]["LimitParam"];
@@ -1115,11 +1430,13 @@ export interface operations {
                 cursor?: components["schemas"]["CursorParam"];
                 /** @description `"true"` to include `highlights` on every hit. Note: a string enum here (`"true"`/`"false"`), not a real boolean — this is the querystring form; the `POST` body form below uses a real JSON boolean for the same field. */
                 highlight?: "true" | "false";
+                /** @description `"true"` corrects a query word the index does not hold to the closest indexed terms (trigram Dice >= 0.6, at most 3, ORed); `"false"` turns it off. Omitted = the index's `typoTolerance`. The response's `corrected` shows what was changed. */
+                typo?: "true" | "false";
                 /** @description Comma-separated attribute keys to compute facet counts for (up to 20). Each key must be a valid attribute key or `tags`, or this returns 400 `INVALID_QUERY`. */
                 facets?: string;
                 sort?: components["schemas"]["SortParam"];
-                /** @description Dynamic pattern, not a literal parameter name — see the operation description. One occurrence per filtered attribute key, e.g. `filter.color=red,blue&filter.brand=Mavi`. */
-                "filter.<key>"?: string;
+                /** @description Dynamic pattern, not a literal parameter name — see the operation description, e.g. `filter.color=red,blue&filter.brand=Mavi&filter.price=between:100,500`. Repeat it to pass whole values (up to 50). */
+                "filter.<key>"?: string | string[];
             };
             header?: never;
             path: {
@@ -1138,7 +1455,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"];
                 };
             };
-            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an invalid `facets` key, or an invalid `filter.<key>` attribute key / more than 50 values for one filter key). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an unknown field in `q`, an invalid `facets` key, an invalid `filter.<key>` attribute key / more than 50 values for one filter key, or a malformed range value such as `gte:abc` or `between:5,1`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1177,7 +1494,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"];
                 };
             };
-            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an invalid `facets`/`filters` attribute key) or `VALIDATION_FAILED` (body fails schema validation, e.g. an unknown field). */
+            /** @description `INVALID_CURSOR` (a malformed `cursor`), `INVALID_QUERY` (one past `maxOffset`, more than 32 search terms, exclusions only, an unknown field in `q`, an invalid `facets`/`filters` attribute key, a malformed range value) or `VALIDATION_FAILED` (body fails schema validation, e.g. an unknown field). */
             400: {
                 headers: {
                     [name: string]: unknown;
