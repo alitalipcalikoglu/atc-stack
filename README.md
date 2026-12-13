@@ -323,15 +323,19 @@ Every repository shares one version. A release runs locally in three resumable s
 kept in `.release/v<version>.json` (untracked), so a failed step can simply be run again.
 
 1. Write the release notes to `releases/v<version>.md`.
-2. `npm run release:prepare -- <version>`: checks that all 22 repositories are clean and in sync on
-   `main`; bumps `atc-service-core`, runs its tests, tags and pushes it; bumps every service to that
-   tag and runs `npm ci`, tests, typecheck and the production audit; then writes the candidate
+2. `npm run release:prepare -- <version>`: requires a version above the supported one; checks that
+   all 22 repositories are clean and in sync on `main`; runs every repository's gate (`npm ci`,
+   tests, typecheck, `npm audit --omit=dev`; the stack suite with `STACK_INTEGRATION=1`) before
+   anything irreversible; then bumps `atc-service-core`, gates it again with the new lockfile, commits,
+   tags and pushes it (the first irreversible step, and the earliest possible one: every service pins
+   that tag); bumps every service to that tag and runs its gate; then writes the candidate
    `installation-manifests/v<version>.json`, moves `supported.json`, removes the previous manifest
-   and release files and pushes the candidate commit.
+   and release files and pushes the candidate commit. A gate that fails after a bump resets that
+   repository to `HEAD`, so the same command can be run again.
 3. `npm run release:verify -- <version>`: integration suite, contracts, client pilots, MCP E2E,
    every Console smoke, all 20 Docker images (healthy as `node`, exit 0 on SIGTERM), and a fresh
    `install:all --ref main` from GitHub whose commits must match the candidate manifest. Stop the
-   local stack first; the install uses ports 3000-3019.
+   local stack first; the install uses ports 3000-3019 and the step refuses while any of them is open.
 4. `npm run release:publish -- <version>`: tags the 20 services and stack at the manifest commits,
    checks the remote tags, runs a fresh default `install:all` (exact tags, three suites, reuse),
    writes `releases/v<version>.json`, updates `PROJECT_STATE.md` and pushes. Existing tags are never

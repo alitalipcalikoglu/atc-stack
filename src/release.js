@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPOSITORIES } from './repository-catalog.js';
 import { SERVICES } from './manifest.js';
+import { Stack } from './stack.js';
 
 /**
  * @typedef {(cwd: string, argv: string[], opts?: { stdio?: 'inherit'|'pipe', env?: Record<string, string> }) => Promise<{ code: number, out: string }>} Exec
@@ -16,9 +17,15 @@ export class ReleaseError extends Error {}
  * The local release flow for the whole suite, in three resumable commands:
  *   prepare  bump every repository, tag service-core, write the candidate manifest
  *   verify   integration, contracts, Console smokes, Docker images, candidate install from `main`
- *   publish  tag the 17 repositories, verify the default install, record the evidence
+ *   publish  tag every repository, verify the default install, record the evidence
  * Progress is kept in `.release/v<version>.json` inside stack (untracked), so a failed run can be
  * repeated without redoing finished steps. Pure text transformations are static and unit-tested.
+ *
+ * Nothing irreversible happens before every repository has passed its gate: `prepare` first runs
+ * `npm ci`, tests, typecheck and the production audit in all of them (the stack suite with
+ * `STACK_INTEGRATION=1`), and only then commits, tags and pushes service-core, which is the earliest
+ * the tag can go out because every service pins it by that tag. A gate that fails after a bump
+ * restores the repository's tracked files, so the step can be run again as the README promises.
  */
 export class Release {
   static OWNER = 'alitalipcalikoglu';
@@ -35,9 +42,11 @@ export class Release {
    * @param {string} o.version
    * @param {Exec} [o.exec]
    * @param {(line: string) => void} [o.log]
+   * @param {(host: string, port: number) => Promise<boolean>} [o.probePort]
    */
-  constructor({ root, stackDir, version, exec = Release.exec, log = (line) => console.log(line) }) {
+  constructor({ root, stackDir, version, exec = Release.exec, log = (line) => console.log(line), probePort = Stack.portOpen }) {
     if (!Release.SEMVER.test(version)) throw new ReleaseError(`version must be X.Y.Z, got "${version}"`);
+    this.probePort = probePort;
     this.root = root;
     this.stackDir = stackDir;
     this.version = version;
@@ -54,18 +63,30 @@ export class Release {
     const notes = join(this.stackDir, 'releases', `${this.tag}.md`);
     if (!existsSync(notes)) throw new ReleaseError(`write the release notes first: releases/${this.tag}.md`);
     if (state.previous === this.version) throw new ReleaseError(`${this.version} is already the supported release`);
-    await this.#preflight([`releases/${this.tag}.md`]);
+    if (!Release.greater(this.version, state.previous)) throw new ReleaseError(`${this.version} is not newer than the supported release ${state.previous}`);
+    await this.#preflight([`releases/${this.tag}.md`, `installation-manifests/${this.tag}.json`]);
     this.#save(state);
+
+    // Every gate before the first irreversible step (the service-core tag push below).
+    if (!state.steps.pregate) {
+      this.log('gates: every repository as it stands, before anything is bumped, committed or tagged');
+      for (const { id } of REPOSITORIES) await this.#gate(id, this.#dir(id), state);
+      await this.#gate('atc-stack', this.stackDir, state, { env: { STACK_INTEGRATION: '1' } });
+      state.steps.pregate = true;
+      this.#save(state);
+    }
 
     const core = this.#dir('atc-service-core');
     if (!(await this.#done(core))) {
-      this.#bump(core);
-      for (const file of ['README.md', 'VERSIONING.md']) {
-        const path = join(core, file);
-        writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), `#v${state.previous}`, `#${this.tag}`));
-      }
-      await this.#run(core, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
-      await this.#gate('atc-service-core', core, state);
+      await this.#restoring(core, async () => {
+        this.#bump(core);
+        for (const file of ['README.md', 'VERSIONING.md']) {
+          const path = join(core, file);
+          writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), `#v${state.previous}`, `#${this.tag}`));
+        }
+        await this.#run(core, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
+        await this.#gate('atc-service-core', core, state);
+      });
       await this.#commit(core, `release: ${this.tag}`);
     }
     if (!(await this.#remoteTag(core))) {
@@ -76,33 +97,37 @@ export class Release {
     for (const { id } of REPOSITORIES.filter((r) => r.id !== 'atc-service-core')) {
       const dir = this.#dir(id);
       if (await this.#done(dir)) continue;
-      this.#bump(dir);
-      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-      if (pkg.dependencies?.['@atc-web/atc-service-core']) {
-        await this.#run(dir, ['npm', 'install', `@atc-web/atc-service-core@github:${Release.OWNER}/atc-service-core#${this.tag}`, '--no-audit', '--no-fund']);
-      } else {
-        await this.#run(dir, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
-      }
-      await this.#gate(id, dir, state);
+      await this.#restoring(dir, async () => {
+        this.#bump(dir);
+        const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+        if (pkg.dependencies?.['@atc-web/atc-service-core']) {
+          await this.#run(dir, ['npm', 'install', `@atc-web/atc-service-core@github:${Release.OWNER}/atc-service-core#${this.tag}`, '--no-audit', '--no-fund']);
+        } else {
+          await this.#run(dir, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
+        }
+        await this.#gate(id, dir, state);
+      });
       await this.#commit(dir, `release: ${this.tag}`);
     }
 
     const stack = this.stackDir;
     if (!(await this.#done(stack, `release: ${this.tag} candidate`))) {
-      this.#bump(stack);
-      await this.#run(stack, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
-      for (const path of this.#stackDocs()) writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), state.previous, this.version));
-      const manifests = join(stack, 'installation-manifests');
-      const previous = JSON.parse(readFileSync(join(manifests, `v${state.previous}.json`), 'utf8'));
-      /** @type {Record<string, string>} */
-      const commits = {};
-      for (const { id } of REPOSITORIES) commits[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
-      writeFileSync(join(manifests, `${this.tag}.json`), Release.manifest(previous, this.version, commits));
-      writeFileSync(join(manifests, 'supported.json'), `${JSON.stringify({ schemaVersion: 1, release: this.version }, null, 2)}\n`);
-      for (const old of [`installation-manifests/v${state.previous}.json`, `releases/v${state.previous}.md`, `releases/v${state.previous}.json`]) {
-        if (existsSync(join(stack, old))) await this.#run(stack, ['git', 'rm', '-q', old]);
-      }
-      await this.#gate('atc-stack', stack, state, { audit: false });
+      await this.#restoring(stack, async () => {
+        this.#bump(stack);
+        await this.#run(stack, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
+        for (const path of this.#stackDocs()) writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), state.previous, this.version));
+        const manifests = join(stack, 'installation-manifests');
+        const previous = JSON.parse(readFileSync(join(manifests, `v${state.previous}.json`), 'utf8'));
+        /** @type {Record<string, string>} */
+        const commits = {};
+        for (const { id } of REPOSITORIES) commits[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
+        writeFileSync(join(manifests, `${this.tag}.json`), Release.manifest(previous, this.version, commits));
+        writeFileSync(join(manifests, 'supported.json'), `${JSON.stringify({ schemaVersion: 1, release: this.version }, null, 2)}\n`);
+        for (const old of [`installation-manifests/v${state.previous}.json`, `releases/v${state.previous}.md`, `releases/v${state.previous}.json`]) {
+          if (existsSync(join(stack, old))) await this.#run(stack, ['git', 'rm', '-q', old]);
+        }
+        await this.#gate('atc-stack', stack, state, { audit: false });
+      });
       await this.#commit(stack, `release: ${this.tag} candidate`);
     }
     state.steps.prepared = true;
@@ -187,6 +212,25 @@ export class Release {
   static retag(text, from, to) {
     const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return text.replace(new RegExp(`(?<![\\d.])${escaped}(?![\\d.])`, 'g'), () => to);
+  }
+
+  /** True when `a` is a higher semantic version than `b`. @param {string} a @param {string} b */
+  static greater(a, b) {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pa[i] > pb[i];
+    return false;
+  }
+
+  /**
+   * Service ports something is listening on, as `port (service)`; the local stack must be down
+   * before a verification install can bind them.
+   * @param {(host: string, port: number) => Promise<boolean>} probePort
+   */
+  static async busyPorts(probePort) {
+    const busy = [];
+    for (const s of [...SERVICES].sort((a, b) => a.port - b.port)) if (await probePort('127.0.0.1', s.port)) busy.push(`${s.port} (${s.id})`);
+    return busy;
   }
 
   /**
@@ -326,14 +370,34 @@ export class Release {
     writeFileSync(path, Release.bumpJson(readFileSync(path, 'utf8'), this.version));
   }
 
-  /** `npm ci`, tests, typecheck and the production audit for one repository. @param {string} id @param {string} dir @param {Record_} state @param {{ audit?: boolean }} [o] */
-  async #gate(id, dir, state, { audit = true } = {}) {
+  /**
+   * `npm ci`, tests, typecheck and the production audit for one repository.
+   * @param {string} id @param {string} dir @param {Record_} state
+   * @param {{ audit?: boolean, env?: Record<string, string> }} [o] `env` is added to the test run (the stack's integration suite needs `STACK_INTEGRATION=1`).
+   */
+  async #gate(id, dir, state, { audit = true, env } = {}) {
     if (id !== 'atc-stack') await this.#run(dir, ['npm', 'ci', '--no-audit', '--no-fund']);
-    state.tests[id] = Release.passed((await this.#run(dir, ['npm', 'test'])).out);
+    state.tests[id] = Release.passed((await this.#run(dir, ['npm', 'test'], env)).out);
     await this.#run(dir, ['npm', 'run', '-s', 'typecheck']);
     if (audit) await this.#run(dir, ['npm', 'audit', '--omit=dev']);
     this.#save(state);
     this.log(`  ${id}: ${state.tests[id]} tests passed`);
+  }
+
+  /**
+   * Run a bump-and-gate step; when it fails, put every tracked file of the repository back (index
+   * and working tree, `git reset --hard HEAD`) so the workspace is clean and `prepare` can simply be
+   * run again. Untracked files stay: the release notes, the state file and a candidate manifest
+   * written before the failure, which preflight allows.
+   * @param {string} dir @param {() => Promise<void>} step
+   */
+  async #restoring(dir, step) {
+    try {
+      await step();
+    } catch (err) {
+      await this.exec(dir, ['git', 'reset', '-q', '--hard', 'HEAD'], { stdio: 'pipe' }).catch(() => null);
+      throw err;
+    }
   }
 
   /** @param {string} dir @param {string} message */
@@ -402,8 +466,8 @@ export class Release {
    * @param {{ suites?: boolean, reuse?: boolean }} [o]
    */
   async #install(args, { suites = false, reuse = false } = {}) {
-    const busy = await fetch('http://127.0.0.1:3004/health').then(() => true, () => false);
-    if (busy) throw new ReleaseError('ports 3000-3012 are in use; stop the local stack before verifying an install');
+    const busy = await Release.busyPorts(this.probePort);
+    if (busy.length) throw new ReleaseError(`ports in use: ${busy.join(', ')}; stop the local stack ("npm run down") before verifying an install`);
     const scratch = mkdtempSync(join(tmpdir(), 'atc-release-install-'));
     const env = { PM2_HOME: join(scratch, 'pm2') };
     const stack = join(scratch, 'atc-stack');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -98,5 +98,128 @@ test('prepare refuses to start without release notes or on a dirty workspace, an
     assert.throws(() => new Release({ root, stackDir, version: 'v1.1', exec }), ReleaseError);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('greater orders semantic versions numerically, not as text', () => {
+  assert.equal(Release.greater('1.35.0', '1.34.0'), true);
+  assert.equal(Release.greater('1.9.0', '1.34.0'), false);
+  assert.equal(Release.greater('2.0.0', '1.34.0'), true);
+  assert.equal(Release.greater('1.34.0', '1.34.0'), false);
+});
+
+test('busyPorts names every listening service port, not just the console', async () => {
+  assert.deepEqual(await Release.busyPorts(async (_h, port) => port === 3000 || port === 3012), ['3000 (atc-gateway)', '3012 (atc-geo)']);
+  assert.deepEqual(await Release.busyPorts(async () => false), []);
+});
+
+/**
+ * A fake workspace for `prepare`: every catalog repository plus the stack with a package.json at
+ * 1.0.0, the docs `prepare` retags, the 1.0.0 manifest and the 1.1.0 release notes. `exec` answers
+ * git and npm from a table; `failTests` names repositories whose n-th `npm test` fails.
+ * @param {{ failTests?: Record<string, number> }} [o]
+ */
+function prepareHarness({ failTests = {} } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'atc-release-prepare-'));
+  const stackDir = join(root, 'atc-stack');
+  mkdirSync(join(stackDir, 'installation-manifests'), { recursive: true });
+  mkdirSync(join(stackDir, 'releases'));
+  mkdirSync(join(stackDir, 'docs'));
+  writeFileSync(join(stackDir, 'package.json'), '{\n  "version": "1.0.0"\n}\n');
+  writeFileSync(join(stackDir, 'README.md'), 'supported release 1.0.0\n');
+  writeFileSync(join(stackDir, 'installation-manifests', 'supported.json'), JSON.stringify({ schemaVersion: 1, release: '1.0.0' }));
+  const previous = { schemaVersion: 1, channel: 'release', release: '1.0.0', repositories: Object.fromEntries(REPOSITORIES.map((r) => [r.id, { repository: r.remote, tag: 'v1.0.0', commit: 'c'.repeat(40) }])) };
+  writeFileSync(join(stackDir, 'installation-manifests', 'v1.0.0.json'), `${JSON.stringify(previous, null, 2)}\n`);
+  writeFileSync(join(stackDir, 'releases', 'v1.1.0.md'), '# notes\n');
+  for (const { id } of REPOSITORIES) {
+    mkdirSync(join(root, id));
+    writeFileSync(join(root, id, 'package.json'), `{\n  "version": "1.0.0"${id === 'atc-service-core' ? '' : ',\n  "dependencies": { "@atc-web/atc-service-core": "github:alitalipcalikoglu/atc-service-core#v1.0.0" }'}\n}\n`);
+    if (id === 'atc-service-core') { writeFileSync(join(root, id, 'README.md'), 'pin #v1.0.0\n'); writeFileSync(join(root, id, 'VERSIONING.md'), '#v1.0.0\n'); }
+  }
+  /** @type {{ cwd: string, argv: string[] }[]} */
+  const calls = [];
+  /** @type {Record<string, number>} */
+  const testRuns = {};
+  const exec = async (/** @type {string} */ cwd, /** @type {string[]} */ argv) => {
+    calls.push({ cwd, argv });
+    const id = cwd.split('/').pop() ?? '';
+    const a = argv.join(' ');
+    if (a === 'git rev-parse --abbrev-ref HEAD') return { code: 0, out: 'main\n' };
+    if (a === 'git rev-list --count HEAD...origin/main') return { code: 0, out: '0\n' };
+    if (a === 'git status --porcelain') return { code: 0, out: '' };
+    if (a === 'git log -1 --format=%s') return { code: 0, out: 'something else\n' };
+    if (a === 'git rev-parse HEAD') return { code: 0, out: `${'d'.repeat(40)}\n` };
+    if (argv[1] === 'ls-remote') return { code: 0, out: '' };
+    if (a === 'npm test') {
+      testRuns[id] = (testRuns[id] ?? 0) + 1;
+      if (failTests[id] === testRuns[id]) return { code: 1, out: '# pass 3\n# fail 1\n' };
+      return { code: 0, out: '# pass 7\n# fail 0\n' };
+    }
+    return { code: 0, out: '' };
+  };
+  const release = new Release({ root, stackDir, version: '1.1.0', exec, log: () => {} });
+  const irreversible = () => calls.filter((c) => c.argv[0] === 'git' && ['push', 'tag', 'commit'].includes(c.argv[1]));
+  return { root, stackDir, release, calls, irreversible, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('prepare refuses a version that is not newer than the supported release', async () => {
+  const h = prepareHarness();
+  try {
+    const older = new Release({ root: h.root, stackDir: h.stackDir, version: '0.9.0', exec: async () => ({ code: 0, out: '' }), log: () => {} });
+    writeFileSync(join(h.stackDir, 'releases', 'v0.9.0.md'), '# notes\n');
+    await assert.rejects(older.prepare(), /0\.9\.0 is not newer than the supported release 1\.0\.0/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare gates every repository before the first commit, tag or push; a failing gate leaves nothing bumped and nothing pushed', async () => {
+  const h = prepareHarness({ failTests: { 'atc-geo': 1 } });
+  try {
+    await assert.rejects(h.release.prepare(), /npm test failed in .*atc-geo/);
+    assert.deepEqual(h.irreversible(), [], 'no commit, tag or push before every gate passed');
+    for (const { id } of REPOSITORIES) assert.match(readFileSync(join(h.root, id, 'package.json'), 'utf8'), /"version": "1\.0\.0"/, `${id} is not bumped`);
+    assert.match(readFileSync(join(h.stackDir, 'package.json'), 'utf8'), /"version": "1\.0\.0"/);
+    const npmInstalls = h.calls.filter((c) => c.argv[0] === 'npm' && c.argv[1] === 'install');
+    assert.deepEqual(npmInstalls, [], 'no lockfile or pin changes before the gates');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: with every gate green, the core tag is the first irreversible step and it comes after the last pre-gate test run, the stack suite runs with STACK_INTEGRATION=1 and is audited', async () => {
+  const h = prepareHarness();
+  try {
+    const state = await h.release.prepare();
+    assert.equal(state.steps.pregate, true);
+    assert.equal(state.steps.prepared, true);
+    const firstIrreversible = h.calls.findIndex((c) => c.argv[0] === 'git' && ['push', 'tag', 'commit'].includes(c.argv[1]));
+    assert.ok(firstIrreversible > 0);
+    const pregateTests = h.calls.map((c, i) => ({ c, i })).filter(({ c }) => c.argv.join(' ') === 'npm test').slice(0, REPOSITORIES.length + 1);
+    assert.equal(pregateTests.length, REPOSITORIES.length + 1, 'every repository and the stack are tested before anything irreversible');
+    assert.ok(pregateTests.every(({ i }) => i < firstIrreversible), 'all pre-gate test runs precede the first commit');
+    assert.equal(new Set(pregateTests.map(({ c }) => c.cwd)).size, REPOSITORIES.length + 1);
+    const first = h.calls[firstIrreversible];
+    assert.ok(first.cwd.endsWith('atc-service-core') && first.argv[1] === 'commit', `the first irreversible step is the core commit, got ${first.argv.join(' ')} in ${first.cwd}`);
+    const stackAudits = h.calls.filter((c) => c.cwd === h.stackDir && c.argv.join(' ') === 'npm audit --omit=dev');
+    assert.equal(stackAudits.length, 1, 'the stack is audited once, in the pre-gate');
+    for (const { id } of REPOSITORIES) assert.match(readFileSync(join(h.root, id, 'package.json'), 'utf8'), /"version": "1\.1\.0"/, `${id} bumped`);
+    assert.ok(existsSync(join(h.stackDir, 'installation-manifests', 'v1.1.0.json')));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: a gate that fails after the bump resets that repository so the step can be run again', async () => {
+  const h = prepareHarness({ failTests: { 'atc-geo': 2 } });
+  try {
+    await assert.rejects(h.release.prepare(), /npm test failed in .*atc-geo/);
+    const geo = join(h.root, 'atc-geo');
+    const resets = h.calls.filter((c) => c.cwd === geo && c.argv.join(' ') === 'git reset -q --hard HEAD');
+    assert.equal(resets.length, 1, 'the failed repository is reset to HEAD');
+    assert.equal(h.calls.some((c) => c.cwd === geo && c.argv[1] === 'commit'), false, 'the failed repository is not committed');
+    assert.ok(h.calls.some((c) => c.cwd.endsWith('atc-service-core') && c.argv[1] === 'tag'), 'the core tag is already out: that is the one step the service pins force before the service gates');
+  } finally {
+    h.cleanup();
   }
 });
