@@ -574,9 +574,7 @@ export interface paths {
          * List notification messages.
          * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `GET /v1/messages`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
-         *     Of the accepted query parameters only `status`, `limit`, `cursor` are forwarded downstream; the rest belong to the shared query schema this route reuses and are ignored here.
-         *
-         *     Query validation uses console's shared `paging` schema — the one query schema in the service with `additionalProperties: true`, so unrecognized query keys are accepted by validation and then silently ignored; only documented parameters are ever forwarded downstream.
+         *     Every accepted query parameter is forwarded downstream; notify combines the filters with AND. The query schema is strict (`additionalProperties: false`): an unknown key is `400 VALIDATION_FAILED`.
          *
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
          */
@@ -643,6 +641,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-notify/messages/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a scheduled or queued message.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `POST /v1/messages/{id}/cancel`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. A message that is already `processing`, `sent`, `failed` or `cancelled` answers `409 NOT_CANCELLABLE`, relayed as is.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-notify.messages.cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-notify/messages/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-queue failed messages in bulk.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `POST /v1/messages/retry`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. Up to `limit` (default 100, at most 500) failed messages, optionally of one `template` or failed `since` a time, are queued again; the answer carries `retried` and `stoppedByQuota`.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-notify.messages.retryMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-notify/templates": {
         parameters: {
             query?: never;
@@ -658,11 +704,57 @@ export interface paths {
          */
         get: operations["atc-console.atc-notify.templates.list"];
         put?: never;
-        post?: never;
+        /**
+         * Create an operator template, or override a code template.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `POST /v1/templates`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. The template must render with its `sample` (`400 TEMPLATE_INVALID` otherwise); a name that a code template uses creates an override for every caller.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-notify.templates.create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-notify/templates/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one template with its versions.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `GET /v1/templates/{name}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-notify.templates.get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an operator template and all its versions.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `DELETE /v1/templates/{name}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. When the template overrode a code template, the code template takes over again.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        delete: operations["atc-console.atc-notify.templates.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Publish a new version of an operator template.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `PATCH /v1/templates/{name}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. Only operator (database) templates have a row to patch; a code template answers `404` — create an override with `POST` instead.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        patch: operations["atc-console.atc-notify.templates.update"];
         trace?: never;
     };
     "/api/services/{sid}/atc-auth/users": {
@@ -894,9 +986,7 @@ export interface paths {
          * List stored files.
          * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `GET /v1/files`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
-         *     Of the accepted query parameters only `limit`, `cursor` are forwarded downstream; the rest belong to the shared query schema this route reuses and are ignored here.
-         *
-         *     Query validation uses console's shared `paging` schema — the one query schema in the service with `additionalProperties: true`, so unrecognized query keys are accepted by validation and then silently ignored; only documented parameters are ever forwarded downstream.
+         *     Every accepted query parameter is forwarded downstream; media combines the filters with AND. The console's key is an admin key in media, so the list covers every owner (`owner` narrows it) and `deleted=true` lists the trash. The query schema is strict (`additionalProperties: false`).
          *
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
          */
@@ -936,8 +1026,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a file.
+         * Delete a file, or purge it at once with `permanent=true`.
          * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `DELETE /v1/files/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Without `permanent` the file goes to the trash (restorable for media's `DELETE_GRACE_DAYS`) and the activity log records `atc-media.file.delete`. With `permanent=true` media removes the row, its tags and, unless another file shares the bytes, the object and variants right now; the activity log records `atc-media.file.purge`.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
@@ -1037,8 +1129,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create a direct-upload ticket.
+         * Create a direct-upload ticket, or open a chunked upload session.
          * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `POST /v1/uploads`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     A body with `totalBytes` opens a chunked, resumable session: the answer carries `token` and `chunked: { totalBytes, chunkSize, chunkCount }`, and the console's `uploads/{token}` routes relay the chunks, the status, the completion and the abort. The console's uploader uses this for every file above 8 MiB.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
@@ -4879,6 +4973,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-media/uploads/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a chunked upload session stands.
+         * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `GET /v1/uploads/{token}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     The upload ticket in `{token}` is media's credential for this call: the console forwards it without its own API key, and only for a signed-in admin, so a token never travels further than the browser of the admin who opened the session through `POST …/tickets`. The answer lists the chunk indexes received so far, so the browser resumes with the missing ones.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         */
+        get: operations["atc-console.atc-media.uploads.status"];
+        put?: never;
+        post?: never;
+        /**
+         * Abort a chunked upload session.
+         * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `DELETE /v1/uploads/{token}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     The upload ticket in `{token}` is media's credential for this call: the console forwards it without its own API key, and only for a signed-in admin, so a token never travels further than the browser of the admin who opened the session through `POST …/tickets`. The chunks received so far are removed now instead of at expiry.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        delete: operations["atc-console.atc-media.uploads.abort"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-media/uploads/{token}/chunks/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Relay one chunk of a chunked upload session.
+         * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `PUT /v1/uploads/{token}/chunks/{index}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     The upload ticket in `{token}` is media's credential for this call: the console forwards it without its own API key, and only for a signed-in admin, so a token never travels further than the browser of the admin who opened the session through `POST …/tickets`. Like the direct upload, this is a special route: the raw body streams to media without buffering under the console's 512 MiB cap and a 300 s downstream timeout; media checks the chunk's length against the session's plan.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         */
+        put: operations["atc-console.atc-media.uploads.chunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-media/uploads/{token}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assemble a chunked upload session into a file.
+         * @description Typed pass-through to the **media** service instance named by `sid` — console relays this to its `POST /v1/uploads/{token}/complete`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     The upload ticket in `{token}` is media's credential for this call: the console forwards it without its own API key, and only for a signed-in admin, so a token never travels further than the browser of the admin who opened the session through `POST …/tickets`. The assembled file goes through media's normal upload pipeline (type sniffing, scan, image normalisation, quota); `409 UPLOAD_INCOMPLETE` lists missing chunk indexes. Recorded as `atc-media.file.upload` with `chunked: true`, under the file it created.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-media.uploads.complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-media/quarantine": {
         parameters: {
             query?: never;
@@ -5424,6 +5602,8 @@ export interface components {
                 details?: unknown;
             };
         };
+        /** @description A media file tag; no leading whitespace, no commas, no control characters. */
+        MediaTag: string;
         /** @description Raw JSON body of the downstream service's own response, relayed unchanged. console declares no Fastify `response:` schema anywhere, so it neither validates nor reshapes these bodies — the authoritative schema is the target service's own OpenAPI document for the operation named in the response description. Deliberately left open here rather than hand-copied, since nothing in console enforces a copy and it would drift silently. */
         PassThrough: {
             [key: string]: unknown;
@@ -5835,6 +6015,10 @@ export interface components {
         MediaUploadQ_visibility: "public" | "private";
         /** @description Stored file name; defaults to the one media derives itself. */
         MediaUploadQ_name: string;
+        /** @description Comma separated tags for the new file; at most 20, each 1-40 characters without commas. */
+        MediaUploadQ_tags: string;
+        /** @description The upload ticket exactly as `POST …/tickets` returned it. */
+        MediaUploadTokenParam: string;
         /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
         SidParam: string;
         /** @description Downstream resource id, passed through URL-encoded. */
@@ -5845,6 +6029,8 @@ export interface components {
         SubParam: string;
         /** @description Console administrator id (`adm_<time><random>`). */
         AdminIdParam: string;
+        /** @description A notify template name. */
+        TemplateNameParam: string;
         /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
         CsrfHeader: "1";
     };
@@ -6893,13 +7079,17 @@ export interface operations {
     "atc-console.atc-notify.messages.list": {
         parameters: {
             query?: {
-                /** @description Page size. Forwarded downstream as a number. */
-                limit?: components["parameters"]["Paging_limit"];
-                /** @description Opaque keyset cursor from the previous page. */
-                cursor?: components["parameters"]["Paging_cursor"];
-                status?: components["parameters"]["Paging_status"];
-                email?: components["parameters"]["Paging_email"];
-                action?: components["parameters"]["Paging_action"];
+                status?: "scheduled" | "queued" | "processing" | "sent" | "failed" | "cancelled";
+                /** @description Template name, exact. */
+                template?: string;
+                /** @description First recipient address, case-insensitive. */
+                to?: string;
+                /** @description Only messages created at or after this time. */
+                from?: string;
+                /** @description Only messages created before this time. */
+                to_date?: string;
+                limit?: string;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -7029,6 +7219,83 @@ export interface operations {
             default: components["responses"]["DownstreamDefault"];
         };
     };
+    "atc-console.atc-notify.messages.cancel": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the notify service's own `POST /v1/messages/{id}/cancel` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-notify.messages.retryMany": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "failed";
+                    template?: string;
+                    /** Format: date-time */
+                    since?: string;
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the notify service's own `POST /v1/messages/retry` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
     "atc-console.atc-notify.templates.list": {
         parameters: {
             query?: never;
@@ -7052,6 +7319,173 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-notify.templates.create": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    description: string;
+                    schema?: Record<string, never>;
+                    content: {
+                        appName: string;
+                        subject: string;
+                        title: string;
+                        paragraphs: string[];
+                        button?: {
+                            label: string;
+                            url: string;
+                        };
+                        footnote?: string;
+                    };
+                    sample: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Created; the body is notify's own template envelope (version 1). See the notify service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-notify.templates.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description A notify template name. */
+                name: components["parameters"]["TemplateNameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the notify service's own `GET /v1/templates/{name}` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-notify.templates.delete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description A notify template name. */
+                name: components["parameters"]["TemplateNameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. console discards notify's response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-notify.templates.update": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description A notify template name. */
+                name: components["parameters"]["TemplateNameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    description?: string;
+                    schema?: Record<string, never>;
+                    content?: {
+                        appName: string;
+                        subject: string;
+                        title: string;
+                        paragraphs: string[];
+                        button?: {
+                            label: string;
+                            url: string;
+                        };
+                        footnote?: string;
+                    };
+                    sample?: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the notify service's own `PATCH /v1/templates/{name}` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["ProxyNotFound"];
             502: components["responses"]["Unreachable"];
             default: components["responses"]["DownstreamDefault"];
@@ -7481,9 +7915,17 @@ export interface operations {
                 limit?: components["parameters"]["Paging_limit"];
                 /** @description Opaque keyset cursor from the previous page. */
                 cursor?: components["parameters"]["Paging_cursor"];
-                status?: components["parameters"]["Paging_status"];
-                email?: components["parameters"]["Paging_email"];
-                action?: components["parameters"]["Paging_action"];
+                /** @description Only files of this API key id. */
+                owner?: string;
+                /** @description `true`: soft-deleted files awaiting purge, with `deletedAt` set. */
+                deleted?: "true" | "false";
+                /** @description Case-insensitive substring of the file name. */
+                q?: string;
+                /** @description Exact sniffed type. */
+                mime?: string;
+                sha256?: string;
+                /** @description Files carrying this tag, exact. */
+                tag?: components["schemas"]["MediaTag"];
             };
             header?: never;
             path: {
@@ -7517,6 +7959,8 @@ export interface operations {
                 visibility?: components["parameters"]["MediaUploadQ_visibility"];
                 /** @description Stored file name; defaults to the one media derives itself. */
                 name?: components["parameters"]["MediaUploadQ_name"];
+                /** @description Comma separated tags for the new file; at most 20, each 1-40 characters without commas. */
+                tags?: components["parameters"]["MediaUploadQ_tags"];
             };
             header: {
                 /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
@@ -7584,7 +8028,10 @@ export interface operations {
     };
     "atc-console.atc-media.files.delete": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `true`: hard delete now; default soft delete. */
+                permanent?: "true" | "false";
+            };
             header: {
                 /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
                 "x-console-request": components["parameters"]["CsrfHeader"];
@@ -7635,6 +8082,8 @@ export interface operations {
                     name?: string;
                     /** @enum {string} */
                     visibility?: "public" | "private";
+                    /** @description Replaces the whole set; `[]` clears it. */
+                    tags?: components["schemas"]["MediaTag"][];
                 };
             };
         };
@@ -14820,6 +15269,148 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-media.uploads.status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description The upload ticket exactly as `POST …/tickets` returned it. */
+                token: components["parameters"]["MediaUploadTokenParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the media service's own `GET /v1/uploads/{token}` response body, relayed unchanged. See the media service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-media.uploads.abort": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description The upload ticket exactly as `POST …/tickets` returned it. */
+                token: components["parameters"]["MediaUploadTokenParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aborted. console discards media's response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-media.uploads.chunk": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Hex sha256 of the chunk; relayed so media verifies the bytes before counting the chunk as received. */
+                "X-Chunk-Sha256"?: string;
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description The upload ticket exactly as `POST …/tickets` returned it. */
+                token: components["parameters"]["MediaUploadTokenParam"];
+                /** @description `0..chunkCount-1`. */
+                index: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Chunk stored; media's session view with the updated `received` list, relayed unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-media.uploads.complete": {
+        parameters: {
+            query?: {
+                /** @description Stored file name; defaults to the one media derives itself. */
+                name?: components["parameters"]["MediaUploadQ_name"];
+            };
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description The upload ticket exactly as `POST …/tickets` returned it. */
+                token: components["parameters"]["MediaUploadTokenParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created; media's own `{ file }` envelope, relayed unchanged. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];

@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (271 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (281 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -156,14 +156,24 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-media.quarantine.delete": (init: FetchOptions<operations["atc-console.atc-media.quarantine.delete"]>) => client.DELETE("/api/services/{sid}/atc-media/quarantine/{id}", init),
     "atc-console.atc-media.quarantine.list": (init: FetchOptions<operations["atc-console.atc-media.quarantine.list"]>) => client.GET("/api/services/{sid}/atc-media/quarantine", init),
     "atc-console.atc-media.tickets.create": (init: FetchOptions<operations["atc-console.atc-media.tickets.create"]>) => client.POST("/api/services/{sid}/atc-media/tickets", init),
+    "atc-console.atc-media.uploads.abort": (init: FetchOptions<operations["atc-console.atc-media.uploads.abort"]>) => client.DELETE("/api/services/{sid}/atc-media/uploads/{token}", init),
+    "atc-console.atc-media.uploads.chunk": (init: FetchOptions<operations["atc-console.atc-media.uploads.chunk"]>) => client.PUT("/api/services/{sid}/atc-media/uploads/{token}/chunks/{index}", init),
+    "atc-console.atc-media.uploads.complete": (init: FetchOptions<operations["atc-console.atc-media.uploads.complete"]>) => client.POST("/api/services/{sid}/atc-media/uploads/{token}/complete", init),
+    "atc-console.atc-media.uploads.status": (init: FetchOptions<operations["atc-console.atc-media.uploads.status"]>) => client.GET("/api/services/{sid}/atc-media/uploads/{token}", init),
+    "atc-console.atc-notify.messages.cancel": (init: FetchOptions<operations["atc-console.atc-notify.messages.cancel"]>) => client.POST("/api/services/{sid}/atc-notify/messages/{id}/cancel", init),
     "atc-console.atc-notify.messages.get": (init: FetchOptions<operations["atc-console.atc-notify.messages.get"]>) => client.GET("/api/services/{sid}/atc-notify/messages/{id}", init),
     "atc-console.atc-notify.messages.list": (init: FetchOptions<operations["atc-console.atc-notify.messages.list"]>) => client.GET("/api/services/{sid}/atc-notify/messages", init),
     "atc-console.atc-notify.messages.retry": (init: FetchOptions<operations["atc-console.atc-notify.messages.retry"]>) => client.POST("/api/services/{sid}/atc-notify/messages/{id}/retry", init),
+    "atc-console.atc-notify.messages.retryMany": (init: FetchOptions<operations["atc-console.atc-notify.messages.retryMany"]>) => client.POST("/api/services/{sid}/atc-notify/messages/retry", init),
     "atc-console.atc-notify.messages.send": (init: FetchOptions<operations["atc-console.atc-notify.messages.send"]>) => client.POST("/api/services/{sid}/atc-notify/messages", init),
     "atc-console.atc-notify.suppressions.create": (init: FetchOptions<operations["atc-console.atc-notify.suppressions.create"]>) => client.POST("/api/services/{sid}/atc-notify/suppressions", init),
     "atc-console.atc-notify.suppressions.delete": (init: FetchOptions<operations["atc-console.atc-notify.suppressions.delete"]>) => client.DELETE("/api/services/{sid}/atc-notify/suppressions/{email}", init),
     "atc-console.atc-notify.suppressions.list": (init: FetchOptions<operations["atc-console.atc-notify.suppressions.list"]>) => client.GET("/api/services/{sid}/atc-notify/suppressions", init),
+    "atc-console.atc-notify.templates.create": (init: FetchOptions<operations["atc-console.atc-notify.templates.create"]>) => client.POST("/api/services/{sid}/atc-notify/templates", init),
+    "atc-console.atc-notify.templates.delete": (init: FetchOptions<operations["atc-console.atc-notify.templates.delete"]>) => client.DELETE("/api/services/{sid}/atc-notify/templates/{name}", init),
+    "atc-console.atc-notify.templates.get": (init: FetchOptions<operations["atc-console.atc-notify.templates.get"]>) => client.GET("/api/services/{sid}/atc-notify/templates/{name}", init),
     "atc-console.atc-notify.templates.list": (init: FetchOptions<operations["atc-console.atc-notify.templates.list"]>) => client.GET("/api/services/{sid}/atc-notify/templates", init),
+    "atc-console.atc-notify.templates.update": (init: FetchOptions<operations["atc-console.atc-notify.templates.update"]>) => client.PATCH("/api/services/{sid}/atc-notify/templates/{name}", init),
     "atc-console.atc-payments.balance.get": (init: FetchOptions<operations["atc-console.atc-payments.balance.get"]>) => client.GET("/api/services/{sid}/atc-payments/balance", init),
     "atc-console.atc-payments.customers.detachMethod": (init: FetchOptions<operations["atc-console.atc-payments.customers.detachMethod"]>) => client.DELETE("/api/services/{sid}/atc-payments/customers/{id}/payment-methods/{sub}", init),
     "atc-console.atc-payments.customers.get": (init: FetchOptions<operations["atc-console.atc-payments.customers.get"]>) => client.GET("/api/services/{sid}/atc-payments/customers/{id}", init),

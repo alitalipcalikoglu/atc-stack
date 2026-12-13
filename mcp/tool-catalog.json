@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 698,
+  "totalOperations": 708,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -2229,6 +2229,67 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-media.uploads.abort",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-media/uploads/{token}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-media.uploads.chunk",
+      "method": "PUT",
+      "path": "/api/services/{sid}/atc-media/uploads/{token}/chunks/{index}",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-media.uploads.complete",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-media/uploads/{token}/complete",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-media.uploads.status",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-media/uploads/{token}",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.messages.cancel",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-notify/messages/{id}/cancel",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-notify.messages.get",
       "method": "GET",
       "path": "/api/services/{sid}/atc-notify/messages/{id}",
@@ -2256,6 +2317,18 @@
       "operationId": "atc-console.atc-notify.messages.retry",
       "method": "POST",
       "path": "/api/services/{sid}/atc-notify/messages/{id}/retry",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.messages.retryMany",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-notify/messages/retry",
       "flags": [
         "MUTATION",
         "OPERATOR",
@@ -2313,11 +2386,59 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-notify.templates.create",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-notify/templates",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.templates.delete",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-notify/templates/{name}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.templates.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-notify/templates/{name}",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-notify.templates.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-notify/templates",
       "flags": [
         "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.templates.update",
+      "method": "PATCH",
+      "path": "/api/services/{sid}/atc-notify/templates/{name}",
+      "flags": [
+        "MUTATION",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
