@@ -24,7 +24,7 @@ export class McpConfig {
   static ROLES = Object.freeze({
     'atc-audit': { full: 'read', read: 'read' },
     'atc-auth': { full: 'read', read: 'read' },
-    'atc-backup': { full: 'admin', read: 'read' }, // backups.verify needs admin
+    'atc-backup': { full: 'admin', read: 'read' }, // backups.restore and backups.delete need admin; write would only run, verify and drill
     'atc-content': { full: 'readwrite', read: 'read' },
     'atc-export': { full: 'readwrite', read: 'read' },
     'atc-flags': { full: 'readwrite', read: 'read' },
@@ -38,7 +38,7 @@ export class McpConfig {
     'atc-scheduler': { full: 'readwrite', read: 'read' },
     'atc-search': { full: 'readwrite', read: 'read' },
     'atc-shortlink': { full: 'readwrite', read: 'read' },
-    'atc-status': { full: 'admin', read: 'read' }, // monitors.upsert needs admin
+    'atc-status': { full: 'admin', read: 'read' }, // monitors.delete and the subscriber tools need admin; write would only create, change and check
     'atc-webhook-out': { full: 'readwrite', read: 'read' }, // subscriptions write + events publish
   });
 

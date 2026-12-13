@@ -408,6 +408,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_SIGNATURE` (400); `UNAUTHORIZED` (401); `PROVIDER_DECLINED` (402); `FORBIDDEN` (403); `PAYMENT_NOT_FOUND`, `DISPUTE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `AMOUNT_EXCEEDS_REMAINING`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `PROVIDER_REJECTED` (422); `RATE_LIMITED` (429); `PROVIDER_ERROR` (502); `PROVIDER_DISABLED`, `WEBHOOK_DISABLED` (503). */
                 code: string;
                 message: string;
                 details?: unknown;

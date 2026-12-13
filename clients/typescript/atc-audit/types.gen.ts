@@ -310,7 +310,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code. Domain codes: EVENT_NOT_FOUND, INVALID_EVENT, TIMESTAMP_INVALID, META_TOO_LARGE, BATCH_TOO_LARGE, INVALID_CURSOR, RANGE_TOO_LARGE, FORBIDDEN. Cross-cutting codes from the shared Fastify error handler: VALIDATION_FAILED (400, Ajv schema failure), UNAUTHORIZED (401), NOT_FOUND (404, unmatched route or a resource with no dedicated domain code — e.g. "no anchor has been written yet"), RATE_LIMITED (429), INTERNAL_ERROR (500). */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_EVENT`, `TIMESTAMP_INVALID`, `INVALID_CURSOR`, `RANGE_TOO_LARGE` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EVENT_NOT_FOUND`, `NOT_FOUND` (unmatched route or a resource with no dedicated domain code, e.g. "no anchor has been written yet", 404); `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `META_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429); `INTERNAL_ERROR` (500). */
                 code: string;
                 message: string;
                 /** @description Present on some 400s (Ajv validation) and domain errors with structured context. */

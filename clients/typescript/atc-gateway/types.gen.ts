@@ -115,6 +115,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code. Own endpoints: `UNAUTHORIZED` (401, metrics token), `NOT_FOUND` (404, metrics disabled or no route). Proxied routes, answered here before any upstream: `INVALID_PATH` (400); `UNAUTHORIZED` (no token), `EXPIRED`, `INVALID` (401, with `WWW-Authenticate`); `METHOD_NOT_ALLOWED` (405); `TOO_LARGE` (413); `RATE_LIMITED`, `BLOCKED` (429); `UPSTREAM_UNREACHABLE`, `UPSTREAM_ERROR` (502); `AUTH_UNAVAILABLE`, `RATE_LIMIT_UNAVAILABLE`, `NO_UPSTREAM` (503); `UPSTREAM_TIMEOUT` (504). */
                 code: string;
                 message: string;
                 details?: Record<string, never> | unknown[];

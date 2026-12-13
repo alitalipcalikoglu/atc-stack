@@ -638,7 +638,7 @@ export interface components {
         Email: string;
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code. */
+                /** @description Stable machine-readable error code. Domain codes: `EMAIL_TAKEN`, `MFA_ALREADY_ENABLED`, `MFA_NOT_ENABLED`, `MFA_SETUP_REQUIRED` (409); `WEAK_PASSWORD`, `INVALID_ARGUMENT`, `INVALID_CURSOR` (400); `INVALID_CREDENTIALS`, `INVALID_TOKEN`, `TOKEN_REUSED`, `MFA_REQUIRED`, `INVALID_MFA_CODE` (401); `ACCOUNT_DISABLED`, `EMAIL_NOT_VERIFIED`, `FORBIDDEN` (403); `USER_NOT_FOUND`, `SESSION_NOT_FOUND` (404); `ACCOUNT_LOCKED` (423); `MFA_UNAVAILABLE` (503). Platform codes: `VALIDATION_FAILED`, `REQUEST_ERROR` (400, a malformed request Fastify refused), `UNAUTHORIZED` (401), `NOT_FOUND` (404, unknown route), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500). */
                 code: string;
                 message: string;
                 /** @description Present only for some errors. An object for a single domain error's structured detail (e.g. `{retryAfterSec}`, `{problems}`), or an array of `{path, message, params}` for `VALIDATION_FAILED`. `INVALID_CURSOR` never has `details` (it is a plain thrown object, not a domain `AuthError` instance). */

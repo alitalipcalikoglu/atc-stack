@@ -114,7 +114,7 @@ export const SERVICES = [
       // Named bearer keys a job can use against internal services: the least role the typical scheduled call needs.
       TARGET_KEYS: [
         ['atc-flags', 'write'], ['atc-notify'], ['atc-webhook-out', 'publish'], ['atc-export', 'readwrite'], ['atc-queue', 'write'],
-        ['atc-backup', 'admin'], ['atc-status', 'admin'], ['atc-render', 'readwrite'], ['atc-payments', 'write'],
+        ['atc-backup', 'write'], ['atc-status', 'write'], ['atc-render', 'readwrite'], ['atc-payments', 'write'],
       ].map(([id, role]) => `${id}:${c.issue(String(id), 'atc-scheduler', role)}`).join(','),
       ...c.outbound('atc-scheduler'),
     }),
@@ -274,8 +274,8 @@ export const CONSOLE_ROLES = /** @type {Record<string, string>} */ ({
   'atc-audit': 'readwrite', // reads events and forwards its own log
   'atc-notify': 'admin', // sees the messages every other service sent, and retries them
   'atc-queue': 'admin', // manages queues, purges and redrives dead letters
-  'atc-backup': 'admin', // runs, downloads, verifies, restores and deletes backups
-  'atc-status': 'admin', // creates, changes, checks and deletes monitors
+  'atc-backup': 'admin', // downloads, restores and deletes backups (write would only run, verify and drill)
+  'atc-status': 'admin', // deletes monitors and windows and manages subscribers (write would only create, change and check)
   'atc-payments': 'write', // creates, cancels, syncs and refunds payments
   'atc-export': 'admin', // may also export the personal-data sources (notify recipients, the suppression list)
 });

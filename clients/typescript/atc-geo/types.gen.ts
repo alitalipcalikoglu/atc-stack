@@ -530,6 +530,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_IP`, `INVALID_COORDINATES`, `INVALID_PHONE`, `INVALID_PLACE`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `COUNTRY_NOT_FOUND`, `CURRENCY_NOT_FOUND`, `TIMEZONE_NOT_FOUND`, `COLLECTION_NOT_FOUND`, `PLACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `COLLECTION_EXISTS`, `DATABASE_RELOAD_FAILED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429); `DATABASE_UNAVAILABLE` (503). */
                 code: string;
                 message: string;
                 details?: Record<string, never> | unknown[];

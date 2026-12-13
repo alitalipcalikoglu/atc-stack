@@ -361,7 +361,12 @@ export interface paths {
         post?: never;
         delete?: never;
         options?: never;
-        head?: never;
+        /**
+         * Headers of a file's original bytes or an image variant, without the body
+         * @description Same gating, status codes, `ETag`, `Content-Type`, `Content-Length` and cache headers as the
+         *     `GET`, with an empty body; a `Range` header is ignored. A CDN or a browser uses it to revalidate.
+         */
+        head: operations["atc-media.files.headDeliver"];
         patch?: never;
         trace?: never;
     };
@@ -394,7 +399,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VALIDATION_FAILED`. */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the key's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
                 code: string;
                 message: string;
                 /**
@@ -1383,6 +1388,73 @@ export interface operations {
             };
             /** @description `VARIANT_BUSY` — no generation slot became free within `VARIANT_WAIT_TIMEOUT_MS`; retry shortly. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-media.files.headDeliver": {
+        parameters: {
+            query?: {
+                /**
+                 * @description Signature expiry, Unix seconds. Required (together with `sig`) only to read a
+                 *     `private` file; ignored for a `public` file. Not a securityScheme — verified inside
+                 *     the handler, not by auth middleware.
+                 */
+                exp?: string;
+                /** @description base64url HMAC-SHA256 signature. Required (together with `exp`) only to read a `private` file; ignored for a `public` file. */
+                sig?: string;
+                /**
+                 * @description When `1`, adds an `X-Media-Force-Download: 1` response header. Note this header is
+                 *     informational only: it does **not** itself change `Content-Disposition`, which is
+                 *     always derived solely from whether the delivered MIME type is an image (`inline`) or
+                 *     not (`attachment`) — confirmed from source, not a design assumption.
+                 */
+                download?: "1";
+            };
+            header?: {
+                /** @description Single-range only; see the operation description. */
+                Range?: string;
+                "If-None-Match"?: string;
+            };
+            path: {
+                id: components["schemas"]["FileId"];
+                /** @description `original`, or a configured variant preset name. */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Headers only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not modified. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired `exp`+`sig` on a private file. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `NOT_FOUND` or `UNKNOWN_VARIANT`. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

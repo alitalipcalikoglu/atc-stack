@@ -169,7 +169,7 @@ export interface paths {
         /** One monitor with uptime over 24 h, 7 d and 30 d */
         get: operations["atc-status.monitors.get"];
         /**
-         * Create a monitor or change it (admin)
+         * Create a monitor or change it (write)
          * @description Omitted fields keep their value (defaults on create - GET, every 60 s, 5 s timeout, expect 200, 2 failures, not public). `url` is required on create; the URL of a seeded monitor cannot be changed. A new monitor, a new URL or interval, or unpausing checks at once.
          */
         put: operations["atc-status.monitors.upsert"];
@@ -196,7 +196,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Check a monitor now (admin)
+         * Check a monitor now (write)
          * @description Runs one check (paused or not), records it and applies the incident rules like a scheduled check.
          */
         post: operations["atc-status.monitors.check"];
@@ -273,7 +273,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Post a written update on an incident (admin)
+         * Post a written update on an incident (write)
          * @description Shown on the public page under the incident. `resolved` on an open incident closes it (and sends the closing alert).
          */
         post: operations["atc-status.incidents.addUpdate"];
@@ -290,11 +290,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Maintenance windows (active and planned; past 30 days) */
+        /** Maintenance windows: `{ current, past }` (active and planned; past 30 days), a documented exception to `{ items, nextCursor }` */
         get: operations["atc-status.maintenance.list"];
         put?: never;
         /**
-         * Plan a maintenance window (admin)
+         * Plan a maintenance window (write)
          * @description While active, failures of the listed monitors (all when `monitors` is empty or null) open no incident and send no alert; the public page shows the window and those monitors as in maintenance. At most 30 days long.
          */
         post: operations["atc-status.maintenance.create"];
@@ -428,7 +428,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Receive a signed webhook-out delivery; ops.* events become alerts (no API key, HMAC signature) */
+        /** Receive a signed webhook-out delivery; ops.* events become alerts (no API key; HMAC `v2` signature over method, path and body) */
         post: operations["atc-status.hooks.webhook-out"];
         delete?: never;
         options?: never;
@@ -464,7 +464,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Acknowledge an alert (admin) */
+        /** Acknowledge an alert (write) */
         post: operations["atc-status.alerts.ack"];
         delete?: never;
         options?: never;
@@ -519,6 +519,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `TARGET_NOT_ALLOWED` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `MONITOR_NOT_FOUND`, `INCIDENT_NOT_FOUND`, `ALERT_NOT_FOUND`, `MAINTENANCE_NOT_FOUND`, `SUBSCRIBER_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `HOOK_DISABLED` (no `ALERT_HOOK_SECRET`), `SUBSCRIPTIONS_DISABLED` (503). */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -1617,19 +1618,23 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description The signature does not match or the timestamp is stale. */
+            /** @description `INVALID_SIGNATURE`: missing, not matching the method, path and body, or stale. */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
             };
-            /** @description The hook is disabled (no ALERT_HOOK_SECRET). */
-            404: {
+            /** @description `HOOK_DISABLED`: no ALERT_HOOK_SECRET. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
             };
         };
     };

@@ -111,7 +111,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.match(env('atc-status').ALERT_HOOK_SECRET, /^[0-9a-f]{64}$/);
   // The scheduler can call the services a job typically needs, each with the least role; export reads more sources.
   const tk = Object.fromEntries(env('atc-scheduler').TARGET_KEYS.split(',').map((e) => e.split(':')));
-  assert.deepEqual([tk['atc-backup'], keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].role, keys('atc-queue', 'QUEUE_API_KEYS')['atc-scheduler'].role, keys('atc-payments', 'PAYMENTS_API_KEYS')['atc-scheduler'].role], [keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].secret, 'admin', 'write', 'write']);
+  assert.deepEqual([tk['atc-backup'], keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].role, keys('atc-queue', 'QUEUE_API_KEYS')['atc-scheduler'].role, keys('atc-payments', 'PAYMENTS_API_KEYS')['atc-scheduler'].role], [keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].secret, 'write', 'write', 'write'], 'a scheduled backup run needs write since 1.34, not admin');
   assert.equal(keys('atc-export', 'EXPORT_API_KEYS')['atc-console'].role, 'admin', 'the console may export personal-data sources; the scheduler stays readwrite');
   assert.equal(keys('atc-export', 'EXPORT_API_KEYS')['atc-scheduler'].role, 'readwrite');
   const exs = env('atc-export');
@@ -179,7 +179,9 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   // Stage 9: generated routes.json must parse cleanly under the gateway's own (real) validation —
   // in particular, none of these routes declares `policy`, so the new failOpen-required rule never
   // rejects the local-stack default. Proven against the actual gateway code, not a copy of its rules.
-  assert.doesNotThrow(() => RouteTable.parse(routes, { AUTH_API_KEY: 'a'.repeat(40), MEDIA_API_KEY: 'm'.repeat(40), CONTENT_API_KEY: 'c'.repeat(40) }));
+  assert.doesNotThrow(() => RouteTable.parse(routes, { AUTH_API_KEY: 'a'.repeat(40), MEDIA_API_KEY: 'm'.repeat(40), CONTENT_API_KEY: 'c'.repeat(40), ALLOW_INSECURE_URLS: 'true' }));
+  assert.throws(() => RouteTable.parse(routes, { AUTH_API_KEY: 'a'.repeat(40), MEDIA_API_KEY: 'm'.repeat(40), CONTENT_API_KEY: 'c'.repeat(40) }), /ALLOW_INSECURE_URLS/, 'the generated http upstreams need the exception the stack sets');
+  for (const s of SERVICES) assert.equal(env(s.id).ALLOW_INSECURE_URLS, 'true', `${s.id}: the stack hands out http URLs, so it sets the 1.34 exception`);
 
   // Second run: nothing regenerated.
   const again = new SetupContext({ root, host: '127.0.0.1', local: true, run: async () => {} });

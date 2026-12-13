@@ -423,6 +423,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_URL`, `INVALID_PATTERN`, `INVALID_HEADER`, `INVALID_EVENT_TYPE`, `INVALID_RANGE`, `INVALID_IDEMPOTENCY_KEY` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `SUBSCRIPTION_NOT_FOUND`, `EVENT_NOT_FOUND`, `DELIVERY_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `SUBSCRIPTION_EXISTS`, `DELIVERY_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `EVENT_TOO_LARGE` (413); `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 /** @description Present only on some errors (e.g. VALIDATION_FAILED's field-level list). */

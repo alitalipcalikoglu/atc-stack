@@ -89,7 +89,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-status",
     operation: "atc-status.alerts.ack",
-    description: "Acknowledge an alert (admin). Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Acknowledge an alert (write). Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^alr_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')),
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
@@ -100,7 +100,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-status",
     operation: "atc-status.monitors.upsert",
-    description: "Create a monitor or change it (admin). Omitted fields keep their value (defaults on create - GET, every 60 s, 5 s timeout, expect 200, 2 failures, not public). `url` is required on create; the URL of a seeded monitor cannot be changed. A new monitor, a new URL or interval, or unpausing checks at once. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a monitor or change it (write). Omitted fields keep their value (defaults on create - GET, every 60 s, 5 s timeout, expect 200, 2 failures, not public). `url` is required on create; the URL of a seeded monitor cannot be changed. A new monitor, a new URL or interval, or unpausing checks at once. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^[a-z0-9][a-z0-9-]{0,63}$", 'u')),
       name: z.string().min(1).max(100).optional(),
@@ -126,7 +126,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-status",
     operation: "atc-status.maintenance.list",
-    description: "Maintenance windows (active and planned; past 30 days). Read-only.",
+    description: "Maintenance windows: `{ current, past }` (active and planned; past 30 days), a documented exception to `{ items, nextCursor }`. Read-only.",
     input: {},
     map: {"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -134,7 +134,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-status",
     operation: "atc-status.maintenance.create",
-    description: "Plan a maintenance window (admin). While active, failures of the listed monitors (all when `monitors` is empty or null) open no incident and send no alert; the public page shows the window and those monitors as in maintenance. At most 30 days long. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Plan a maintenance window (write). While active, failures of the listed monitors (all when `monitors` is empty or null) open no incident and send no alert; the public page shows the window and those monitors as in maintenance. At most 30 days long. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
       title: z.string().min(1).max(120),

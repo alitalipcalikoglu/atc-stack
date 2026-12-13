@@ -340,7 +340,7 @@ export interface paths {
         put?: never;
         /**
          * Content release events from atc-webhook-out (signed, no API key)
-         * @description A subscription on atc-webhook-out for `content.release.published` and `content.release.rolled_back` points here with `SYNC_HOOK_SECRET` as its secret. The delivery's `x-webhook-signature` is verified over the raw body; a release event syncs its namespace like `POST /v1/sync/content/{namespace}`, other event types are ignored. A failed sync answers with an error, so atc-webhook-out retries it.
+         * @description A subscription on atc-webhook-out for `content.release.published` and `content.release.rolled_back` points here with `SYNC_HOOK_SECRET` as its secret. The delivery's `x-webhook-signature` is verified over the method, the request path and the raw body (`v2` tags, see atc-webhook-out's receiving example); a release event syncs its namespace like `POST /v1/sync/content/{namespace}`, other event types are ignored. A failed sync answers with an error, so atc-webhook-out retries it.
          */
         post: operations["atc-search.hooks.webhookOut"];
         delete?: never;
@@ -355,7 +355,7 @@ export interface components {
     schemas: {
         IndexNameValue: string;
         Error: {
-            /** @description Stable machine-readable error code, e.g. `INDEX_NOT_FOUND`. */
+            /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_DOCUMENT`, `INVALID_QUERY`, `INVALID_CURSOR` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `INDEX_NOT_FOUND`, `DOCUMENT_NOT_FOUND`, `NAMESPACE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INDEX_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BATCH_TOO_LARGE`, `DOCUMENT_TOO_LARGE` (413); `RATE_LIMITED` (429); `UPSTREAM_FAILED` (502); `SYNC_DISABLED`, `HOOK_DISABLED` (503). */
             code: string;
             message: string;
             /** @description Present only on some errors. An object for a domain error's extra context, or an array of `{ path, message, params }` for `VALIDATION_FAILED`. */
@@ -1331,8 +1331,35 @@ export interface operations {
                     };
                 };
             };
+            /** @description INVALID_QUERY, the body is not JSON. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description INVALID_SIGNATURE. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NAMESPACE_NOT_FOUND, atc-content has no such namespace. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UPSTREAM_FAILED, atc-content did not answer or answered with an unexpected shape. */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

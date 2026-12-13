@@ -213,10 +213,21 @@ export class SetupContext {
     for (const s of SERVICES) {
       const e = this.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', this.host);
-      for (const [k, v] of Object.entries(s.env(this))) e.set(k, v);
+      for (const [k, v] of Object.entries({ ...this.insecureUrls(), ...s.env(this) })) e.set(k, v);
       if (s.files) this.files.set(s.id, s.files(this));
     }
     return this;
+  }
+
+  /**
+   * Since 1.34 every service refuses a plain-http `*_URL` unless `ALLOW_INSECURE_URLS=true`. The stack wires
+   * the services to each other over http on one host (local) or one private network (compose, `--public`),
+   * so it sets the exception whenever the URLs it hands out are http. An operator who terminates TLS between
+   * hosts changes the URLs to https and drops the variable.
+   * @returns {Record<string, string>}
+   */
+  insecureUrls() {
+    return this.url('atc-gateway').startsWith('http:') ? { ALLOW_INSECURE_URLS: 'true' } : {};
   }
 
   /** Write every `.env` and extra file. @param {(path: string, text: string) => void} write */

@@ -222,7 +222,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Enqueue up to MAX_BATCH messages in one transaction (write); more items than MAX_BATCH (default 100) is 400 VALIDATION_FAILED */
+        /** Enqueue up to MAX_BATCH messages in one transaction (write); more items than MAX_BATCH (default 100) is 413 BATCH_TOO_LARGE */
         post: operations["atc-queue.messages.enqueueBatch"];
         delete?: never;
         options?: never;
@@ -359,6 +359,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `PUSH_DISABLED`, `INVALID_PUSH_URL` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `QUEUE_NOT_FOUND`, `MESSAGE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `LEASE_LOST`, `QUEUE_FULL`, `QUEUE_NOT_EMPTY`, `INVALID_STATE`, `LIMIT_EXCEEDED` (the queue count), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `MESSAGE_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 details?: unknown;

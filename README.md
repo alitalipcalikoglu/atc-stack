@@ -142,7 +142,7 @@ Running `setup` again is safe: existing secrets, keys and any value you edited b
 
 ## Local versus server
 
-By default the stack is **local**: `HOST=127.0.0.1`, plain HTTP everywhere, `COOKIE_SECURE=false`, notify's mail transport `json:` (mails are logged, not sent), and the outbound guards of scheduler and webhook-out opened for loopback (`TARGET_ALLOW_HTTP=true`, `TARGET_ALLOW_PRIVATE=true`, `TARGET_ALLOWED_HOSTS=127.0.0.1,localhost`) so jobs and webhooks can reach the other services and local receivers.
+By default the stack is **local**: `HOST=127.0.0.1`, plain HTTP everywhere (every service gets `ALLOW_INSECURE_URLS=true`, the 1.34 exception to the https-only rule for configured `*_URL`s; the stack sets it whenever the URLs it hands out are http, in `--public` mode too, because the services reach each other over your private network without TLS; terminate TLS between hosts, change the URLs to https and drop the variable to close it), `COOKIE_SECURE=false`, notify's mail transport `json:` (mails are logged, not sent), and the outbound guards of scheduler and webhook-out opened for loopback (`TARGET_ALLOW_HTTP=true`, `TARGET_ALLOW_PRIVATE=true`, `TARGET_ALLOWED_HOSTS=127.0.0.1,localhost`) so jobs and webhooks can reach the other services and local receivers.
 
 `npm run setup -- --public --host 10.0.0.5` keeps every security default from the templates (HTTPS-only outbound, secure cookies, allowlists empty until you fill them), uses the given host for service-to-service URLs, keeps `PUBLIC_BASE_URL`s you set, and does not rewrite an existing `atc-gateway/routes.json`. Put a TLS-terminating proxy in front and set `TRUST_PROXY=true` per service.
 
@@ -256,7 +256,7 @@ Every service and the console follow the same contracts; `test/consistency.test.
 
 ## API keys
 
-`npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it). Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. A key line may end in `@YYYY-MM-DD` to expire after that day once the service runs an `atc-service-core` release that understands it; `setup` never writes expiry dates itself.
+Every service uses the platform's one role scheme, `read`, `write`, `readwrite` (the default when a key has no role) and `admin`; `setup` issues each holder the least role its calls need (`src/manifest.js`: `CONSOLE_ROLES`, the scheduler's `TARGET_KEYS`, the export sources). `npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it). Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. A key line may end in `@YYYY-MM-DD` to expire after that day once the service runs an `atc-service-core` release that understands it; `setup` never writes expiry dates itself.
 
 ## Ports
 

@@ -63,9 +63,10 @@ export const TOOLS = [
       source: z.string().regex(new RegExp("^atc-[a-z][a-z0-9-]{0,30}$", 'u')),
       format: z.enum(["csv", "ndjson"]),
       filters: z.record(z.string(), z.string().max(254)).optional(),
+      csv: z.object({ delimiter: z.enum([",", ";", "\t"]).optional(), bom: z.boolean().optional() }).strict().describe("CSV output options, `format: csv` only (`400 INVALID_OPTIONS` otherwise). `delimiter` is the field separator (`,` default; `;` or a tab for spreadsheets in loc…").optional(),
       notifyEmail: z.string().max(254).optional(),
     },
-    map: {"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["source","format","filters","notifyEmail"]},
+    map: {"header":{"IdempotencyKey":"Idempotency-Key"},"body":"flat","bodyFields":["source","format","filters","csv","notifyEmail"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }),
   operationTool({

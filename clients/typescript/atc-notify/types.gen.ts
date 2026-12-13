@@ -304,7 +304,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code, e.g. `VALIDATION_FAILED`, `NOT_FOUND`, `IDEMPOTENCY_MISMATCH`. */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_CURSOR`, `RECIPIENTS_SUPPRESSED`, `UNSUBSCRIBE_UNAVAILABLE` (400, the unsubscribe page is not configured); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `NOT_FOUND` (404); `NOT_RETRYABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED`, `QUOTA_EXCEEDED` (429). */
                 code: string;
                 message: string;
                 /** @description Present for `VALIDATION_FAILED`; one entry per failed constraint. */

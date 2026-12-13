@@ -61,7 +61,7 @@ export class Compose {
     for (const s of SERVICES) {
       const e = c.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', '0.0.0.0');
-      for (const [k, v] of Object.entries(s.env(c))) e.set(k, v);
+      for (const [k, v] of Object.entries({ ...c.insecureUrls(), ...s.env(c) })) e.set(k, v);
       if (s.files) files.set(s.id, s.files(c));
     }
     // IP databases: files an operator drops into atc-geo/mmdb (city.mmdb, optional asn.mmdb) are mounted read-only.

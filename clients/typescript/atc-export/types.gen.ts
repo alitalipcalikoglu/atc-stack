@@ -256,10 +256,21 @@ export interface components {
         Status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         ErrorEnvelope: {
             error: {
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `NOTIFY_DISABLED`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EXPORT_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `NO_FILE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MEDIA_ERROR` (502, a download whose file atc-media cannot sign). A failed job's own `error.code` is `UPSTREAM_ERROR`, `MEDIA_ERROR`, `TOO_MANY_ROWS`, `TOO_LARGE` or `INTERRUPTED`; it is read from the job, never answered as an HTTP error. */
                 code: string;
                 message: string;
                 details?: unknown;
             };
+        };
+        /** @description CSV output options, `format: csv` only (`400 INVALID_OPTIONS` otherwise). `delimiter` is the field separator (`,` default; `;` or a tab for spreadsheets in locales with a `,` decimal mark); `bom` prefixes the file with the UTF-8 byte order mark so Excel opens Turkish and other non-ASCII text correctly. */
+        CsvOptions: {
+            /**
+             * @default ,
+             * @enum {string}
+             */
+            delimiter: "," | ";" | "\t";
+            /** @default false */
+            bom: boolean;
         };
         Source: {
             id?: string;
@@ -293,6 +304,8 @@ export interface components {
             filters?: {
                 [key: string]: string;
             };
+            /** @description The CSV options the export was created with (defaults filled in); `null` for NDJSON. */
+            csv?: components["schemas"]["CsvOptions"] | null;
             notifyEmail?: string | null;
             status?: components["schemas"]["Status"];
             attempts?: number;
@@ -625,6 +638,7 @@ export interface operations {
                     filters?: {
                         [key: string]: string;
                     };
+                    csv?: components["schemas"]["CsvOptions"];
                     /** Format: email */
                     notifyEmail?: string;
                 };
