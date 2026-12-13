@@ -5470,7 +5470,7 @@
       "flags": [
         "MUTATION"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-notify",
@@ -5510,7 +5510,7 @@
       "flags": [
         "MUTATION"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-notify",
@@ -8022,8 +8022,6 @@
         "atc-notify.messages.get",
         "atc-notify.templates.list",
         "atc-notify.templates.get",
-        "atc-notify.templates.create",
-        "atc-notify.templates.update",
         "atc-notify.suppressions.list",
         "atc-notify.suppressions.get"
       ],
@@ -8043,9 +8041,11 @@
         },
         {
           "ops": [
+            "atc-notify.templates.create",
+            "atc-notify.templates.update",
             "atc-notify.templates.delete"
           ],
-          "reason": "Removes every version of an operator template; messages still queued with it fail. templates.create/update are exposed: a new version is undone by the next one."
+          "reason": "An operator template overrides the built-in one of the same name (password reset, e-mail verification, MFA included) for every recipient at once: wording and links in security mail are an operator decision in the console; delete removes every version and fails the messages still queued with it."
         },
         {
           "ops": [
