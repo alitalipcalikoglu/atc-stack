@@ -7490,7 +7490,7 @@
       "flags": [
         "MUTATION"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-shortlink",
@@ -8964,8 +8964,7 @@
         "atc-shortlink.links.getStats",
         "atc-shortlink.stats.get",
         "atc-shortlink.links.create",
-        "atc-shortlink.links.patch",
-        "atc-shortlink.links.batch"
+        "atc-shortlink.links.patch"
       ],
       "excluded": [
         {
@@ -8990,6 +8989,12 @@
             "atc-shortlink.robots.get"
           ],
           "reason": "Public browser endpoints (redirect, password form, robots); follow counts clicks and unlock takes a link password."
+        },
+        {
+          "ops": [
+            "atc-shortlink.links.batch"
+          ],
+          "reason": "Each item carries the fields links.create and links.patch hide (password, domain, webhookUrl) and omit works on top-level inputs only; bulk creation stays a console job."
         },
         {
           "ops": [

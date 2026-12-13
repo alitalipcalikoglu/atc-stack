@@ -164,11 +164,12 @@ export const POLICY = {
     ],
   },
   'atc-shortlink': {
-    tools: ['atc-shortlink.links.list', 'atc-shortlink.links.get', 'atc-shortlink.links.getStats', 'atc-shortlink.stats.get', 'atc-shortlink.links.create', 'atc-shortlink.links.patch', 'atc-shortlink.links.batch'],
+    tools: ['atc-shortlink.links.list', 'atc-shortlink.links.get', 'atc-shortlink.links.getStats', 'atc-shortlink.stats.get', 'atc-shortlink.links.create', 'atc-shortlink.links.patch'],
     excluded: [
       { ops: ['atc-shortlink.links.delete'], reason: 'Irreversible.' },
       { ops: ['atc-shortlink.links.getQr', 'atc-shortlink.qr.getForText', 'atc-shortlink.qr.getPublic'], reason: 'Binary images.' },
       { ops: ['atc-shortlink.redirect.follow', 'atc-shortlink.redirect.head', 'atc-shortlink.redirect.unlock', 'atc-shortlink.robots.get'], reason: 'Public browser endpoints (redirect, password form, robots); follow counts clicks and unlock takes a link password.' },
+      { ops: ['atc-shortlink.links.batch'], reason: 'Each item carries the fields links.create and links.patch hide (password, domain, webhookUrl) and omit works on top-level inputs only; bulk creation stays a console job.' },
       { ops: ['atc-shortlink.links.exportClicks'], reason: 'Bulk click download with visitor data; read links.getStats instead, like the audit and translation exports.' },
     ],
   },

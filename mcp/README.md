@@ -23,7 +23,7 @@ future edit that reintroduces one of these is a failing test, not a design doc n
 
 ## One server, explicit tool list, default deny
 
-This is **not** an API mirror. Of the platform's 748 canonical operations, **177 tools** are exposed (see "Available tools"). The scope, decided for the `1.38.0` suite:
+This is **not** an API mirror. Of the platform's 748 canonical operations, **176 tools** are exposed (see "Available tools"). The scope, decided for the `1.38.0` suite:
 
 - **Every service gets read tools plus safe writes**: create and update, enqueue, publish, start an export, render a stored document, create a monitor, create a payment intent, and similar calls that either can be undone by another safe call or only queue/start work.
 - **Nothing destructive or irreversible**: no delete, purge, clear, refund, cancel, restore, revoke, rotate, reset, key or role changes, dead-letter purge, and nothing that re-sends mail or deliveries. Every tool declares `destructiveHint: false`.
@@ -396,12 +396,13 @@ Not exposed:
 | `atc-shortlink.links.getStats` | read |
 | `atc-shortlink.stats.get` | read |
 | `atc-shortlink.links.patch` | safe write, idempotent |
-| `atc-shortlink.links.batch` | safe write |
 
 Not exposed:
 - `links.delete`: Irreversible.
 - `links.getQr`, `qr.getForText`, `qr.getPublic`: Binary images.
-- `redirect.follow`, `robots.get`: Public browser endpoints that count clicks.
+- `redirect.follow`, `redirect.head`, `redirect.unlock`, `robots.get`: Public browser endpoints (redirect, password form, robots); follow counts clicks and unlock takes a link password.
+- `links.batch`: Each item carries the fields links.create and links.patch hide (password, domain, webhookUrl); bulk creation stays a console job.
+- `links.exportClicks`: Bulk click download with visitor data; read links.getStats instead, like the audit and translation exports.
 
 ### atc-status
 

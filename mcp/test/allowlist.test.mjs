@@ -23,7 +23,7 @@ const HAND_TOOL_NAMES = [
 ];
 // Every other tool is named after the operation it calls, exactly as tool-policy.mjs lists it.
 const EXPECTED_TOOL_NAMES = [...HAND_TOOL_NAMES, ...Object.values(POLICY).flatMap((p) => p.tools).filter((id) => !HAND_WRITTEN_OPERATIONS.has(id))].sort();
-const EXPECTED_COUNT = 177;
+const EXPECTED_COUNT = 176;
 
 test('exposed tools are exactly the hand-written ones plus the policy\'s operations (count pinned)', () => {
   const actual = TOOLS.map((t) => t.name).sort();
@@ -98,7 +98,8 @@ test('ratelimit policy patch cannot change the algorithm; shortlink patch and cr
   assert.ok(patch && 'utm' in patch.inputSchema && 'targets' in patch.inputSchema);
   const create = get('atc-shortlink.links.create');
   for (const k of ['domain', 'password']) assert.ok(create && !(k in create.inputSchema), `links.create must not take ${k}`);
-  for (const id of ['atc-ratelimit.subjects.resetMany', 'atc-ratelimit.blocks.delete', 'atc-ratelimit.blocks.set', 'atc-shortlink.links.exportClicks']) {
+  // links.batch items carry password, domain and webhookUrl; omit cannot reach nested items, so the whole tool stays out.
+  for (const id of ['atc-ratelimit.subjects.resetMany', 'atc-ratelimit.blocks.delete', 'atc-ratelimit.blocks.set', 'atc-shortlink.links.exportClicks', 'atc-shortlink.links.batch']) {
     assert.ok(!TOOLS.some((t) => t.operations.includes(id)), `${id} must stay excluded`);
   }
 });

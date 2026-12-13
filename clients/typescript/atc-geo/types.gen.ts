@@ -2388,6 +2388,8 @@ export interface operations {
                     "application/json": {
                         from: components["schemas"]["Point"];
                         searchedKm: number;
+                        /** @description Always null; the list is complete. */
+                        nextCursor: null;
                         items: components["schemas"]["ReversePlace"][];
                     };
                 };
