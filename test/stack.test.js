@@ -125,7 +125,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.equal(env('atc-console').EXPORT_API_KEY, keys('atc-export', 'EXPORT_API_KEYS')['atc-console'].secret);
   assert.deepEqual(env('atc-media').ALLOWED_TYPES.split(','), ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'application/pdf', 'text/csv', 'application/x-ndjson', 'application/vnd.sqlite3', 'application/gzip', 'application/vnd.atc-backup'], 'media accepts export files and database backups');
   assert.deepEqual(['atc-content', 'atc-export', 'atc-render', 'atc-flags'].map((id) => env(id).ACTOR_KEYS), ['atc-console', 'atc-console', 'atc-console', 'atc-console'], 'records name the signed-in admin');
-  assert.deepEqual([env('atc-media').ADMIN_KEYS, env('atc-media').KEY_MAX_UPLOAD_BYTES], ['atc-console', 'atc-backup:1073741824,atc-export:268435456'], 'the console sees every media file; backups and exports may upload large files');
+  assert.deepEqual([env('atc-media').ADMIN_KEYS, env('atc-media').KEY_MAX_UPLOAD_BYTES], ['atc-console,atc-notify', 'atc-backup:1073741824,atc-export:268435456'], 'the console sees every media file, notify reads every caller\'s attachments; backups and exports may upload large files');
   assert.match(env('atc-queue').PUSH_SECRETS_KEY, /^[0-9a-f]{64}$/, 'queue push delivery is on');
   assert.deepEqual([env('atc-queue').PUSH_ALLOW_HTTP, env('atc-queue').PUSH_ALLOW_PRIVATE], ['false', 'false'], 'no private push targets in the local stack');
   assert.equal(env('atc-status').STATUS_PUBLIC_URL, 'http://127.0.0.1:3000', 'subscriber mails link the public status page, which the gateway serves under /status');
@@ -149,6 +149,8 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.equal(env('atc-auth').JWT_ISSUER, 'http://127.0.0.1:3000');
   assert.equal(env('atc-media').PUBLIC_BASE_URL, 'http://127.0.0.1:3003');
   assert.equal(env('atc-notify').SMTP_URL, 'json:');
+  assert.deepEqual([env('atc-notify').MEDIA_URL.endsWith(':3003'), env('atc-notify').MEDIA_API_KEY, keys('atc-media', 'MEDIA_API_KEYS')['atc-notify'].role, env('atc-notify').WEBHOOK_OUT_API_KEY, keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-notify'].role],
+    [true, keys('atc-media', 'MEDIA_API_KEYS')['atc-notify'].secret, 'read', keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-notify'].secret, 'publish'], 'notify fetches attachments with a read key and publishes delivery events');
   assert.deepEqual([env('atc-scheduler').TARGET_ALLOW_PRIVATE, env('atc-scheduler').TARGET_ALLOWED_HOSTS, env('atc-webhook-out').TARGET_ALLOW_HTTP], ['true', '127.0.0.1,localhost', 'true']);
   assert.equal(env('atc-notify').HOST, '127.0.0.1');
   // Console services.json and gateway routes.
@@ -247,7 +249,7 @@ test('server mode keeps secure defaults and operator URLs', async () => {
   assert.equal(ctx.env('atc-media').get('PUBLIC_BASE_URL'), 'https://media.mysite.com');
   assert.equal(ctx.env('atc-media').get('SIGNING_SECRET'), 'a'.repeat(64));
   assert.equal(ctx.env('atc-media').get('CORS_ORIGINS'), 'https://mysite.com');
-  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-export:[0-9a-f]{64},atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64},atc-console:[0-9a-f]{64}$`));
+  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-notify:[0-9a-f]{64}:read,atc-export:[0-9a-f]{64},atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64},atc-console:[0-9a-f]{64}$`));
   assert.equal(ctx.env('atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'false');
   assert.equal(ctx.env('atc-console').get('COOKIE_SECURE'), 'true');
   assert.equal(ctx.env('atc-auth').get('NOTIFY_URL'), 'http://10.0.0.5:3001');

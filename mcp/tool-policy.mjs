@@ -96,9 +96,11 @@ export const POLICY = {
     ],
   },
   'atc-notify': {
-    tools: ['atc-notify.messages.list', 'atc-notify.messages.create', 'atc-notify.messages.get', 'atc-notify.templates.list', 'atc-notify.suppressions.list', 'atc-notify.suppressions.get'],
+    tools: ['atc-notify.messages.list', 'atc-notify.messages.create', 'atc-notify.messages.get', 'atc-notify.templates.list', 'atc-notify.templates.get', 'atc-notify.templates.create', 'atc-notify.templates.update', 'atc-notify.suppressions.list', 'atc-notify.suppressions.get'],
     excluded: [
-      { ops: ['atc-notify.messages.retry'], reason: 'Sends an e-mail again to a real recipient.' },
+      { ops: ['atc-notify.messages.retry', 'atc-notify.messages.retryMany'], reason: 'Sends an e-mail again to a real recipient; the bulk form to up to 500 of them.' },
+      { ops: ['atc-notify.messages.cancel'], reason: 'Stops a message for good; a cancelled message cannot be re-queued.' },
+      { ops: ['atc-notify.templates.delete'], reason: 'Removes every version of an operator template; messages still queued with it fail. templates.create/update are exposed: a new version is undone by the next one.' },
       { ops: ['atc-notify.suppressions.create', 'atc-notify.suppressions.delete', 'atc-notify.suppressions.report'], reason: 'Who may get mail is an operator decision; removing a suppression can mail someone who complained.' },
       { ops: ['atc-notify.hooks.bounces', 'atc-notify.unsubscribe.page', 'atc-notify.unsubscribe.confirm'], reason: 'Provider and recipient endpoints, not an API for agents.' },
     ],

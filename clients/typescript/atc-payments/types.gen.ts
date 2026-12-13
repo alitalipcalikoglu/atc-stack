@@ -730,7 +730,8 @@ export interface components {
         BalanceReport: {
             /** Format: date-time */
             checkedAt: string;
-            items: {
+            /** @description One entry per currency, sorted by currency code; an aggregate, not a paged list. */
+            currencies: {
                 currency: string;
                 provider: {
                     available: number;
@@ -1665,7 +1666,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The methods (first 100). */
+            /** @description The methods (first 100). The list is not paged: nextCursor is always null. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1673,6 +1674,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["PaymentMethod"][];
+                        /** @description Always null; the provider returns at most 100 methods per customer. */
+                        nextCursor: string | null;
                     };
                 };
             };

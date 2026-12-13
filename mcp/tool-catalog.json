@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 678,
+  "totalOperations": 694,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -1047,6 +1047,30 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-auth.users.forgetDevice",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-auth/users/{id}/devices/{sub}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-auth.users.forgetDevices",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-auth/users/{id}/devices",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-auth.users.get",
       "method": "GET",
       "path": "/api/services/{sid}/atc-auth/users/{id}",
@@ -1076,6 +1100,18 @@
       "path": "/api/services/{sid}/atc-auth/users/{id}/password-reset-email",
       "flags": [
         "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-auth.users.removePasskey",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-auth/users/{id}/passkeys/{sub}",
+      "flags": [
+        "DESTRUCTIVE",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
@@ -1129,6 +1165,18 @@
         "OPERATOR",
         "POOR_MCP_FIT",
         "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-auth.users.unlock",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-auth/users/{id}/unlock",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
       ],
       "exposed": false
     },
@@ -2277,6 +2325,54 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-payments.balance.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/balance",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.customers.detachMethod",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-payments/customers/{id}/payment-methods/{sub}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.customers.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/customers/{id}",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.customers.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/customers",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-payments.disputes.accept",
       "method": "POST",
       "path": "/api/services/{sid}/atc-payments/disputes/{id}/accept",
@@ -2350,6 +2446,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-payments.payments.capture",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-payments/payments/{id}/capture",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-payments.payments.get",
       "method": "GET",
       "path": "/api/services/{sid}/atc-payments/payments/{id}",
@@ -2391,6 +2499,18 @@
       "path": "/api/services/{sid}/atc-payments/payments/{id}/sync",
       "flags": [
         "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.payouts.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/payouts",
+      "flags": [
+        "READ_SAFE",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
@@ -5196,6 +5316,17 @@
     },
     {
       "service": "atc-notify",
+      "operationId": "atc-notify.messages.cancel",
+      "method": "DELETE",
+      "path": "/v1/messages/{id}",
+      "flags": [
+        "DESTRUCTIVE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-notify",
       "operationId": "atc-notify.messages.create",
       "method": "POST",
       "path": "/v1/messages",
@@ -5232,6 +5363,17 @@
       "operationId": "atc-notify.messages.retry",
       "method": "POST",
       "path": "/v1/messages/{id}/retry",
+      "flags": [
+        "MUTATION",
+        "ASYNC"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-notify",
+      "operationId": "atc-notify.messages.retryMany",
+      "method": "POST",
+      "path": "/v1/messages/retry",
       "flags": [
         "MUTATION",
         "ASYNC"
@@ -5322,11 +5464,51 @@
     },
     {
       "service": "atc-notify",
+      "operationId": "atc-notify.templates.create",
+      "method": "POST",
+      "path": "/v1/templates",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-notify",
+      "operationId": "atc-notify.templates.delete",
+      "method": "DELETE",
+      "path": "/v1/templates/{name}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-notify",
+      "operationId": "atc-notify.templates.get",
+      "method": "GET",
+      "path": "/v1/templates/{name}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-notify",
       "operationId": "atc-notify.templates.list",
       "method": "GET",
       "path": "/v1/templates",
       "flags": [
         "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-notify",
+      "operationId": "atc-notify.templates.update",
+      "method": "PATCH",
+      "path": "/v1/templates/{name}",
+      "flags": [
+        "MUTATION"
       ],
       "exposed": true
     },
@@ -7839,15 +8021,31 @@
         "atc-notify.messages.create",
         "atc-notify.messages.get",
         "atc-notify.templates.list",
+        "atc-notify.templates.get",
+        "atc-notify.templates.create",
+        "atc-notify.templates.update",
         "atc-notify.suppressions.list",
         "atc-notify.suppressions.get"
       ],
       "excluded": [
         {
           "ops": [
-            "atc-notify.messages.retry"
+            "atc-notify.messages.retry",
+            "atc-notify.messages.retryMany"
           ],
-          "reason": "Sends an e-mail again to a real recipient."
+          "reason": "Sends an e-mail again to a real recipient; the bulk form to up to 500 of them."
+        },
+        {
+          "ops": [
+            "atc-notify.messages.cancel"
+          ],
+          "reason": "Stops a message for good; a cancelled message cannot be re-queued."
+        },
+        {
+          "ops": [
+            "atc-notify.templates.delete"
+          ],
+          "reason": "Removes every version of an operator template; messages still queued with it fail. templates.create/update are exposed: a new version is undone by the next one."
         },
         {
           "ops": [

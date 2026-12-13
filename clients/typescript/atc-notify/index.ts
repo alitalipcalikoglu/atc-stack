@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-notify's openapi.yaml (18 total).
+ * One operationId-keyed method per operation in atc-notify's openapi.yaml (24 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -42,10 +42,12 @@ export function createClient(config: ClientConfig) {
     "atc-notify.health.get": (init: FetchOptions<operations["atc-notify.health.get"]>) => client.GET("/health", init),
     "atc-notify.hooks.bounces": (init: FetchOptions<operations["atc-notify.hooks.bounces"]>) => client.POST("/v1/hooks/bounces", init),
     "atc-notify.info.get": (init: FetchOptions<operations["atc-notify.info.get"]>) => client.GET("/v1/info", init),
+    "atc-notify.messages.cancel": (init: FetchOptions<operations["atc-notify.messages.cancel"]>) => client.DELETE("/v1/messages/{id}", init),
     "atc-notify.messages.create": (init: FetchOptions<operations["atc-notify.messages.create"]>) => client.POST("/v1/messages", init),
     "atc-notify.messages.get": (init: FetchOptions<operations["atc-notify.messages.get"]>) => client.GET("/v1/messages/{id}", init),
     "atc-notify.messages.list": (init: FetchOptions<operations["atc-notify.messages.list"]>) => client.GET("/v1/messages", init),
     "atc-notify.messages.retry": (init: FetchOptions<operations["atc-notify.messages.retry"]>) => client.POST("/v1/messages/{id}/retry", init),
+    "atc-notify.messages.retryMany": (init: FetchOptions<operations["atc-notify.messages.retryMany"]>) => client.POST("/v1/messages/retry", init),
     "atc-notify.metrics.get": (init: FetchOptions<operations["atc-notify.metrics.get"]>) => client.GET("/metrics", init),
     "atc-notify.openapi": (init: FetchOptions<operations["atc-notify.openapi"]>) => client.GET("/openapi.yaml", init),
     "atc-notify.ready.get": (init: FetchOptions<operations["atc-notify.ready.get"]>) => client.GET("/ready", init),
@@ -54,7 +56,11 @@ export function createClient(config: ClientConfig) {
     "atc-notify.suppressions.get": (init: FetchOptions<operations["atc-notify.suppressions.get"]>) => client.GET("/v1/suppressions/{email}", init),
     "atc-notify.suppressions.list": (init: FetchOptions<operations["atc-notify.suppressions.list"]>) => client.GET("/v1/suppressions", init),
     "atc-notify.suppressions.report": (init: FetchOptions<operations["atc-notify.suppressions.report"]>) => client.POST("/v1/suppressions/events", init),
+    "atc-notify.templates.create": (init: FetchOptions<operations["atc-notify.templates.create"]>) => client.POST("/v1/templates", init),
+    "atc-notify.templates.delete": (init: FetchOptions<operations["atc-notify.templates.delete"]>) => client.DELETE("/v1/templates/{name}", init),
+    "atc-notify.templates.get": (init: FetchOptions<operations["atc-notify.templates.get"]>) => client.GET("/v1/templates/{name}", init),
     "atc-notify.templates.list": (init: FetchOptions<operations["atc-notify.templates.list"]>) => client.GET("/v1/templates", init),
+    "atc-notify.templates.update": (init: FetchOptions<operations["atc-notify.templates.update"]>) => client.PATCH("/v1/templates/{name}", init),
     "atc-notify.unsubscribe.confirm": (init: FetchOptions<operations["atc-notify.unsubscribe.confirm"]>) => client.POST("/v1/unsubscribe/{token}", init),
     "atc-notify.unsubscribe.page": (init: FetchOptions<operations["atc-notify.unsubscribe.page"]>) => client.GET("/v1/unsubscribe/{token}", init),
   } as const;

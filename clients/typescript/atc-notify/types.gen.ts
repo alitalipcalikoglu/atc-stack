@@ -118,7 +118,7 @@ export interface paths {
         };
         /**
          * List this API key's messages
-         * @description Cursor-paginated, newest first (`created_at DESC, id DESC`). Only returns messages created under the caller's own API key. No Fastify `response:` schema is declared for this route at the source level; the shape below is derived directly from the handler's real return value.
+         * @description Cursor-paginated, newest first (`created_at DESC, id DESC`). Only returns messages created under the caller's own API key (every key's for an `admin` key). Filters combine with AND: `status`, `template`, `to` (the first recipient address, case-insensitive, indexed), `from` / `to_date` (creation time, inclusive / exclusive).
          */
         get: operations["atc-notify.messages.list"];
         put?: never;
@@ -126,7 +126,9 @@ export interface paths {
          * Queue a message for delivery
          * @description Inserts the message and returns immediately (`202` for a newly-created message, `200` when the request replays an existing `Idempotency-Key`); actual delivery happens later, out of band, via the worker process. `channel` is always `email`; the body's `data` is additionally validated, at request time, against the named template's own JSON Schema (`GET /v1/templates` lists the templates this instance ships with, each with its schema).
          *     **Idempotency**: the `Idempotency-Key` header, when given, scopes one logical send per API key for as long as the message row lives (not only 24 h as on other POSTs). Reusing a key with the identical channel and payload replays the original row (`200`, `Idempotent-Replayed: true`); reusing it with a different channel or payload is `409 IDEMPOTENCY_MISMATCH` — the key is not a slot to overwrite.
-         *     **State machine**: `queued -> processing -> sent | failed`. A `failed` message is retryable exactly once per call via `POST /v1/messages/{id}/retry` (full attempt-budget reset, not automatic); there is no cancel/abort endpoint. Automatic retries use exponential backoff with jitter (`BACKOFF_BASE_MS`, default 5000ms; `BACKOFF_CAP_MS`, default 3600000ms) up to `MAX_ATTEMPTS` attempts (default 8) before a message is settled as `failed`.
+         *     **State machine**: `[scheduled ->] queued -> processing -> sent | failed`, and `scheduled | queued -> cancelled` through `DELETE /v1/messages/{id}`. A `failed` message is retryable via `POST /v1/messages/{id}/retry` (full attempt-budget reset, not automatic) or in bulk via `POST /v1/messages/retry`. Automatic retries use exponential backoff with jitter (`BACKOFF_BASE_MS`, default 5000ms; `BACKOFF_CAP_MS`, default 3600000ms) up to `MAX_ATTEMPTS` attempts (default 8) before a message is settled as `failed`.
+         *     **Scheduling**: `sendAt` (ISO 8601) in the future makes the message `scheduled`; the worker takes it at that time. At most `MAX_SCHEDULE_DAYS` (default 30) ahead, otherwise `400`. A past `sendAt` sends at once.
+         *     **Attachments**: `attachments[].mediaId` names files in atc-media, fetched by the worker at send time (needs `MEDIA_URL` + `MEDIA_API_KEY`, else `400 ATTACHMENTS_UNAVAILABLE`; `readwrite` and `admin` keys only, else `403 FORBIDDEN`). Up to 5 files, `MAX_ATTACHMENT_BYTES` in total (default 10 MiB), MIME types from `ATTACHMENT_MIME_TYPES`. A file that is missing, deleted, too large or of another type fails the message for good (`lastError` starts with `ATTACHMENT_UNAVAILABLE`), never retried.
          *     **Suppressions**: suppressed addresses are removed from `to`/`cc`/`bcc` and listed in the response's `suppressed`; when no `to` address is left the answer is `422 RECIPIENTS_SUPPRESSED`. The worker checks again right before sending. With `transactional: true` only bounced and operator-suppressed addresses are removed; `unsubscribe` and `complaint` entries do not block.
          *     **Quotas**: `DAILY_SEND_LIMIT` / `KEY_DAILY_LIMIT` (recipients per key per UTC day) and `RECIPIENT_HOURLY_LIMIT` (mails per address per hour, default 20) answer `429 QUOTA_EXCEEDED` with `retry-after` and `details[0].scope` (`key` or `recipient`). Idempotent replays do not count.
          */
@@ -151,6 +153,30 @@ export interface paths {
         get: operations["atc-notify.messages.get"];
         put?: never;
         post?: never;
+        /**
+         * Cancel a message that has not been sent yet
+         * @description Moves a `scheduled` or `queued` message to `cancelled`; the worker never picks it up and a `message.cancelled` delivery event is written. A message that is `processing` (already with the SMTP server), `sent`, `failed` or `cancelled` answers `409 NOT_CANCELLABLE`. Scoped to the caller's own API key. Needs a key with the `write` grant (`write`, `readwrite`, `admin`).
+         */
+        delete: operations["atc-notify.messages.cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/messages/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-queue failed messages in bulk
+         * @description Re-queues up to `limit` (default 100, max 500) `failed` messages of the caller's key (every key's for `admin`), oldest failure first, optionally only one `template` and only failures since `since`. Each message counts against the send quotas again as a fresh send would; the first one that would break a quota ends the run with `stoppedByQuota: true` and the rest stay `failed`. Call again later for the remainder. Needs the `write` grant.
+         */
+        post: operations["atc-notify.messages.retryMany"];
         delete?: never;
         options?: never;
         head?: never;
@@ -287,15 +313,49 @@ export interface paths {
         };
         /**
          * List email templates
-         * @description The email templates bundled with this service (`TemplateRegistry.withDefaults()`): fixed, code-shipped templates, not operator-configurable. As of this version there are exactly three — `email-verification`, `password-reset`, `generic` — each with its own JSON Schema for the `data` field an email-channel `POST /v1/messages` body must satisfy.
+         * @description Every template a `POST /v1/messages` may name: the three shipped in code (`email-verification`, `password-reset`, `generic`; `source: code`) and the operator templates stored in the database (`source: db`, with their `version`). A database template with the name of a code template replaces it (`overrides: true`) and appears once. Each entry carries the JSON Schema its `data` must satisfy.
          */
         get: operations["atc-notify.templates.list"];
         put?: never;
-        post?: never;
+        /**
+         * Create an operator template
+         * @description Admin key. Stores version 1 of a template whose strings carry `{{variable}}` placeholders (dot paths allowed, `{{order.total}}`) filled from `data` and escaped on output. Before it is saved the template is rendered with `sample`: the `schema` must compile, `sample` must satisfy it, every placeholder must resolve to a string, number or boolean in `sample`, `subject`, `title` and `appName` must not render empty and a `button.url` must be http(s) once filled; otherwise `400 TEMPLATE_INVALID` with `details[].path`. Using the name of a code template overrides it for every caller. `schema` defaults to `{ "type": "object" }`.
+         */
+        post: operations["atc-notify.templates.create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get one template
+         * @description Any key. A database template comes with its `content`, `sample`, provenance and version history; a code template with its descriptor only.
+         */
+        get: operations["atc-notify.templates.get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an operator template with all its versions
+         * @description Admin key. Removes every version. If the name is also a code template, that one renders again from the next message on. Messages already queued with this template fail at send time with `unknown template` unless a code template of the name exists. Code templates cannot be deleted (`404`).
+         */
+        delete: operations["atc-notify.templates.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Publish a new version of an operator template
+         * @description Admin key. Any of `description`, `schema`, `content`, `sample` (at least one); unchanged fields are copied from the live version. Validated like `POST`. The new version is live for every message accepted from now on; older versions stay on record (`GET` lists them). A code template has no row to patch (`404`): `POST` a template with its name to override it.
+         */
+        patch: operations["atc-notify.templates.update"];
         trace?: never;
     };
 }
@@ -360,7 +420,30 @@ export interface components {
             serviceCore: string;
         };
         /** @enum {string} */
-        MessageStatus: "queued" | "processing" | "sent" | "failed";
+        MessageStatus: "scheduled" | "queued" | "processing" | "sent" | "failed" | "cancelled";
+        Attachment: {
+            /** @description An atc-media file id the worker's `MEDIA_API_KEY` may read. */
+            mediaId: string;
+            /** @description Name shown to the recipient; defaults to the file's own name. No path separators or control characters. */
+            filename?: string;
+        };
+        RetryManyRequest: {
+            /** @constant */
+            status: "failed";
+            template?: string;
+            /**
+             * Format: date-time
+             * @description Only messages that failed at or after this time.
+             */
+            since?: string;
+            /** @default 100 */
+            limit: number;
+        };
+        RetryManyResult: {
+            retried: number;
+            /** @description A send quota ended the run early; the remaining messages stay `failed`. */
+            stoppedByQuota: boolean;
+        };
         /** @description Public view of a queued message. Template `data` is never exposed (it may hold PII). */
         Message: {
             id: string;
@@ -379,9 +462,15 @@ export interface components {
             maxAttempts: number;
             /**
              * Format: date-time
-             * @description Next scheduled delivery attempt. Only set while `status` is `queued`; `null` otherwise.
+             * @description Next delivery attempt. Set while `status` is `scheduled` or `queued`; `null` otherwise.
              */
             nextAttemptAt: string | null;
+            /**
+             * Format: date-time
+             * @description The requested delivery time of a scheduled message; `null` for messages sent as soon as possible.
+             */
+            sendAt: string | null;
+            attachments: components["schemas"]["Attachment"][];
             /** @description Error from the most recent failed attempt, truncated to 2000 characters. */
             lastError: string | null;
             /** @description Provider reference from the successful attempt (SMTP message id), once `status` is `sent`. */
@@ -433,11 +522,15 @@ export interface components {
         MessageCreateEmail: {
             /** @constant */
             channel: "email";
+            /** @description Must name a template returned by `GET /v1/templates` — a code template or an operator template — else `400 VALIDATION_FAILED` with `details[0].path = "/template"`. The `if`/`then` branches below describe the `data` of the three code templates; an operator template (or an override of a code one) carries its own schema in `GET /v1/templates`. */
+            template: string;
             /**
-             * @description Must name a template returned by `GET /v1/templates`. This enum reflects the exact fixed set of templates `TemplateRegistry.withDefaults()` ships as of this version; a future template addition would extend it.
-             * @enum {string}
+             * Format: date-time
+             * @description Deliver at this time instead of now (at most `MAX_SCHEDULE_DAYS` ahead). The message is `scheduled` until then and can be cancelled.
              */
-            template: "email-verification" | "password-reset" | "generic";
+            sendAt?: string;
+            /** @description Files from atc-media attached at send time. Needs `MEDIA_URL`. */
+            attachments?: components["schemas"]["Attachment"][];
             to: components["schemas"]["EmailList"];
             cc?: components["schemas"]["EmailList"];
             bcc?: components["schemas"]["EmailList"];
@@ -458,6 +551,61 @@ export interface components {
             schema: {
                 [key: string]: unknown;
             };
+            /** @enum {string} */
+            source: "code" | "db";
+            /** @description Version of a database template; `null` for a code template. */
+            version: number | null;
+            /** @description A database template that replaces the code template of the same name. */
+            overrides: boolean;
+        };
+        /** @description Every string may carry `{{variable}}` placeholders filled from `data`; values are escaped on output. */
+        TemplateContent: {
+            appName: string;
+            subject: string;
+            title: string;
+            paragraphs: string[];
+            button?: {
+                label: string;
+                /** @description Must be an absolute http(s) URL once placeholders are filled. */
+                url: string;
+            };
+            footnote?: string;
+        };
+        TemplateCreate: {
+            name: string;
+            description: string;
+            /** @description JSON Schema for `data`; default `{ "type": "object" }`. */
+            schema?: Record<string, never>;
+            content: components["schemas"]["TemplateContent"];
+            /** @description Example `data` the template must render with; also what the console shows as a preview. */
+            sample: Record<string, never>;
+        };
+        TemplatePatch: {
+            description?: string;
+            schema?: Record<string, never>;
+            content?: components["schemas"]["TemplateContent"];
+            sample?: Record<string, never>;
+        };
+        Template: components["schemas"]["TemplateDescriptor"] & {
+            content?: components["schemas"]["TemplateContent"];
+            sample?: Record<string, never>;
+            /** @description `key:<id>` of the admin key that published this version. */
+            createdBy?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        TemplateEnvelope: {
+            template: components["schemas"]["Template"];
+        };
+        TemplateDetail: {
+            template: components["schemas"]["Template"];
+            /** @description Every version of a database template, newest first; empty for a code template. */
+            versions: {
+                version: number;
+                createdBy: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
         };
         TemplateList: {
             items: components["schemas"]["TemplateDescriptor"][];
@@ -644,6 +792,14 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["MessageStatus"];
+                /** @description Template name. */
+                template?: string;
+                /** @description First `to` address of the message, case-insensitive. */
+                to?: string;
+                /** @description Only messages created at or after this time. */
+                from?: string;
+                /** @description Only messages created before this time. */
+                to_date?: string;
                 /** @description 1-100. Defaults to 20 when omitted. */
                 limit?: string;
                 /** @description Opaque pagination cursor from a previous response's `nextCursor`. */
@@ -760,7 +916,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `RECIPIENTS_SUPPRESSED` — every `to` address is on the suppression list; `details[].email` names them. */
+            /** @description `RECIPIENTS_SUPPRESSED` — every `to` address is on the suppression list; `details[].email` names them. `ATTACHMENTS_UNAVAILABLE` (400) — `attachments` given but this instance has no `MEDIA_URL`. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -809,6 +965,96 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    "atc-notify.messages.cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN` — a `read` key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description `NOT_CANCELLABLE` — the message is not `scheduled` or `queued`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-notify.messages.retryMany": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryManyRequest"];
+            };
+        };
+        responses: {
+            /** @description How many messages were re-queued. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryManyResult"];
+                };
+            };
+            /** @description `VALIDATION_FAILED` — `status` must be `failed`; malformed `template`, `since` or `limit`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN` — a `read` key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
         };
     };
     "atc-notify.messages.retry": {
@@ -1189,7 +1435,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description All templates this instance ships with. */
+            /** @description All templates this instance can render right now. */
             200: {
                 headers: {
                     "x-ratelimit-limit": components["headers"]["RateLimitLimit"];
@@ -1204,6 +1450,169 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    "atc-notify.templates.create": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateCreate"];
+            };
+        };
+        responses: {
+            /** @description The stored template, version 1. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateEnvelope"];
+                };
+            };
+            /** @description `VALIDATION_FAILED` (body shape) or `TEMPLATE_INVALID` (does not render with its sample). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN` — not an admin key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `TEMPLATE_EXISTS` — a database template of this name exists; `PATCH` it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-notify.templates.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-notify.templates.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN` — not an admin key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-notify.templates.update": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplatePatch"];
+            };
+        };
+        responses: {
+            /** @description The new version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateEnvelope"];
+                };
+            };
+            /** @description `VALIDATION_FAILED` or `TEMPLATE_INVALID`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN` — not an admin key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
 }

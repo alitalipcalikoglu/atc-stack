@@ -61,7 +61,12 @@ export const DATA_FILES = Object.freeze({
 export const SERVICES = [
   {
     id: 'atc-notify', port: 3001, keysVar: 'NOTIFY_API_KEYS', splitWorkers: true,
-    env: (c) => ({ ...auditEnv(c, 'atc-notify'), SMTP_URL: c.keep('atc-notify', 'SMTP_URL', 'json:'), SMTP_FROM: c.keep('atc-notify', 'SMTP_FROM', '"atc-web <no-reply@localhost>"') }),
+    env: (c) => ({
+      ...auditEnv(c, 'atc-notify'), ...eventsEnv(c, 'atc-notify'), // delivery events: message.sent|failed|cancelled|bounced
+      SMTP_URL: c.keep('atc-notify', 'SMTP_URL', 'json:'), SMTP_FROM: c.keep('atc-notify', 'SMTP_FROM', '"atc-web <no-reply@localhost>"'),
+      // Attachments are fetched from media at send time; a read key listed in media's ADMIN_KEYS sees every caller's files without being able to change them.
+      MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-notify', 'read'),
+    }),
     console: { type: 'atc-notify', label: 'Notify', keyEnv: 'NOTIFY_API_KEY', polling: { enabled: true, intervalSec: 30 } },
   },
   {
@@ -82,7 +87,7 @@ export const SERVICES = [
       ...auditEnv(c, 'atc-media'), PUBLIC_BASE_URL: c.publicUrl('atc-media'), SIGNING_SECRET: c.secret('atc-media', 'SIGNING_SECRET'), CORS_ORIGINS: c.keep('atc-media', 'CORS_ORIGINS', c.url('atc-gateway')),
       // Database backups (atc-backup) are far larger than the default upload limit.
       KEY_MAX_UPLOAD_BYTES: 'atc-backup:1073741824,atc-export:268435456',
-      ADMIN_KEYS: 'atc-console', // the console browses every key's files and the virus quarantine
+      ADMIN_KEYS: 'atc-console,atc-notify', // the console browses every key's files and the virus quarantine; notify (a read key) fetches any caller's attachments
       CLAMD_HOST: c.keep('atc-media', 'CLAMD_HOST', ''),
       ALLOWED_TYPES: withDataTypes(c.keep('atc-media', 'ALLOWED_TYPES', 'image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf')),
     }),
