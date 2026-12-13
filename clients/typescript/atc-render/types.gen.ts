@@ -164,6 +164,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/templates/{name}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a stored template version with sample data
+         * @description Renders a version (latest unless `version`) with `data`, or without `data` with the version's stored `sampleData` (none: an empty object). Answers the PDF; nothing is stored (no job, no media file). Its own rate limit per key: `PREVIEW_RATE_LIMIT_MAX` per minute (default 60) on top of `RATE_LIMIT_MAX`. Send `{}` for the latest version with its sample data.
+         */
+        post: operations["atc-render.templates.preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/templates/{name}/versions/{version}": {
         parameters: {
             query?: never;
@@ -289,8 +311,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cancel a queued render job
-         * @description Only a `queued` job can be cancelled; a running one finishes (`409 INVALID_STATE`). The job stays listed as `cancelled` until retention removes it.
+         * Cancel a queued or running render job
+         * @description A `queued` job is dropped from the queue; a `running` one is stopped at once: its worker thread is terminated and replaced (in-thread drawing stops at the next block) and an upload to media is aborted. The answer already shows `cancelled`, and the render's late outcome never overwrites it. A finished job answers `409 INVALID_STATE`. The job stays listed until retention removes it.
          */
         post: operations["atc-render.jobs.cancel"];
         delete?: never;
@@ -308,6 +330,26 @@ export interface paths {
         };
         /** The PDF of a finished job */
         get: operations["atc-render.jobs.pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/renders/{id}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A freshly signed media URL for a job whose PDF is in atc-media
+         * @description For a succeeded job whose PDF was stored in atc-media (`store: true`, or a PDF larger than `RENDER_INLINE_MAX_BYTES`): signs a new URL valid `DOWNLOAD_TTL_SEC` and keeps it on the job. The URL in the job view expires; call this instead of asking atc-media yourself.
+         */
+        get: operations["atc-render.jobs.url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -347,6 +389,8 @@ export interface components {
             version: number;
             filename: string;
             store: boolean;
+            /** @description PDF/A-2b output was requested. */
+            pdfa: boolean;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -360,7 +404,7 @@ export interface components {
                 code?: string;
                 message?: string;
             } | null;
-            /** @description Succeeded only: `{ download }` (GET it with the same key) or, with store, `{ fileId, url, expiresAt }` (the URL expires after DOWNLOAD_TTL_SEC; sign a new one in media). */
+            /** @description Succeeded only: `{ download }` (GET it with the same key) or, with store, `{ fileId, url, expiresAt }` (the URL expires after DOWNLOAD_TTL_SEC; `GET /v1/renders/{id}/url` signs a new one). A PDF over RENDER_INLINE_MAX_BYTES is stored in media even without store. */
             result: {
                 download?: string;
                 fileId?: string;
@@ -372,7 +416,7 @@ export interface components {
         TemplateName: string;
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LAYOUT`, `UNKNOWN_FONT`, `MEDIA_DISABLED` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `TEMPLATE_NOT_FOUND`, `VERSION_NOT_FOUND`, `JOB_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `TEMPLATE_EXISTS`, `JOB_NOT_READY`, `INVALID_STATE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `DATA_TOO_LARGE`, `LAYOUT_TOO_LARGE` (413); `RENDER_FAILED`, `TOO_MANY_PAGES`, `TOO_MANY_IMAGES`, `IMAGE_TOO_LARGE`, `IMAGE_UNSUPPORTED`, `RENDER_TIMEOUT`, `PDF_TOO_LARGE` (422); `BUSY` (every drawing thread is held by synchronous renders), `QUEUE_FULL`, `RATE_LIMITED` (429); `MEDIA_ERROR` (502). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LAYOUT`, `UNKNOWN_FONT`, `MEDIA_DISABLED` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `TEMPLATE_NOT_FOUND`, `VERSION_NOT_FOUND`, `JOB_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `TEMPLATE_EXISTS`, `JOB_NOT_READY`, `INVALID_STATE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS`, `CANCELLED` (never an HTTP answer: the render-log and metrics code of a cancelled job's render) (409); `DATA_TOO_LARGE`, `LAYOUT_TOO_LARGE` (413); `RENDER_FAILED`, `TOO_MANY_PAGES`, `TOO_MANY_IMAGES`, `IMAGE_TOO_LARGE`, `IMAGE_UNSUPPORTED`, `RENDER_TIMEOUT`, `PDF_TOO_LARGE` (422); `BUSY` (every drawing thread is held by synchronous renders), `QUEUE_FULL`, `RATE_LIMITED` (429); `MEDIA_ERROR` (502). */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -397,6 +441,8 @@ export interface components {
         };
         VersionWithLayout: components["schemas"]["Version"] & {
             layout?: components["schemas"]["Layout"];
+            /** @description The version's stored sample data; null when it has none. */
+            sampleData?: Record<string, never> | null;
         };
         Layout: {
             page?: {
@@ -413,6 +459,15 @@ export interface components {
                 fontSize?: number;
                 /** @description A FONTS_DIR family id (GET /v1/fonts); default DejaVu Sans. */
                 font?: string;
+                /**
+                 * @description Base text direction of the document (blocks may override it); rtl right-aligns text, puts table column 1 and list markers on the right and applies the Unicode bidi algorithm.
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
+            };
+            fonts?: {
+                /** @description Family that draws characters the main font lacks (a CJK family, for example): `dejavu` or a FONTS_DIR id. */
+                fallback?: string;
             };
             header?: {
                 text: string;
@@ -423,6 +478,15 @@ export interface components {
                 text: string;
                 /** @enum {string} */
                 align?: "left" | "center" | "right";
+            };
+            /** @description How {{page}} and {{pages}} print in the header and footer, and {{pageNumber}}: the format with {n} and {total} filled in. */
+            pageNumbers?: {
+                /** @enum {string} */
+                style?: "decimal" | "roman" | "alpha";
+                startAt?: number;
+                format?: string;
+                /** @description Roman and alpha numbers in capitals (IV, D) instead of i, iv, d. */
+                uppercase?: boolean;
             };
             blocks: ({
                 /** @constant */
@@ -435,6 +499,11 @@ export interface components {
                 /** @enum {string} */
                 align?: "left" | "center" | "right";
                 color?: string;
+                /**
+                 * @description Base text direction; default the page direction (ltr).
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
             } | ({
                 /** @constant */
                 type: "text";
@@ -452,6 +521,11 @@ export interface components {
                 align?: "left" | "center" | "right" | "justify";
                 fontSize?: number;
                 color?: string;
+                /**
+                 * @description Base text direction; default the page direction (ltr).
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
             } | unknown | unknown) | {
                 /** @constant */
                 type: "keyValue";
@@ -464,6 +538,11 @@ export interface components {
                     if?: string;
                 }[];
                 labelWidth?: number;
+                /**
+                 * @description Base text direction; default the page direction (ltr).
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
             } | {
                 /** @constant */
                 type: "table";
@@ -481,6 +560,31 @@ export interface components {
                 zebra?: boolean;
                 fontSize?: number;
                 empty?: string;
+                /** @description Static rows above the column headers, repeated on every page; cells span columns with colspan (the spans of a row add up to the column count). */
+                headerRows?: {
+                    cells: {
+                        text: string;
+                        colspan?: number;
+                        /** @enum {string} */
+                        align?: "left" | "center" | "right";
+                        bold?: boolean;
+                    }[];
+                }[];
+                /** @description Static rows after the data rows (totals); cells span columns with colspan. */
+                footerRows?: {
+                    cells: {
+                        text: string;
+                        colspan?: number;
+                        /** @enum {string} */
+                        align?: "left" | "center" | "right";
+                        bold?: boolean;
+                    }[];
+                }[];
+                /**
+                 * @description Base text direction; default the page direction (ltr).
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
             } | ({
                 /** @constant */
                 type: "image";
@@ -518,6 +622,44 @@ export interface components {
                 type: "pageBreak";
                 /** @description Render the block only when this data path is truthy; prefix ! to negate. */
                 if?: string;
+            } | {
+                /** @constant */
+                type: "list";
+                /** @description Render the block only when this data path is truthy; prefix ! to negate. */
+                if?: string;
+                /** @description Numbered (1. a. i. 1)) instead of bullets; a nested item list may override it. */
+                ordered?: boolean;
+                items: (string | {
+                    text: string;
+                    /** @description Render the block only when this data path is truthy; prefix ! to negate. */
+                    if?: string;
+                    ordered?: boolean;
+                    items?: (string | {
+                        text: string;
+                        /** @description Render the block only when this data path is truthy; prefix ! to negate. */
+                        if?: string;
+                        ordered?: boolean;
+                        items?: (string | {
+                            text: string;
+                            /** @description Render the block only when this data path is truthy; prefix ! to negate. */
+                            if?: string;
+                            ordered?: boolean;
+                            items?: (string | {
+                                text: string;
+                                /** @description Render the block only when this data path is truthy; prefix ! to negate. */
+                                if?: string;
+                                ordered?: boolean;
+                            })[];
+                        })[];
+                    })[];
+                })[];
+                fontSize?: number;
+                color?: string;
+                /**
+                 * @description Base text direction; default the page direction (ltr).
+                 * @enum {string}
+                 */
+                direction?: "ltr" | "rtl";
             })[];
         };
     };
@@ -717,7 +859,7 @@ export interface operations {
                         version: string;
                         /** @constant */
                         apiVersion: "v1";
-                        /** @description `pdf`, `versioned-templates`, `unicode-fonts`, `tables`, `qr`, `images-base64`, plus `images-media` and `store-media` when media is configured. */
+                        /** @description `pdf`, `versioned-templates`, `unicode-fonts`, `tables`, `qr`, `images-base64`, `pdfa-2b`, `lists`, `page-number-styles`, `rtl-bidi`, `cjk-line-breaking`, `font-fallback`, plus `async-jobs`, `custom-fonts` (FONTS_DIR families installed), `images-media` and `store-media` (media configured) and `completion-events` (a completion webhook or atc-webhook-out configured). */
                         capabilities: string[];
                         /** @description SQLite PRAGMA user_version of the open database. */
                         schemaVersion: number;
@@ -793,6 +935,8 @@ export interface operations {
                     description?: string;
                     layout: components["schemas"]["Layout"];
                     note?: string;
+                    /** @description Example data kept with the version (JSON size ≤ MAX_DATA_BYTES); the template preview renders it when the call sends no data. */
+                    sampleData?: Record<string, never>;
                 };
             };
         };
@@ -918,6 +1062,8 @@ export interface operations {
                 "application/json": {
                     layout: components["schemas"]["Layout"];
                     note?: string;
+                    /** @description Example data kept with this version (JSON size ≤ MAX_DATA_BYTES); not inherited from earlier versions. */
+                    sampleData?: Record<string, never>;
                 };
             };
         };
@@ -938,6 +1084,50 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
+        };
+    };
+    "atc-render.templates.preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["NameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                    data?: Record<string, never>;
+                    /** @description Write PDF/A-2b. */
+                    pdfa?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The PDF. */
+            200: {
+                headers: {
+                    "content-disposition"?: string;
+                    "x-render-pages"?: string;
+                    /** @description The version rendered. */
+                    "x-render-version"?: string;
+                    /** @description `true` when the stored sampleData was used. */
+                    "x-render-sample-data"?: "true" | "false";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RenderFailed"];
+            429: components["responses"]["Busy"];
         };
     };
     "atc-render.versions.get": {
@@ -985,6 +1175,8 @@ export interface operations {
                     /** @description Reduced to [A-Za-z0-9._-]; `.pdf` is appended. */
                     filename?: string;
                     store?: boolean;
+                    /** @description Write PDF/A-2b: XMP metadata with pdfaid, sRGB output intent, embedded fonts only, no encryption, MarkInfo. CMYK JPEGs are refused (422 IMAGE_UNSUPPORTED). */
+                    pdfa?: boolean;
                 };
             };
         };
@@ -1040,6 +1232,8 @@ export interface operations {
                 "application/json": {
                     layout: components["schemas"]["Layout"];
                     data?: Record<string, never>;
+                    /** @description Write PDF/A-2b. */
+                    pdfa?: boolean;
                 };
             };
         };
@@ -1141,6 +1335,8 @@ export interface operations {
                     filename?: string;
                     /** @description Store the PDF in atc-media instead of keeping it here. */
                     store?: boolean;
+                    /** @description Write PDF/A-2b (see POST /v1/render); reported as `pdfa` in the job. */
+                    pdfa?: boolean;
                 };
             };
         };
@@ -1237,7 +1433,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `INVALID_STATE`: the job is not queued. */
+            /** @description `INVALID_STATE`: the job has already finished (succeeded, failed or cancelled). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1291,6 +1487,56 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+        };
+    };
+    "atc-render.jobs.url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed URL. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        fileId: string;
+                        /** Format: uri */
+                        url: string;
+                        /** Format: date-time */
+                        expiresAt: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `JOB_NOT_FOUND`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `JOB_NOT_READY` (not succeeded) or `INVALID_STATE` (the PDF is kept here: use `/pdf`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            502: components["responses"]["MediaError"];
         };
     };
     "atc-render.stats.get": {

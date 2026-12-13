@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-export's openapi.yaml (14 total).
+ * One operationId-keyed method per operation in atc-export's openapi.yaml (19 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -51,6 +51,11 @@ export function createClient(config: ClientConfig) {
     "atc-export.metrics.get": (init: FetchOptions<operations["atc-export.metrics.get"]>) => client.GET("/metrics", init),
     "atc-export.openapi": (init: FetchOptions<operations["atc-export.openapi"]>) => client.GET("/openapi.yaml", init),
     "atc-export.ready.get": (init: FetchOptions<operations["atc-export.ready.get"]>) => client.GET("/ready", init),
+    "atc-export.schedules.create": (init: FetchOptions<operations["atc-export.schedules.create"]>) => client.POST("/v1/schedules", init),
+    "atc-export.schedules.delete": (init: FetchOptions<operations["atc-export.schedules.delete"]>) => client.DELETE("/v1/schedules/{id}", init),
+    "atc-export.schedules.get": (init: FetchOptions<operations["atc-export.schedules.get"]>) => client.GET("/v1/schedules/{id}", init),
+    "atc-export.schedules.list": (init: FetchOptions<operations["atc-export.schedules.list"]>) => client.GET("/v1/schedules", init),
+    "atc-export.schedules.update": (init: FetchOptions<operations["atc-export.schedules.update"]>) => client.PATCH("/v1/schedules/{id}", init),
     "atc-export.sources.list": (init: FetchOptions<operations["atc-export.sources.list"]>) => client.GET("/v1/sources", init),
     "atc-export.stats.get": (init: FetchOptions<operations["atc-export.stats.get"]>) => client.GET("/v1/stats", init),
   } as const;

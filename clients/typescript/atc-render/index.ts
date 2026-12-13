@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-render's openapi.yaml (21 total).
+ * One operationId-keyed method per operation in atc-render's openapi.yaml (23 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -47,6 +47,7 @@ export function createClient(config: ClientConfig) {
     "atc-render.jobs.get": (init: FetchOptions<operations["atc-render.jobs.get"]>) => client.GET("/v1/renders/{id}", init),
     "atc-render.jobs.list": (init: FetchOptions<operations["atc-render.jobs.list"]>) => client.GET("/v1/renders", init),
     "atc-render.jobs.pdf": (init: FetchOptions<operations["atc-render.jobs.pdf"]>) => client.GET("/v1/renders/{id}/pdf", init),
+    "atc-render.jobs.url": (init: FetchOptions<operations["atc-render.jobs.url"]>) => client.GET("/v1/renders/{id}/url", init),
     "atc-render.metrics.get": (init: FetchOptions<operations["atc-render.metrics.get"]>) => client.GET("/metrics", init),
     "atc-render.openapi": (init: FetchOptions<operations["atc-render.openapi"]>) => client.GET("/openapi.yaml", init),
     "atc-render.ready.get": (init: FetchOptions<operations["atc-render.ready.get"]>) => client.GET("/ready", init),
@@ -57,6 +58,7 @@ export function createClient(config: ClientConfig) {
     "atc-render.templates.delete": (init: FetchOptions<operations["atc-render.templates.delete"]>) => client.DELETE("/v1/templates/{name}", init),
     "atc-render.templates.get": (init: FetchOptions<operations["atc-render.templates.get"]>) => client.GET("/v1/templates/{name}", init),
     "atc-render.templates.list": (init: FetchOptions<operations["atc-render.templates.list"]>) => client.GET("/v1/templates", init),
+    "atc-render.templates.preview": (init: FetchOptions<operations["atc-render.templates.preview"]>) => client.POST("/v1/templates/{name}/preview", init),
     "atc-render.templates.update": (init: FetchOptions<operations["atc-render.templates.update"]>) => client.PATCH("/v1/templates/{name}", init),
     "atc-render.versions.create": (init: FetchOptions<operations["atc-render.versions.create"]>) => client.POST("/v1/templates/{name}/versions", init),
     "atc-render.versions.get": (init: FetchOptions<operations["atc-render.versions.get"]>) => client.GET("/v1/templates/{name}/versions/{version}", init),

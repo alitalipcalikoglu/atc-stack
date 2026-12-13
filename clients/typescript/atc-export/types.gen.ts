@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Queue an export
-         * @description `filters` are checked against the source's filter list from `GET /v1/sources` (`INVALID_FILTER`). `notifyEmail` needs notify to be configured (`NOTIFY_DISABLED`).
+         * @description `filters` are checked against the source's filter list from `GET /v1/sources` (`INVALID_FILTER`), `columns` against its columns (`INVALID_COLUMNS`). `csv` needs `format: csv` and `compress` a CSV or NDJSON format (`INVALID_OPTIONS`). `notifyEmail` needs notify to be configured (`NOTIFY_DISABLED`).
          */
         post: operations["atc-export.exports.create"];
         delete?: never;
@@ -230,6 +230,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List schedules, newest first */
+        get: operations["atc-export.schedules.list"];
+        put?: never;
+        /**
+         * Create a recurring export
+         * @description A 5-field cron (UTC) plus the export body of `POST /v1/exports`, checked the same way when saved (`UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_COLUMNS`, `INVALID_OPTIONS`, `NOTIFY_DISABLED`; personal-data sources need an `admin` key). The worker fires it (one process at a time holds a lease); every firing creates an ordinary job with `scheduleId`. Missed runs fire once; a firing while the previous job is still queued or running is skipped. More than `SCHEDULES_MAX` schedules: `429 QUOTA_EXCEEDED`.
+         */
+        post: operations["atc-export.schedules.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ScheduleIdParam"];
+            };
+            cookie?: never;
+        };
+        /** One schedule with its next and last run */
+        get: operations["atc-export.schedules.get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a schedule
+         * @description Irreversible. Jobs it already created stay, with their `scheduleId`.
+         */
+        delete: operations["atc-export.schedules.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change, pause or resume a schedule
+         * @description Any subset of the create fields; `null` clears `name`, `columns`, `compress` and `notifyEmail`. The resulting export is checked again with the caller's role. A new `cron`, or enabling a disabled schedule, counts from now; disabling sets `nextRunAt` to null. Changing `format` drops the stored CSV options unless `csv` is sent.
+         */
+        patch: operations["atc-export.schedules.update"];
+        trace?: never;
+    };
     "/v1/stats": {
         parameters: {
             query?: never;
@@ -252,15 +300,98 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         ExportId: string;
+        ScheduleId: string;
+        ScheduleRequest: {
+            name?: string;
+            /** @description 5 fields, UTC: `*`, numbers, `a-b`, `*\/n`, lists, month/weekday names, `@hourly|@daily|@weekly|@monthly|@yearly`. Invalid or never firing: `400 INVALID_CRON`. */
+            cron: string;
+            /** @default true */
+            enabled: boolean;
+            source: string;
+            format: components["schemas"]["Format"];
+            filters?: {
+                [key: string]: string;
+            };
+            csv?: components["schemas"]["CsvOptions"];
+            columns?: components["schemas"]["Columns"];
+            compress?: components["schemas"]["Compress"];
+            /** Format: email */
+            notifyEmail?: string;
+        };
+        ScheduleEnvelope: {
+            schedule: components["schemas"]["Schedule"];
+        };
+        Schedule: {
+            id?: components["schemas"]["ScheduleId"];
+            name?: string | null;
+            cron?: string;
+            /** @constant */
+            timezone?: "UTC";
+            enabled?: boolean;
+            source?: string;
+            format?: components["schemas"]["Format"];
+            filters?: {
+                [key: string]: string;
+            };
+            csv?: components["schemas"]["CsvOptions"] | null;
+            columns?: components["schemas"]["Columns"] | null;
+            /** @enum {string|null} */
+            compress?: "gzip" | null;
+            notifyEmail?: string | null;
+            /**
+             * Format: date-time
+             * @description Null while disabled.
+             */
+            nextRunAt?: string | null;
+            /** Format: date-time */
+            lastRunAt?: string | null;
+            lastJobId?: components["schemas"]["ExportId"] | null;
+            /** @description Why the last firing created no job (skipped while the previous job was active, source no longer configured, ...). */
+            lastError?: string | null;
+            /** @description Jobs created so far. */
+            runs?: number;
+            createdBy?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
         /** @enum {string} */
         Status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `NOTIFY_DISABLED`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EXPORT_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `NO_FILE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MEDIA_ERROR` (502, a download whose file atc-media cannot sign). A failed job's own `error.code` is `UPSTREAM_ERROR`, `MEDIA_ERROR`, `TOO_MANY_ROWS`, `TOO_LARGE` or `INTERRUPTED`; it is read from the job, never answered as an HTTP error. */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `NOTIFY_DISABLED`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EXPORT_NOT_FOUND`, `SCHEDULE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `NO_FILE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED`, `QUOTA_EXCEEDED` (429); `MEDIA_ERROR` (502, a download whose file atc-media cannot sign). A failed job's own `error.code` is `UPSTREAM_ERROR`, `MEDIA_ERROR`, `TOO_MANY_ROWS`, `TOO_LARGE` or `INTERRUPTED`; it is read from the job, never answered as an HTTP error. */
                 code: string;
                 message: string;
                 details?: unknown;
             };
+        };
+        /**
+         * @description XLSX: one sheet, inline strings, numbers as numbers, ISO dates as date cells, at most 1 048 575 data rows.
+         * @enum {string}
+         */
+        Format: "csv" | "ndjson" | "xlsx";
+        /** @description Column selection in output order: `key` is one of the source's `columns`, `header` renames its header cell (defaults to the key). NDJSON writes only these keys. Unknown or repeated keys: `400 INVALID_COLUMNS`. */
+        Columns: {
+            key: string;
+            header?: string;
+        }[];
+        /**
+         * @description CSV and NDJSON only: the stored file is gzip (`.csv.gz`, `.ndjson.gz`, media type `application/gzip`); no `Content-Encoding`.
+         * @enum {string}
+         */
+        Compress: "gzip";
+        ExportRequest: {
+            source: string;
+            format: components["schemas"]["Format"];
+            filters?: {
+                [key: string]: string;
+            };
+            csv?: components["schemas"]["CsvOptions"];
+            columns?: components["schemas"]["Columns"];
+            compress?: components["schemas"]["Compress"];
+            /** Format: email */
+            notifyEmail?: string;
         };
         /** @description CSV output options, `format: csv` only (`400 INVALID_OPTIONS` otherwise). `delimiter` is the field separator (`,` default; `;` or a tab for spreadsheets in locales with a `,` decimal mark); `bom` prefixes the file with the UTF-8 byte order mark so Excel opens Turkish and other non-ASCII text correctly. */
         CsvOptions: {
@@ -277,7 +408,7 @@ export interface components {
             label?: string;
             /** @description Rows are personal data of people outside the platform (recipient addresses, the suppression list); only an `admin` export key may export this source (`403 FORBIDDEN` otherwise). */
             personal?: boolean;
-            formats?: ("csv" | "ndjson")[];
+            formats?: components["schemas"]["Format"][];
             columns?: string[];
             filters?: {
                 [key: string]: {
@@ -299,13 +430,16 @@ export interface components {
         Export: {
             id?: components["schemas"]["ExportId"];
             source?: string;
-            /** @enum {string} */
-            format?: "csv" | "ndjson";
+            format?: components["schemas"]["Format"];
             filters?: {
                 [key: string]: string;
             };
             /** @description The CSV options the export was created with (defaults filled in); `null` for NDJSON. */
             csv?: components["schemas"]["CsvOptions"] | null;
+            /** @description The column selection with headers filled in; `null` when every column is exported. */
+            columns?: components["schemas"]["Columns"] | null;
+            /** @enum {string|null} */
+            compress?: "gzip" | null;
             notifyEmail?: string | null;
             status?: components["schemas"]["Status"];
             attempts?: number;
@@ -318,6 +452,7 @@ export interface components {
             cancelRequested?: boolean;
             progress?: {
                 rows?: number;
+                /** @description Uncompressed bytes while running; the stored file size once succeeded (compressed for gzip and XLSX). */
                 bytes?: number;
             };
             file?: {
@@ -330,6 +465,13 @@ export interface components {
             } | null;
             /** @enum {string|null} */
             notification?: "pending" | "sent" | "failed" | null;
+            /**
+             * @description Delivery of `export.completed` / `export.failed` to `COMPLETION_WEBHOOK_URL` and/or atc-webhook-out; `null` when none is configured or the job has not finished.
+             * @enum {string|null}
+             */
+            completionEvent?: "sent" | "failed" | null;
+            /** @description The schedule that created the job; null for API-created jobs. */
+            scheduleId?: components["schemas"]["ScheduleId"] | null;
             createdBy?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -347,7 +489,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER` or `NOTIFY_DISABLED`. */
+        /** @description `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `NOTIFY_DISABLED` or `INVALID_CURSOR`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -375,7 +517,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `EXPORT_NOT_FOUND`. */
+        /** @description `EXPORT_NOT_FOUND` or `SCHEDULE_NOT_FOUND`. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -402,6 +544,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description `QUOTA_EXCEEDED`: `SCHEDULES_MAX` schedules are kept already; or `RATE_LIMITED`. */
+        QuotaExceeded: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description Per-key rate limit exceeded (`RATE_LIMITED`). */
         RateLimited: {
             headers: {
@@ -415,6 +566,7 @@ export interface components {
     parameters: {
         /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
         IdempotencyKeyHeader: string;
+        ScheduleIdParam: components["schemas"]["ScheduleId"];
         IdParam: components["schemas"]["ExportId"];
     };
     requestBodies: never;
@@ -526,7 +678,7 @@ export interface operations {
                         version: string;
                         /** @constant */
                         apiVersion: "v1";
-                        /** @description `csv`, `ndjson`, `leased-worker`, `media-storage`, `email-notification` when notify is configured, and `source:<id>` per configured source. */
+                        /** @description `csv`, `ndjson`, `xlsx`, `gzip`, `columns`, `schedules`, `leased-worker`, `media-storage`, `email-notification` when notify is configured, `completion-events` when a completion webhook or atc-webhook-out is configured, and `source:<id>` per configured source. */
                         capabilities: string[];
                         /** @description SQLite PRAGMA user_version of the open database. */
                         schemaVersion: number;
@@ -546,7 +698,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `export_jobs{status}`, `export_jobs_finished_24h{outcome}`, `export_bytes_24h`, `export_stored_bytes`, `export_jobs_by_source{source}`, `export_worker_events_total{event}` and `export_worker_in_flight` (process-local), `export_process_uptime_seconds`. */
+            /** @description `export_jobs{status}`, `export_jobs_finished_24h{outcome}`, `export_bytes_24h`, `export_stored_bytes`, `export_jobs_by_source{source}`, `export_schedules`, `export_schedule_runs_total{result}` (fired, skipped, failed; process-local), `export_worker_events_total{event}` (succeeded, failed, retried, resumed, cancelled, purged, event_sent, event_failed) and `export_worker_in_flight` (process-local), `export_process_uptime_seconds`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -590,10 +742,12 @@ export interface operations {
             query?: {
                 status?: components["schemas"]["Status"];
                 source?: string;
+                /** @description Only jobs this schedule created. */
+                scheduleId?: components["schemas"]["ScheduleId"];
                 /** @description Default 50 */
                 limit?: string;
-                /** @description `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["ExportId"];
+                /** @description Opaque `nextCursor` from the previous page (keyset over creation time and id); anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -631,17 +785,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    source: string;
-                    /** @enum {string} */
-                    format: "csv" | "ndjson";
-                    filters?: {
-                        [key: string]: string;
-                    };
-                    csv?: components["schemas"]["CsvOptions"];
-                    /** Format: email */
-                    notifyEmail?: string;
-                };
+                "application/json": components["schemas"]["ExportRequest"];
             };
         };
         responses: {
@@ -802,6 +946,166 @@ export interface operations {
             502: components["responses"]["Upstream"];
         };
     };
+    "atc-export.schedules.list": {
+        parameters: {
+            query?: {
+                enabled?: "true" | "false";
+                source?: string;
+                /** @description Default 50 */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Schedule"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-export.schedules.create": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["QuotaExceeded"];
+        };
+    };
+    "atc-export.schedules.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ScheduleIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The schedule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-export.schedules.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ScheduleIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-export.schedules.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ScheduleIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string | null;
+                    cron?: string;
+                    enabled?: boolean;
+                    source?: string;
+                    format?: components["schemas"]["Format"];
+                    filters?: {
+                        [key: string]: string;
+                    };
+                    csv?: components["schemas"]["CsvOptions"];
+                    columns?: components["schemas"]["Columns"] | null;
+                    compress?: components["schemas"]["Compress"] | null;
+                    /** Format: email */
+                    notifyEmail?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The schedule after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     "atc-export.stats.get": {
         parameters: {
             query?: never;
@@ -836,6 +1140,14 @@ export interface operations {
                         };
                         sources: string[];
                         retentionDays: number;
+                        schedules: {
+                            total?: number;
+                            /**
+                             * @description `SCHEDULES_ENABLED` of this process.
+                             * @enum {string}
+                             */
+                            tick?: "enabled" | "disabled";
+                        };
                     };
                 };
             };

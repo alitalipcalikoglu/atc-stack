@@ -113,7 +113,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List namespaces with counts (not paginated; every namespace, bounded by MAX_NAMESPACES) */
+        /**
+         * List namespaces with counts, one page ordered by name
+         * @description A namespace-scoped key only sees (and pages through) the namespaces it may reach.
+         */
         get: operations["atc-content.namespaces.list"];
         put?: never;
         /**
@@ -149,7 +152,7 @@ export interface paths {
         head?: never;
         /**
          * Change description or default locale
-         * @description `defaultLocale` must already be configured; it loses its own fallback. Values are checked against the new default at the next publish.
+         * @description `defaultLocale` must already be configured; it loses its own fallback. Switching the default re-checks every value against it at once: `mismatched` lists (first 100, `mismatchedCount` is the total) the values whose placeholders differ from the new default or whose key has no value in it. They block the next publish until fixed.
          */
         patch: operations["atc-content.namespaces.update"];
         trace?: never;
@@ -225,6 +228,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/namespaces/{ns}/keys/{key}/mt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Machine-translate the default value into one locale
+         * @description Calls the configured hook (`POST MT_URL` with `{ source, sourceLocale, targetLocale }`, bearer `MT_API_KEY`, answer `{ translation }`) with the key's default-locale value, then stores the answer as a `pending` value with `origin: mt` under the usual ICU and placeholder checks. Without `MT_URL` the route is `503 MT_UNAVAILABLE`. A target that already has a value needs `overwrite: true` (`409 TRANSLATION_EXISTS`, checked before the call). A failing, slow, blocked or invalid answer is `502 MT_FAILED` with `details.reason`; nothing is stored. The requester is the value's writer, so someone else must approve it.
+         */
+        post: operations["atc-content.translations.mt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/namespaces/{ns}/keys/{key}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        /** A key's comments, newest first */
+        get: operations["atc-content.comments.list"];
+        put?: never;
+        /**
+         * Comment on a key
+         * @description `text` is trimmed and must not be empty. `mediaId` names a screenshot uploaded to atc-media; it is stored as given and never fetched or checked by this service. At most 1 000 comments per key (`409 LIMIT_EXCEEDED`).
+         */
+        post: operations["atc-content.comments.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/namespaces/{ns}/keys/{key}/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a comment
+         * @description A write-capable key whose actor wrote the comment, or any `admin` key. Irreversible.
+         */
+        delete: operations["atc-content.comments.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/namespaces/{ns}/keys/{key}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A key's value history, newest first
+         * @description Every change to one of the key's draft values: `edit` (PUT), `import`, `remove` (value set to null, or dropped by a `replace` import), `mt` (machine translation suggestion), `restore` (rollback with `restoreDraft`). `value` is null for a removal. The newest `HISTORY_KEEP` entries are kept per key and locale.
+         */
+        get: operations["atc-content.keys.history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/namespaces/{ns}/import": {
         parameters: {
             query?: never;
@@ -237,8 +334,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Merge a flat or nested JSON object into one locale
-         * @description Nested objects are flattened on `.`. Valid entries are applied, invalid ones reported (first 100, with `invalidCount` as the total); nothing is deleted. Importing the default locale creates missing keys; other locales only fill keys that already have a default value.
+         * Load a flat or nested JSON object into one locale
+         * @description Nested objects are flattened on `.`. Valid entries are applied, invalid ones reported (first 100, with `invalidCount` as the total). Importing the default locale creates missing keys; other locales only fill keys that already have a default value. `mode: merge` (default) deletes nothing. `mode: replace` removes what the file lacks: for another locale, that locale's values of absent keys; for the default locale, absent keys with every locale's value, history and comments. Keys listed with an invalid value are kept. `removed` counts them, `removedKeys` lists the first 100. `?dryRun=true` runs the import and rolls it back.
          */
         post: operations["atc-content.translations.import"];
         delete?: never;
@@ -283,9 +380,53 @@ export interface paths {
         put?: never;
         /**
          * Approve or reject draft values
-         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the console's `X-Actor` names count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`.
+         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the console's `X-Actor` names count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin), checked before the body is validated (`403 FORBIDDEN`); `reject` needs `write`.
          */
         post: operations["atc-content.values.review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/namespaces/{ns}/reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                /** @description `<key>:<locale>`, e.g. `checkout.pay:tr`. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Assign (or unassign) the review of one value
+         * @description `assignee: null` clears the assignment. The value's last writer cannot be assigned (`400 INVALID_VALUE`). The assignment survives value changes; the review state still goes back to `pending` on every change.
+         */
+        patch: operations["atc-content.reviews.assign"];
+        trace?: never;
+    };
+    "/v1/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review items across namespaces
+         * @description Every draft value as a review item, ordered by namespace, key and locale. A namespace-scoped key only sees its namespaces; naming another in `namespace` is `403`.
+         */
+        get: operations["atc-content.reviews.list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -375,6 +516,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/namespaces/{ns}/releases/{a}/diff/{b}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                /** @description The older (from) release. */
+                a: string;
+                /** @description The newer (to) release. */
+                b: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * What changed between two releases
+         * @description Per key and locale, ordered by key then locale: `added` (in `b` only), `removed` (in `a` only), `changed` (both, different text). Either order works (`b` older than `a` reads as the reverse change). At most 10 000 entries across the three lists; `truncated: true` when more were left out. A pruned release is `404 RELEASE_NOT_FOUND`.
+         */
+        get: operations["atc-content.releases.diff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bundles/{ns}/{locale}": {
         parameters: {
             query?: never;
@@ -387,9 +554,29 @@ export interface paths {
         };
         /**
          * Published, fallback-resolved strings for an application
-         * @description Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a `304`. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
+         * @description Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a `304`. `Last-Modified` is the release's creation time; `If-Modified-Since` answers `304` when the release is not newer (one-second resolution), and is ignored when `If-None-Match` is sent. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
          */
         get: operations["atc-content.bundles.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translation memory suggestions
+         * @description Draft values in the `source` locale, across every namespace the key may reach, whose text is similar to `q` (trigram Dice coefficient ≥ 0.5 over NFKC-normalised, lower-cased text; the first 256 characters of a value are indexed), each with the same key's `target` value. Best first, at most 10. Keys without a `target` value are left out. Suggestions only.
+         */
+        get: operations["atc-content.tm.search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -425,7 +612,7 @@ export interface components {
         Locale: string;
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). Review results list skipped items with `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors. */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `TRANSLATION_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MT_FAILED` (502); `MT_UNAVAILABLE` (503). Review results list skipped items with `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors. */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -476,6 +663,10 @@ export interface components {
             updatedBy?: {
                 [key: string]: string;
             };
+            /** @description `mt`: stored from the machine translation hook and not edited since. */
+            origin?: {
+                [key: string]: "human" | "mt";
+            };
             /** @description Review state per locale. */
             review?: {
                 [key: string]: {
@@ -485,6 +676,7 @@ export interface components {
                     /** Format: date-time */
                     at?: string | null;
                     note?: string | null;
+                    assignee?: string | null;
                 };
             };
             /** Format: date-time */
@@ -492,9 +684,57 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        DiffValue: {
+            key: string;
+            locale: string;
+            value: string;
+        };
+        ReviewItem: {
+            /** @description `<key>:<locale>` */
+            id: string;
+            namespace: string;
+            key: string;
+            locale: string;
+            /** @enum {string} */
+            state: "pending" | "approved" | "rejected";
+            /** @enum {string} */
+            origin: "human" | "mt";
+            assignee: string | null;
+            assignedBy: string | null;
+            /** Format: date-time */
+            assignedAt: string | null;
+            updatedBy: string;
+            /** Format: date-time */
+            updatedAt: string;
+            reviewedBy: string | null;
+            /** Format: date-time */
+            reviewedAt: string | null;
+            note: string | null;
+        };
+        Comment: {
+            id: number;
+            author: string;
+            text: string;
+            /** @description atc-media file id of a screenshot; opaque here. */
+            mediaId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        HistoryEntry: {
+            id: number;
+            locale: string;
+            /** @description null when the value was removed. */
+            value: string | null;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            reason: "edit" | "import" | "remove" | "restore" | "mt";
+        };
         Release: {
             number?: number;
             note?: string;
+            /** @description Release whose content a rollback republished. Historical: it may name a release pruned since (`404`). */
             rollbackOf?: number | null;
             keys?: number;
             createdBy?: string;
@@ -562,7 +802,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND` or `NOT_PUBLISHED`. */
+        /** @description `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND` or `REVIEW_NOT_FOUND`. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -571,7 +811,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE` or `LIMIT_EXCEEDED`. */
+        /** @description `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED` or `TRANSLATION_EXISTS`. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -616,6 +856,21 @@ export interface components {
                 };
             };
         };
+        /** @description Value added (201), changed (200) or already the same (200, `unchanged`). */
+        MtStored: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    result: "added" | "updated" | "unchanged";
+                    locale: string;
+                    sourceLocale: string;
+                    key: components["schemas"]["KeyEntry"];
+                };
+            };
+        };
         /** @description Release created. */
         ReleaseCreated: {
             headers: {
@@ -634,6 +889,8 @@ export interface components {
         NsParam: components["schemas"]["NamespaceName"];
         LocaleParam: components["schemas"]["Locale"];
         KeyParam: components["schemas"]["Key"];
+        /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+        CursorParam: string;
     };
     requestBodies: never;
     headers: never;
@@ -742,7 +999,7 @@ export interface operations {
                         version: string;
                         /** @constant */
                         apiVersion: "v1";
-                        /** @description `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, plus `public-bundles` when CONTENT_PUBLIC_BUNDLES=true. */
+                        /** @description `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, plus `machine-translation` when MT_URL is set and `public-bundles` when CONTENT_PUBLIC_BUNDLES=true. */
                         capabilities: string[];
                         /** @description SQLite PRAGMA user_version of the open database. */
                         schemaVersion: number;
@@ -777,14 +1034,19 @@ export interface operations {
     };
     "atc-content.namespaces.list": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Default 200 */
+                limit?: string;
+                /** @description `nextCursor` from the previous page. */
+                cursor?: components["schemas"]["NamespaceName"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Every namespace, ordered by name. */
+            /** @description One page ordered by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -792,11 +1054,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Namespace"][];
-                        /** @description Always null; the list is complete. */
-                        nextCursor: null;
+                        /** @description Pass as `cursor` for the next page; null on the last page. */
+                        nextCursor: string | null;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
@@ -921,6 +1184,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         namespace: components["schemas"]["Namespace"];
+                        mismatched: {
+                            key?: string;
+                            locale?: string;
+                            reason?: string;
+                        }[];
+                        mismatchedCount: number;
                     };
                 };
             };
@@ -1107,9 +1376,193 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    "atc-content.translations.import": {
+    "atc-content.translations.mt": {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target: components["schemas"]["Locale"];
+                    /** @default false */
+                    overwrite?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MtStored"];
+            201: components["responses"]["MtStored"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `MT_FAILED`: the hook failed, timed out, was blocked by the host checks, or its answer failed validation (`details.reason`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `MT_UNAVAILABLE`: no `MT_URL` configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-content.comments.list": {
+        parameters: {
+            query?: {
+                /** @description Default 50 */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Comment"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-content.comments.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    mediaId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        comment: components["schemas"]["Comment"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    "atc-content.comments.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-content.keys.history": {
+        parameters: {
+            query?: {
+                /** @description Only this locale's entries. */
+                locale?: components["schemas"]["Locale"];
+                /** @description Default 50 */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                key: components["parameters"]["KeyParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["HistoryEntry"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-content.translations.import": {
+        parameters: {
+            query?: {
+                /** @description true: report only, store nothing. */
+                dryRun?: "true" | "false";
+            };
             header?: {
                 /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
@@ -1124,6 +1577,11 @@ export interface operations {
                 "application/json": {
                     locale: components["schemas"]["Locale"];
                     strings: Record<string, never>;
+                    /**
+                     * @default merge
+                     * @enum {string}
+                     */
+                    mode?: "merge" | "replace";
                 };
             };
         };
@@ -1136,6 +1594,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         locale: string;
+                        /** @enum {string} */
+                        mode: "merge" | "replace";
+                        dryRun: boolean;
+                        removed: number;
+                        removedKeys: string[];
                         added: number;
                         updated: number;
                         unchanged: number;
@@ -1243,6 +1706,76 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-content.reviews.assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                /** @description `<key>:<locale>`, e.g. `checkout.pay:tr`. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    assignee: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The review item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        review: components["schemas"]["ReviewItem"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-content.reviews.list": {
+        parameters: {
+            query?: {
+                assignee?: string;
+                state?: "pending" | "approved" | "rejected";
+                namespace?: components["schemas"]["NamespaceName"];
+                /** @description Default 50 */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ReviewItem"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     "atc-content.releases.publish": {
@@ -1365,11 +1898,56 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    "atc-content.releases.diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ns: components["parameters"]["NsParam"];
+                /** @description The older (from) release. */
+                a: string;
+                /** @description The newer (to) release. */
+                b: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The diff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        namespace: string;
+                        from: number;
+                        to: number;
+                        added: components["schemas"]["DiffValue"][];
+                        removed: components["schemas"]["DiffValue"][];
+                        changed: {
+                            key: string;
+                            locale: string;
+                            from: string;
+                            to: string;
+                        }[];
+                        truncated: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     "atc-content.bundles.get": {
         parameters: {
             query?: never;
             header?: {
                 "if-none-match"?: string;
+                /** @description HTTP-date; ignored when If-None-Match is present. */
+                "if-modified-since"?: string;
             };
             path: {
                 ns: components["parameters"]["NsParam"];
@@ -1383,6 +1961,8 @@ export interface operations {
             200: {
                 headers: {
                     etag?: string;
+                    /** @description HTTP-date of the release. */
+                    "last-modified"?: string;
                     "cache-control"?: "public, max-age=60";
                     [name: string]: unknown;
                 };
@@ -1429,6 +2009,47 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-content.tm.search": {
+        parameters: {
+            query: {
+                q: string;
+                source: components["schemas"]["Locale"];
+                target: components["schemas"]["Locale"];
+                /** @description Default and max 10. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Suggestions; never more than one page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            namespace: string;
+                            key: string;
+                            score: number;
+                            source: string;
+                            target: string;
+                            /** @enum {string} */
+                            targetReview: "pending" | "approved" | "rejected";
+                        }[];
+                        /** @description Always null; at most 10 suggestions. */
+                        nextCursor: null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     "atc-content.stats.get": {
