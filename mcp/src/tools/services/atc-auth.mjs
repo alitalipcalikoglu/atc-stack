@@ -8,13 +8,14 @@ export const TOOLS = [
   operationTool({
     service: "atc-auth",
     operation: "atc-auth.users.list",
-    description: "List or look up users. Any valid API key may call this — there is no role gate on reads (confirmed: a `read`-only key can enumerate every user, including by exact-email lookup). Pass `email` for an exact-match lookup (returns 0 or 1 items, `nextCursor` always `null`); otherwise paginates by keyset cursor, newest first. Read-only.",
+    description: "List or look up users. Any valid API key may call this — there is no role gate on reads (confirmed: a `read`-only key can enumerate every user, including by exact-email lookup). Pass `email` for an exact-match lookup (returns 0 or 1 items, `nextCursor` always `null`); otherwise paginates by keyset cursor, newest first. `q` searches name and e-mail (case-insensitive prefix or substring, at least three characters, through a trigram index) w…. Read-only.",
     input: {
       email: z.string().max(254).describe("Exact-match lookup; mutually exclusive in effect with pagination.").optional(),
+      q: z.string().min(3).max(120).describe("Name or e-mail search (prefix or substring, case-insensitive). Ignored when `email` is given.").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 20.").optional(),
       cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
     },
-    map: {"query":{"email":"email","limit":"limit","cursor":"cursor"},"body":"none"},
+    map: {"query":{"email":"email","q":"q","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({

@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 659,
+  "totalOperations": 669,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -170,6 +170,39 @@
     },
     {
       "service": "atc-auth",
+      "operationId": "atc-auth.devices.forgetAll",
+      "method": "DELETE",
+      "path": "/v1/users/{id}/devices",
+      "flags": [
+        "DESTRUCTIVE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.devices.forgetOne",
+      "method": "DELETE",
+      "path": "/v1/users/{id}/devices/{did}",
+      "flags": [
+        "DESTRUCTIVE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.devices.list",
+      "method": "GET",
+      "path": "/v1/users/{id}/devices",
+      "flags": [
+        "READ_SAFE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
       "operationId": "atc-auth.email.change",
       "method": "POST",
       "path": "/v1/auth/email/change",
@@ -291,6 +324,28 @@
     },
     {
       "service": "atc-auth",
+      "operationId": "atc-auth.login.passkey",
+      "method": "POST",
+      "path": "/v1/auth/login/passkey",
+      "flags": [
+        "MUTATION",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.login.passkeyOptions",
+      "method": "POST",
+      "path": "/v1/auth/login/passkey/options",
+      "flags": [
+        "MUTATION",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
       "operationId": "atc-auth.logout",
       "method": "POST",
       "path": "/v1/auth/logout",
@@ -362,6 +417,50 @@
       "path": "/openapi.yaml",
       "flags": [
         "READ_SAFE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.passkeys.list",
+      "method": "GET",
+      "path": "/v1/users/{id}/passkeys",
+      "flags": [
+        "READ_SAFE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.passkeys.options",
+      "method": "POST",
+      "path": "/v1/auth/passkeys/options",
+      "flags": [
+        "MUTATION",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.passkeys.register",
+      "method": "POST",
+      "path": "/v1/auth/passkeys",
+      "flags": [
+        "MUTATION",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.passkeys.remove",
+      "method": "DELETE",
+      "path": "/v1/users/{id}/passkeys/{pkid}",
+      "flags": [
+        "DESTRUCTIVE",
         "HIGH_RISK"
       ],
       "exposed": false
@@ -538,6 +637,17 @@
       "path": "/v1/users/{id}/mfa",
       "flags": [
         "DESTRUCTIVE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-auth",
+      "operationId": "atc-auth.users.unlock",
+      "method": "POST",
+      "path": "/v1/users/{id}/unlock",
+      "flags": [
+        "MUTATION",
         "HIGH_RISK"
       ],
       "exposed": false
@@ -7363,9 +7473,27 @@
         },
         {
           "ops": [
-            "atc-auth.users.resetMfa"
+            "atc-auth.users.resetMfa",
+            "atc-auth.devices.forgetAll",
+            "atc-auth.devices.forgetOne",
+            "atc-auth.passkeys.remove"
           ],
-          "reason": "Removing a second factor weakens an account; an administrator decides that in the console."
+          "reason": "Removing a second factor or a remembered device weakens or signs out an account; an administrator decides that in the console."
+        },
+        {
+          "ops": [
+            "atc-auth.users.unlock"
+          ],
+          "reason": "Lifting a lockout defeats the brute-force guard; an administrator decides that in the console."
+        },
+        {
+          "ops": [
+            "atc-auth.login.passkey",
+            "atc-auth.login.passkeyOptions",
+            "atc-auth.passkeys.options",
+            "atc-auth.passkeys.register"
+          ],
+          "reason": "End-user WebAuthn ceremonies: they need the browser authenticator and mint sessions."
         },
         {
           "ops": [

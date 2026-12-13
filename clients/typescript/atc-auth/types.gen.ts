@@ -132,7 +132,7 @@ export interface paths {
         };
         /**
          * List or look up users
-         * @description Any valid API key may call this — there is no role gate on reads (confirmed: a `read`-only key can enumerate every user, including by exact-email lookup). Pass `email` for an exact-match lookup (returns 0 or 1 items, `nextCursor` always `null`); otherwise paginates by keyset cursor, newest first.
+         * @description Any valid API key may call this — there is no role gate on reads (confirmed: a `read`-only key can enumerate every user, including by exact-email lookup). Pass `email` for an exact-match lookup (returns 0 or 1 items, `nextCursor` always `null`); otherwise paginates by keyset cursor, newest first. `q` searches name and e-mail (case-insensitive prefix or substring, at least three characters, through a trigram index) with the same cursor paging.
          */
         get: operations["atc-auth.users.list"];
         put?: never;
@@ -169,10 +169,133 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update a user's name, email address or status
-         * @description Requires an API key with the `write` role. Setting `status: "disabled"` revokes every active session for the user as part of the same transaction.
+         * Update a user's name, email address, status, or force a password change
+         * @description Requires an API key with the `write` role. Setting `status: "disabled"` revokes every active session for the user as part of the same transaction. `mustChangePassword: true` and `password` (a temporary password set by the administrator, which forces a change on its own) need the `admin` role: both sign the user out everywhere and mail the user; the next sign-in answers `403 PASSWORD_CHANGE_REQUIRED` with a change token once every factor has passed. `mustChangePassword: false` waives a pending requirement.
          */
         patch: operations["atc-auth.users.patch"];
+        trace?: never;
+    };
+    "/v1/users/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear an account's sign-in lockout
+         * @description Requires an API key with the `admin` role. Resets the account-wide failure counter and lock and every per-address lock, so the owner can try again now instead of waiting out `LOGIN_LOCKOUT_MIN`. Recorded as `user.unlocked` (audit action `atc-auth.user.unlock`). Idempotent: unlocking an account that is not locked succeeds.
+         */
+        post: operations["atc-auth.users.unlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a user's remembered devices
+         * @description Browsers that may skip the second factor (`rememberDevice` at sign-in), unexpired, newest first.
+         */
+        get: operations["atc-auth.devices.list"];
+        put?: never;
+        post?: never;
+        /**
+         * Forget every remembered device of a user
+         * @description Every browser asks for the second factor again. Requires an API key with the `write` role.
+         */
+        delete: operations["atc-auth.devices.forgetAll"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/devices/{did}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+                /** @description Remembered-device id. */
+                did: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget one remembered device
+         * @description Requires an API key with the `write` role.
+         */
+        delete: operations["atc-auth.devices.forgetOne"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a user's passkeys
+         * @description Registered WebAuthn credentials, newest first. Public keys are not returned.
+         */
+        get: operations["atc-auth.passkeys.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/passkeys/{pkid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+                /** @description Passkey id. */
+                pkid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a passkey
+         * @description The user's own request through your backend, or administration (lost device). The user is mailed. Requires an API key with the `write` role.
+         */
+        delete: operations["atc-auth.passkeys.remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/users/{id}/sessions": {
@@ -524,9 +647,89 @@ export interface paths {
         put?: never;
         /**
          * Finish a sign-in with a TOTP or recovery code
-         * @description Second step after `MFA_REQUIRED`. A six-digit code from the authenticator app (each code once) or one unused recovery code (`XXXXX-XXXXX`, case and dash ignored). Wrong codes count toward the same lockout as wrong passwords; the challenge is spent after five wrong codes or at its expiry.
+         * @description Second step after `MFA_REQUIRED`. A six-digit code from the authenticator app (each code once) or one unused recovery code (`XXXXX-XXXXX`, case and dash ignored). Wrong codes count toward the same lockout as wrong passwords; the challenge is spent after five wrong codes or at its expiry. With `rememberDevice: true` (and `MFA_REMEMBER_DAYS` > 0) the answer carries `deviceToken`: store it on this browser and send it with the next `POST /v1/auth/login` to skip the code.
          */
         post: operations["atc-auth.login.mfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/login/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Challenge for a passkey sign-in
+         * @description With `mfaToken` (from `MFA_REQUIRED`) the passkey is the second factor and the user's own credentials are listed in `allowCredentials`. Without it the browser must offer a discoverable credential and `PASSKEY_PASSWORDLESS` must be on (`403 PASSKEY_NOT_ALLOWED` otherwise); user verification is then required. Feed `options` to `PublicKeyCredential.parseRequestOptionsFromJSON` / `navigator.credentials.get`. The challenge lives `PASSKEY_CHALLENGE_TTL_SEC` and is spent by the first response that names it, right or wrong.
+         */
+        post: operations["atc-auth.login.passkeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/login/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a passkey assertion
+         * @description The browser's `PublicKeyCredential.toJSON()` from `navigator.credentials.get`. The signature is verified (ES256 or RS256) over the authenticator data and the client data hash; origin, relying-party id, user presence and (passwordless) user verification are checked. A signature counter that did not increase is refused and recorded as `passkey.counter_regressed`. With `mfaToken` this completes the two-step sign-in and `rememberDevice` works as with a code; without it (passwordless) the credential must be discoverable and `PASSKEY_PASSWORDLESS` on.
+         */
+        post: operations["atc-auth.login.passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start registering a passkey for the signed-in user
+         * @description Needs the end user's access token in `X-Access-Token` and the current password in the body (a stolen token alone must not be able to bind another authenticator; a wrong password is `401 INVALID_CREDENTIALS` and counts toward the sign-in lockout). Answers `PublicKeyCredentialCreationOptions` with every binary field base64url, ready for `PublicKeyCredential.parseCreationOptionsFromJSON` / `navigator.credentials.create`: ES256 and RS256, attestation `none`, resident key preferred, the user's existing passkeys in `excludeCredentials`. `503 PASSKEY_UNAVAILABLE` without `RP_ID`/`RP_ORIGINS`.
+         */
+        post: operations["atc-auth.passkeys.options"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish registering a passkey
+         * @description The browser's `PublicKeyCredential.toJSON()` from `navigator.credentials.create`, plus an optional `name` shown in lists. The attestation object is CBOR-decoded and checked: challenge (one use, this user), origin in `RP_ORIGINS`, `rpIdHash` of `RP_ID`, user presence, the credential's COSE key (ES256 on P-256 or RS256). Formats `none` and `packed` (self attestation, or a statement signed by the certificate it carries) are accepted; others are `400 PASSKEY_INVALID`. The user is mailed.
+         */
+        post: operations["atc-auth.passkeys.register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -660,11 +863,15 @@ export interface components {
              * @description Null once the lockout has expired, even if the row itself has not been cleared.
              */
             lockedUntil: string | null;
+            /** @description The next sign-in must set a new password first (`403 PASSWORD_CHANGE_REQUIRED`). */
+            mustChangePassword: boolean;
             /** Format: date-time */
             passwordChangedAt: string;
             mfaEnabled: boolean;
             /** Format: date-time */
             mfaEnabledAt: string | null;
+            /** @description Number of registered passkeys. */
+            passkeys: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -680,6 +887,144 @@ export interface components {
             expiresAt: string;
             ip: string | null;
             userAgent: string | null;
+        };
+        /** @description A browser remembered after a second factor; its token is never shown again. */
+        Device: {
+            id: string;
+            /** @description Address of the last sign-in that used it. */
+            ip: string | null;
+            userAgent: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        Passkey: {
+            id: string;
+            /** @description Label given at registration. */
+            name: string | null;
+            /** @description base64url credential id */
+            credentialId: string;
+            /** @enum {string} */
+            alg: "ES256" | "RS256";
+            /** @description As reported by the browser (`internal`, `hybrid`, `usb`, …). */
+            transports: string[];
+            /** @description Last signature counter seen; 0 when the authenticator does not count. */
+            signCount: number;
+            /** @description The authenticator reports the credential as synced (BS flag). */
+            backedUp: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+        };
+        /** @description `PublicKeyCredential.toJSON()` from the browser: binary fields base64url. Registration needs `response.attestationObject`; sign-in needs `response.authenticatorData` and `response.signature` (and `response.userHandle` for a discoverable credential). */
+        PasskeyCredential: {
+            id: string;
+            rawId?: string;
+            /** @constant */
+            type?: "public-key";
+            authenticatorAttachment?: string;
+            clientExtensionResults?: Record<string, never>;
+            response: {
+                clientDataJSON: string;
+                attestationObject?: string;
+                authenticatorData?: string;
+                signature?: string;
+                userHandle?: string | null;
+                transports?: string[];
+                /** @description Ignored; the key is taken from the attestation object. */
+                publicKey?: string;
+                /** @description Ignored. */
+                publicKeyAlgorithm?: number;
+            };
+        };
+        PasskeyRegisterRequest: {
+            name?: string | null;
+            credential: components["schemas"]["PasskeyCredential"];
+        };
+        PasskeySigninOptionsRequest: {
+            /** @description From `MFA_REQUIRED`; omit for a passwordless sign-in. */
+            mfaToken?: string;
+        };
+        LoginPasskeyRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
+            mfaToken?: string;
+            /** @description Only with `mfaToken`. */
+            rememberDevice?: boolean;
+        };
+        PasskeyCreationOptionsResponse: {
+            /** @description `PublicKeyCredentialCreationOptions` in JSON form (binary fields base64url). */
+            options: {
+                rp: {
+                    id: string;
+                    name: string;
+                };
+                user: {
+                    /** @description base64url of the user id. */
+                    id: string;
+                    name: string;
+                    displayName: string;
+                };
+                /** @description 32 random bytes */
+                challenge: string;
+                pubKeyCredParams: {
+                    /** @constant */
+                    type: "public-key";
+                    /** @enum {integer} */
+                    alg: -7 | -257;
+                }[];
+                /** @description Milliseconds; the challenge's life. */
+                timeout: number;
+                excludeCredentials: components["schemas"]["CredentialDescriptor"][];
+                authenticatorSelection: {
+                    /** @constant */
+                    residentKey: "preferred";
+                    /** @constant */
+                    userVerification: "preferred";
+                };
+                /** @constant */
+                attestation: "none";
+            };
+        };
+        CredentialDescriptor: {
+            /** @constant */
+            type: "public-key";
+            id: string;
+            transports: string[];
+        };
+        PasskeyRequestOptionsResponse: {
+            /** @description `PublicKeyCredentialRequestOptions` in JSON form. */
+            options: {
+                challenge: string;
+                rpId: string;
+                timeout: number;
+                /**
+                 * @description required for a passwordless sign-in, preferred as a second factor.
+                 * @enum {string}
+                 */
+                userVerification: "preferred" | "required";
+                /** @description Empty for a passwordless (discoverable) sign-in. */
+                allowCredentials: components["schemas"]["CredentialDescriptor"][];
+            };
+        };
+        PasskeyResponse: {
+            passkey: components["schemas"]["Passkey"];
+        };
+        PasskeyListResponse: {
+            items: components["schemas"]["Passkey"][];
+            /** @description Always null; a user's passkeys come in one page. */
+            nextCursor: null;
+        };
+        DeviceListResponse: {
+            items: components["schemas"]["Device"][];
+            /** @description Always null; a user's devices come in one page. */
+            nextCursor: null;
+        };
+        ForgottenResponse: {
+            forgotten: number;
         };
         Event: {
             /** @description Position in the event log (log rows expose `seq` */
@@ -738,6 +1083,10 @@ export interface components {
             email?: string;
             /** @enum {string} */
             status?: "active" | "disabled";
+            /** @description `admin` role. `true` signs the user out everywhere and forces a new password at the next sign-in; `false` waives a pending requirement. */
+            mustChangePassword?: boolean;
+            /** @description `admin` role. A temporary password set by the administrator (policy applies); forces a change on its own. */
+            password?: string;
         };
         ChangeEmailRequest: {
             /**
@@ -752,6 +1101,8 @@ export interface components {
         LoginRequest: {
             email: components["schemas"]["Email"];
             password: string;
+            /** @description From an earlier `rememberDevice`; a valid one skips the second factor. An invalid or expired one is ignored (the normal MFA step follows). */
+            deviceToken?: string;
         };
         RefreshRequest: {
             refreshToken: string;
@@ -769,10 +1120,12 @@ export interface components {
             token: string;
             password: string;
         };
+        /** @description Either the signed-in form (`currentPassword` with `X-Access-Token`) or the forced-change form (`changeToken` from `PASSWORD_CHANGE_REQUIRED`, no access token), never both. */
         ChangePasswordRequest: {
-            currentPassword: string;
+            currentPassword?: string;
             newPassword: string;
-        };
+            changeToken?: string;
+        } & (unknown | unknown);
         CreateUserResponse: {
             user: components["schemas"]["User"];
             /** @description False when the mail transport rejected the send; registration itself still succeeded. */
@@ -785,6 +1138,8 @@ export interface components {
             mfaToken: string;
             /** @description Six digits from the app */
             code: string;
+            /** @description Answer a `deviceToken` that lets this browser skip the code for `MFA_REMEMBER_DAYS`. */
+            rememberDevice?: boolean;
         };
         MfaPasswordRequest: {
             /** @description The user's current password; a wrong one counts toward the sign-in lockout. */
@@ -805,6 +1160,10 @@ export interface components {
         LoginResponse: {
             user: components["schemas"]["User"];
             tokens: components["schemas"]["TokenView"];
+            /** @description Only after a second factor with `rememberDevice`; shown once */
+            deviceToken?: string;
+            /** Format: date-time */
+            deviceTokenExpiresAt?: string;
         };
         RevokeAllResponse: {
             /** @description Number of sessions revoked. */
@@ -882,7 +1241,7 @@ export interface components {
             version: string;
             /** @constant */
             apiVersion: "v1";
-            capabilities: ("jwks" | "email-verification" | "password-reset" | "refresh-tokens")[];
+            capabilities: ("jwks" | "email-verification" | "password-reset" | "refresh-tokens" | "mfa-totp" | "password-history" | "user-search" | "force-password-change" | "mfa-remember-device" | "sliding-sessions" | "passkeys")[];
             /** @description SQLite PRAGMA user_version. */
             schemaVersion: number;
             /** @description Installed @atc-web/atc-service-core version. */
@@ -908,7 +1267,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description FORBIDDEN — the API key lacks the `write` role required for this operation. */
+        /** @description FORBIDDEN — the API key lacks the `write` (or, where stated, `admin`) role required for this operation. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1146,6 +1505,8 @@ export interface operations {
             query?: {
                 /** @description Exact-match lookup; mutually exclusive in effect with pagination. */
                 email?: components["schemas"]["Email"];
+                /** @description Name or e-mail search (prefix or substring, case-insensitive). Ignored when `email` is given. */
+                q?: string;
                 /** @description Page size, 1-100. Default 20. */
                 limit?: string;
                 /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
@@ -1321,6 +1682,187 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    "atc-auth.users.unlock": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlocked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["UserNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.devices.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["UserNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.devices.forgetAll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK — devices forgotten (expired rows not yet purged count too). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgottenResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["UserNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.devices.forgetOne": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+                /** @description Remembered-device id. */
+                did: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description USER_NOT_FOUND or DEVICE_NOT_FOUND. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.passkeys.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["UserNotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.passkeys.remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id. */
+                id: components["parameters"]["UserId"];
+                /** @description Passkey id. */
+                pkid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description USER_NOT_FOUND or PASSKEY_NOT_FOUND. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
     "atc-auth.sessions.list": {
         parameters: {
             query?: never;
@@ -1475,7 +2017,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
-            /** @description UNAUTHORIZED (missing/invalid API key) or INVALID_CREDENTIALS (email or password is incorrect — the same message and status whether the email is unknown or the password is wrong, and the password hasher runs a dummy hash for an unknown email so response time does not reveal which). MFA_REQUIRED when the password is right and the user has MFA on: `details.mfaToken` (valid `MFA_CHALLENGE_TTL_SEC`, five tries) goes to `POST /v1/auth/login/mfa` with a code. */
+            /** @description UNAUTHORIZED (missing/invalid API key) or INVALID_CREDENTIALS (email or password is incorrect — the same message and status whether the email is unknown or the password is wrong, and the password hasher runs a dummy hash for an unknown email so response time does not reveal which). MFA_REQUIRED when the password is right and the user has MFA on: `details.mfaToken` (valid `MFA_CHALLENGE_TTL_SEC`, five tries) goes to `POST /v1/auth/login/mfa` with a code or to `POST /v1/auth/login/passkey/options`. A valid `deviceToken` from an earlier `rememberDevice` skips this step. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1496,7 +2038,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ACCOUNT_DISABLED, or EMAIL_NOT_VERIFIED (only when `LOGIN_REQUIRES_VERIFIED_EMAIL=true`, default `false`). */
+            /** @description ACCOUNT_DISABLED, EMAIL_NOT_VERIFIED (only when `LOGIN_REQUIRES_VERIFIED_EMAIL=true`, default `false`), or PASSWORD_CHANGE_REQUIRED: the password (and MFA, if on) passed but an administrator requires a new password first; `details.changeToken` (ten minutes, single use) goes to `POST /v1/auth/password/change` with `newPassword`, then sign in again. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1798,7 +2340,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description UNAUTHORIZED (missing/invalid API key), INVALID_TOKEN (`X-Access-Token` missing, malformed, expired, or its session/account no longer active), or INVALID_CREDENTIALS (`currentPassword` is wrong). */
+            /** @description UNAUTHORIZED (missing/invalid API key), INVALID_TOKEN (`X-Access-Token` missing, malformed, expired, or its session/account no longer active; or `changeToken` unknown, used or expired), or INVALID_CREDENTIALS (`currentPassword` is wrong). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1962,7 +2504,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ACCOUNT_DISABLED. */
+            /** @description ACCOUNT_DISABLED or PASSWORD_CHANGE_REQUIRED. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1981,6 +2523,252 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-auth.login.passkeyOptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeySigninOptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRequestOptionsResponse"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description UNAUTHORIZED or INVALID_TOKEN (the MFA challenge is gone). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PASSKEY_NOT_ALLOWED. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PASSKEY_NOT_FOUND — this account has no passkey; use a code. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description PASSKEY_UNAVAILABLE (no RP_ID/RP_ORIGINS). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-auth.login.passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, INVALID_ARGUMENT (a field is not base64url) or PASSKEY_INVALID with `details.reason` (`challenge`, `origin`, `rp_id`, `signature`, `user_verification`, `counter`, `unknown_credential`, `user_mismatch`, `user_handle`, `challenge_kind`, …). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "PASSKEY_INVALID",
+                     *         "message": "assertion signature does not verify",
+                     *         "details": {
+                     *           "reason": "signature"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description UNAUTHORIZED or INVALID_TOKEN (the MFA challenge is gone). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_DISABLED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_LOCKED. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description PASSKEY_UNAVAILABLE. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-auth.passkeys.options": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The end user's own JWT access token (not the API key). Checked manually by the handler via `introspect()`; a missing or invalid value yields `401 INVALID_TOKEN`, not a schema-level 400. */
+                "X-Access-Token": components["parameters"]["XAccessToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyCreationOptionsResponse"];
+                };
+            };
+            401: components["responses"]["InvalidToken"];
+            /** @description ACCOUNT_LOCKED. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description PASSKEY_UNAVAILABLE. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-auth.passkeys.register": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The end user's own JWT access token (not the API key). Checked manually by the handler via `introspect()`; a missing or invalid value yields `401 INVALID_TOKEN`, not a schema-level 400. */
+                "X-Access-Token": components["parameters"]["XAccessToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Passkey stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, INVALID_ARGUMENT (a field is not base64url) or PASSKEY_INVALID with `details.reason` (`challenge`, `origin`, `rp_id`, `attestation`, `cose`, `cbor`, `credential_id`, …). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["InvalidToken"];
+            /** @description PASSKEY_EXISTS — this authenticator is already registered. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description PASSKEY_UNAVAILABLE. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-auth.mfa.setup": {
