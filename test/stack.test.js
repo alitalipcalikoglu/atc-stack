@@ -293,3 +293,31 @@ test('keys: list shows holders and roles without secrets; rotate replaces one ke
   assert.equal(secretOf('atc-audit', 'AUDIT_API_KEYS', 'atc-gateway'), before.audit, 'other keys keep their secret');
   await assert.rejects(stack.rotateKey({ issuer: 'atc-media', holder: 'nobody' }), /no key for "nobody"/);
 });
+
+test('issue keeps an operator-set @YYYY-MM-DD expiry; a role-less dated entry yields the bare secret; rekey replaces only the secret', async () => {
+  const root2 = mkdtempSync(join(tmpdir(), 'atc-stack-expiry-'));
+  try {
+    mkdirSync(join(root2, 'atc-media'));
+    writeFileSync(join(root2, 'atc-media', '.env'), 'PORT=3003\nMEDIA_API_KEYS=shop:aaaa@2027-01-31,atc-gateway:bbbb:read@2026-06-30,old:REPLACE_WITH_64_HEX_CHARS\n');
+    const ctx = new SetupContext({ root: root2, host: '127.0.0.1', local: true, run: async () => {} });
+    assert.equal(ctx.issue('atc-media', 'shop'), 'aaaa', 'the expiry is not part of the secret');
+    assert.equal(ctx.issue('atc-media', 'atc-gateway'), 'bbbb', 'a role change keeps the secret');
+    const fresh = ctx.issue('atc-media', 'atc-render', 'write');
+    assert.match(fresh, /^[0-9a-f]{64}$/);
+    assert.equal(ctx.env('atc-media').get('MEDIA_API_KEYS'), `shop:aaaa@2027-01-31,atc-gateway:bbbb@2026-06-30,atc-render:${fresh}:write`, 'expiries survive, the placeholder is dropped, the role is rewritten without touching the date');
+    assert.deepEqual(SetupContext.keyEntries(ctx.env('atc-media').get('MEDIA_API_KEYS')).map((k) => [k.holder, k.role || 'default', k.expires]), [['shop', 'default', '2027-01-31'], ['atc-gateway', 'default', '2026-06-30'], ['atc-render', 'write', null]]);
+    assert.equal(ctx.rekey('atc-media', 'shop'), true);
+    const shop = SetupContext.keyEntries(ctx.env('atc-media').get('MEDIA_API_KEYS')).find((k) => k.holder === 'shop');
+    assert.notEqual(shop?.secret, 'aaaa');
+    assert.equal(shop?.expires, '2027-01-31', 'rotating keeps the expiry');
+    assert.equal(ctx.rekey('atc-media', 'atc-render', { expires: '2026-12-31' }), true);
+    assert.equal(SetupContext.keyEntries(ctx.env('atc-media').get('MEDIA_API_KEYS')).find((k) => k.holder === 'atc-render')?.expires, '2026-12-31');
+    assert.equal(ctx.rekey('atc-media', 'atc-render', { expires: null }), true);
+    assert.equal(SetupContext.keyEntries(ctx.env('atc-media').get('MEDIA_API_KEYS')).find((k) => k.holder === 'atc-render')?.expires, null, 'null removes the expiry');
+    assert.throws(() => ctx.rekey('atc-media', 'shop', { expires: '2026-02-30' }), /calendar date/);
+    assert.equal(ctx.rekey('atc-media', 'nobody'), false);
+    assert.deepEqual(ctx.holdersOf('atc-media'), ['shop', 'atc-gateway', 'atc-render']);
+  } finally {
+    rmSync(root2, { recursive: true, force: true });
+  }
+});

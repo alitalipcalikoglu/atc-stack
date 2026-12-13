@@ -20,7 +20,7 @@ Each sibling folder is a clone of `github.com/alitalipcalikoglu/<name>`. The wor
 
 Prerequisites: Git, npm, Node 22.17 or newer, and—unless `--no-start` is used—a globally available
 PM2 (`npm i -g pm2`). Clone only this repository, install its CLI dependencies, then let the CLI
-acquire the 14 sibling repositories:
+acquire the 21 sibling repositories (20 services and `atc-service-core`):
 
 ```bash
 git clone https://github.com/alitalipcalikoglu/atc-stack.git
@@ -38,7 +38,7 @@ and waits (bounded) for all 20 HTTP services to report ready.
 
 The default is the current supported **production release** (`1.34.0`): every sibling is checked
 against the immutable tag and exact commit recorded in
-[`installation-manifests/v1.15.0.json`](installation-manifests/v1.15.0.json), selected by the explicit
+[`installation-manifests/v1.34.0.json`](installation-manifests/v1.34.0.json), selected by the explicit
 [`installation-manifests/supported.json`](installation-manifests/supported.json) pointer.
 Every repository shares one version, and every repository, folder and service id carries the
 `atc-` prefix (`atc-notify`, `atc-service-core`, …). The installation manifest is the source of
@@ -130,10 +130,10 @@ directory — no HTTP route, no new auth system; see [atc-media/README.md](../at
 ## What `setup` does
 
 1. **Dependencies**: `npm ci` in every folder that has no `node_modules` (or all with `--install`).
-2. **Preparation**: `npm run keygen` in `atc-auth` when `keys/jwt-private.pem` is missing, `npm run anchor-keygen -- keys/anchor` in `atc-audit` when `keys/anchor-private.pem` is missing (signed chain anchors are on by default); `npm run build` in `atc-console` when `public/` is missing.
+2. **Preparation**: `npm run keygen` in `atc-auth` when `keys/jwt-private.pem` is missing, `npm run anchor-keygen -- keys/anchor` in `atc-audit` when `keys/anchor-private.pem` is missing (signed chain anchors are on by default); `npm run build` in `atc-console` on every setup, because a build left by an older checkout cannot be told apart from a current one.
 3. **Env files**: each service's `.env` is loaded (or started from its `.env.example`), then the stack sets `PORT`, `HOST`, every secret that is empty or still a `REPLACE_WITH…` placeholder, the URLs services use to reach each other, and the API keys:
-   - every service that issues keys (`*_API_KEYS`) gets an entry per holder: `atc-console` (role `read` for audit, default elsewhere), `atc-gateway` (auth, media, notify), `atc-auth` (notify), `atc-scheduler` (flags `write`, notify, webhook-out `publish`);
-   - holders receive the same secret: console `*_API_KEY` variables and `GATEWAY_METRICS_TOKEN`, gateway `AUTH_API_KEY`/`MEDIA_API_KEY`/`NOTIFY_API_KEY`, auth `NOTIFY_API_KEY`, scheduler `TARGET_KEYS`.
+   - every service that issues keys (`*_API_KEYS`) gets one entry per holder the manifest names: `atc-console` for every service it shows (roles in `CONSOLE_ROLES`), `atc-gateway` for auth, media, notify, ratelimit (`check`), geo (`read`), content (`read`, scoped) and audit, every service for audit (`write`) and webhook-out (`publish`), and scheduler, export, render, backup, status, payments and search for the services they call; `npm run keys` prints the complete list;
+   - holders receive the same secret in their own `.env`: the console's `*_API_KEY` variables and `GATEWAY_METRICS_TOKEN`, the gateway's `AUTH_API_KEY`/`MEDIA_API_KEY`/`NOTIFY_API_KEY`/`RATELIMIT_API_KEY`/`GEO_API_KEY`/`CONTENT_API_KEY`, every service's `AUDIT_API_KEY` and `WEBHOOK_OUT_API_KEY`, the scheduler's `TARGET_KEYS`.
 4. **Files**: `atc-gateway/routes.json` (auth, media, JWKS through the gateway) and `atc-console/services.json` (every service with its local URL and key variable).
 5. **MCP**: an `atc-mcp` key on every service that has MCP tools, and the untracked, 0600 `mcp.env` and `.mcp.json` here (see "MCP server").
 6. **First admin**: username `admin` (or `--admin-username`) with a generated password, printed once. Nothing is created when an administrator already exists.
@@ -256,7 +256,7 @@ Every service and the console follow the same contracts; `test/consistency.test.
 
 ## API keys
 
-Every service uses the platform's one role scheme, `read`, `write`, `readwrite` (the default when a key has no role) and `admin`; `setup` issues each holder the least role its calls need (`src/manifest.js`: `CONSOLE_ROLES`, the scheduler's `TARGET_KEYS`, the export sources). `npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it). Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. A key line may end in `@YYYY-MM-DD` to expire after that day once the service runs an `atc-service-core` release that understands it; `setup` never writes expiry dates itself.
+Every service uses the platform's one role scheme, `read`, `write`, `readwrite` (the default when a key has no role) and `admin`; `setup` issues each holder the least role its calls need (`src/manifest.js`: `CONSOLE_ROLES`, the scheduler's `TARGET_KEYS`, the export sources). `npm run keys` lists who may call which service (holder, role, expiry; never secrets). `npm run keys -- rotate <issuer> <holder>` mints a new secret for one key and writes it on both sides: the issuer's key list and the holder's `.env` (and the MCP files when they hold it). Example after a leak: `npm run keys -- rotate atc-media atc-gateway`, then `npm run up` so both services restart and the old secret stops working. Nothing else changes. A key line may end in `@YYYY-MM-DD`; every service on `atc-service-core` 1.34 or later refuses the key after that day. `setup` keeps an expiry it finds (role and scope changes keep it too) and never adds one by itself.
 
 ## Ports
 

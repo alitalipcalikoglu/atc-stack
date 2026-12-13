@@ -87,7 +87,9 @@ export class SetupContext {
 
   /**
    * The secret `holder` uses to call `issuer`: found in the issuer's key list, or generated and
-   * appended as `holder:secret[:role]`. Placeholder entries from the template are dropped.
+   * appended as `holder:secret[:role[:scopes]]`. Placeholder entries from the template are dropped.
+   * An expiry suffix (`@YYYY-MM-DD`, see {@link SetupContext.parseKey}) an operator added is kept
+   * through every setup; only `keys rotate --expires` writes one.
    * @param {string} issuer
    * @param {string} holder
    * @param {string} [role]
@@ -97,21 +99,44 @@ export class SetupContext {
     const service = SetupContext.service(issuer);
     if (!service.keysVar) throw new Error(`${issuer} issues no API keys`);
     const e = this.env(issuer);
-    const entries = (e.get(service.keysVar) ?? '').split(',').map((s) => s.trim()).filter((s) => s && !EnvFile.PLACEHOLDER.test(s.split(':')[1] ?? ''));
-    const at = entries.findIndex((s) => s.split(':')[0] === holder);
-    let entry = at >= 0 ? entries[at] : null;
-    const want = (/** @type {string} */ secret) => [holder, secret, ...(role || scopes ? [role ?? ''] : []), ...(scopes ? [scopes] : [])].join(':');
-    if (entry && ((entry.split(':')[2] ?? '') !== (role ?? '') || (entry.split(':')[3] ?? '') !== (scopes ?? ''))) {
-      // The manifest asks for another role or scope than the one issued earlier: keep the secret, update the entry.
-      entry = want(entry.split(':')[1]);
-      entries[at] = entry;
-      e.set(service.keysVar, entries.join(','));
-    } else if (!entry) {
-      entry = want(randomBytes(32).toString('hex'));
-      entries.push(entry);
-      e.set(service.keysVar, entries.join(','));
+    const entries = SetupContext.keyEntries(e.get(service.keysVar));
+    const at = entries.findIndex((k) => k.holder === holder);
+    const current = at >= 0 ? entries[at] : null;
+    if (current && (current.role !== (role ?? '') || current.scopes !== (scopes ?? ''))) {
+      // The manifest asks for another role or scope than the one issued earlier: keep the secret and the expiry, update the entry.
+      entries[at] = { ...current, role: role ?? '', scopes: scopes ?? '' };
+      e.set(service.keysVar, entries.map(SetupContext.formatKey).join(','));
+    } else if (!current) {
+      entries.push({ holder, secret: randomBytes(32).toString('hex'), role: role ?? '', scopes: scopes ?? '', expires: null });
+      e.set(service.keysVar, entries.map(SetupContext.formatKey).join(','));
     }
-    return entry.split(':')[1];
+    return (current ?? entries[entries.length - 1]).secret;
+  }
+
+  /**
+   * Give the key `holder` uses on `issuer` a fresh secret in place: role, scopes and expiry stay, so
+   * the next `compute()` hands the new secret to every holder the manifest knows. Returns false when
+   * there is no such key.
+   * @param {string} issuer @param {string} holder @param {{ expires?: string|null }} [o] `expires` set replaces the expiry (`null` removes it).
+   */
+  rekey(issuer, holder, { expires } = {}) {
+    const service = SetupContext.service(issuer);
+    if (!service.keysVar) throw new Error(`${issuer} issues no API keys`);
+    const e = this.env(issuer);
+    const entries = SetupContext.keyEntries(e.get(service.keysVar));
+    const at = entries.findIndex((k) => k.holder === holder);
+    if (at < 0) return false;
+    if (expires !== undefined && expires !== null && !SetupContext.validExpiry(expires)) throw new Error(`expiry must be a calendar date written YYYY-MM-DD, got "${expires}"`);
+    entries[at] = { ...entries[at], secret: randomBytes(32).toString('hex'), ...(expires === undefined ? {} : { expires }) };
+    e.set(service.keysVar, entries.map(SetupContext.formatKey).join(','));
+    return true;
+  }
+
+  /** Every holder with a key on `issuer`, in list order. @param {string} issuer */
+  holdersOf(issuer) {
+    const service = SetupContext.service(issuer);
+    if (!service.keysVar) throw new Error(`${issuer} issues no API keys`);
+    return SetupContext.keyEntries(this.env(issuer).get(service.keysVar)).map((k) => k.holder);
   }
 
   /**
@@ -134,10 +159,10 @@ export class SetupContext {
     const service = SetupContext.service(issuer);
     if (!service.keysVar) throw new Error(`${issuer} issues no API keys`);
     const e = this.env(issuer);
-    const entries = (e.get(service.keysVar) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const kept = entries.filter((s) => s.split(':')[0] !== holder);
+    const entries = SetupContext.keyEntries(e.get(service.keysVar), { placeholders: true });
+    const kept = entries.filter((k) => k.holder !== holder);
     if (kept.length === entries.length) return false;
-    e.set(service.keysVar, kept.join(','));
+    e.set(service.keysVar, kept.map(SetupContext.formatKey).join(','));
     return true;
   }
 
@@ -150,10 +175,8 @@ export class SetupContext {
     const out = [];
     for (const s of SERVICES) {
       if (!s.keysVar) continue;
-      for (const entry of (this.env(s.id).get(s.keysVar) ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
-        const expires = /@(\d{4}-\d{2}-\d{2})$/.exec(entry)?.[1] ?? null;
-        const [holder, , role = ''] = entry.replace(/@\d{4}-\d{2}-\d{2}$/, '').split(':');
-        out.push({ issuer: s.id, holder, role: role || 'default', expires });
+      for (const k of SetupContext.keyEntries(this.env(s.id).get(s.keysVar), { placeholders: true })) {
+        out.push({ issuer: s.id, holder: k.holder, role: k.role || 'default', expires: k.expires });
       }
     }
     return out;
@@ -234,6 +257,44 @@ export class SetupContext {
   save(write) {
     for (const [id, e] of this.envs) write(join(this.dir(id), '.env'), e.toString());
     for (const [id, files] of this.files) for (const [rel, text] of Object.entries(files)) write(join(this.dir(id), rel), text);
+  }
+
+  /**
+   * One key-list entry, `holder:secret[:role[:scopes]][@YYYY-MM-DD]`, as the services parse it
+   * (`atc-service-core` `EnvReader.apiKeys`): the optional expiry is a suffix of the whole entry,
+   * not of the secret, so a role-less `holder:secret@date` still yields the bare secret.
+   * @typedef {{ holder: string, secret: string, role: string, scopes: string, expires: string|null }} KeyEntry
+   */
+
+  /** @param {string} entry @returns {KeyEntry} */
+  static parseKey(entry) {
+    const m = /^(.*?)(?:@(\d{4}-\d{2}-\d{2}))?$/.exec(entry.trim());
+    const [holder = '', secret = '', role = '', scopes = ''] = (m?.[1] ?? '').split(':');
+    return { holder, secret, role, scopes, expires: m?.[2] ?? null };
+  }
+
+  /** @param {KeyEntry} k */
+  static formatKey(k) {
+    const parts = [k.holder, k.secret];
+    if (k.role || k.scopes) parts.push(k.role);
+    if (k.scopes) parts.push(k.scopes);
+    return `${parts.join(':')}${k.expires ? `@${k.expires}` : ''}`;
+  }
+
+  /**
+   * Parse a comma-separated key list. Template placeholders are dropped unless `placeholders` is set.
+   * @param {string|undefined} raw @param {{ placeholders?: boolean }} [o]
+   */
+  static keyEntries(raw, { placeholders = false } = {}) {
+    return (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean).map(SetupContext.parseKey)
+      .filter((k) => placeholders || !EnvFile.PLACEHOLDER.test(k.secret));
+  }
+
+  /** A real calendar date written `YYYY-MM-DD`. @param {string} date */
+  static validExpiry(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const t = Date.parse(`${date}T00:00:00Z`);
+    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === date;
   }
 
   /** @param {string} id */
