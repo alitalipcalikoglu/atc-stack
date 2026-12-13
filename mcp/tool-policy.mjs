@@ -71,10 +71,11 @@ export const POLICY = {
     excluded: [{ ops: ['atc-export.exports.cancel', 'atc-export.exports.delete'], reason: 'Cancel and delete discard work and files irreversibly.' }],
   },
   'atc-flags': {
-    tools: ['atc-flags.environments.list', 'atc-flags.flags.list', 'atc-flags.flags.get', 'atc-flags.flags.getHistory', 'atc-flags.history.list', 'atc-flags.envs.get', 'atc-flags.stats.get', 'atc-flags.evaluate.post', 'atc-flags.flags.create', 'atc-flags.flags.patch', 'atc-flags.changes.list'],
+    tools: ['atc-flags.environments.list', 'atc-flags.flags.list', 'atc-flags.flags.get', 'atc-flags.flags.getHistory', 'atc-flags.history.list', 'atc-flags.envs.get', 'atc-flags.stats.get', 'atc-flags.evaluate.post', 'atc-flags.flags.create', 'atc-flags.flags.patch', 'atc-flags.changes.list', 'atc-flags.segments.list', 'atc-flags.segments.get'],
     excluded: [
       { ops: ['atc-flags.changes.approve', 'atc-flags.changes.reject'], reason: "Approval of a protected-environment change is a second person's decision; an agent must not make it." },
-      { ops: ['atc-flags.flags.delete'], reason: 'Irreversible.' },
+      { ops: ['atc-flags.flags.delete', 'atc-flags.segments.delete'], reason: 'Irreversible.' },
+      { ops: ['atc-flags.segments.create', 'atc-flags.segments.patch'], reason: 'A segment decides who every environment targets, protected ones included, and is not reviewed by the two-person rule.' },
       { ops: ['atc-flags.envs.copy', 'atc-flags.envs.patch'], reason: 'Bulk changes to a whole environment at once.' },
       { ops: ['atc-flags.evaluate.get', 'atc-flags.snapshot.get'], reason: 'Duplicates of evaluate.post / SDK bootstrap payloads; no extra value for an agent.' },
     ],

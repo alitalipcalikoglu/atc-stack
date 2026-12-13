@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 708,
+  "totalOperations": 713,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -4816,6 +4816,56 @@
     },
     {
       "service": "atc-flags",
+      "operationId": "atc-flags.segments.create",
+      "method": "POST",
+      "path": "/v1/segments",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-flags",
+      "operationId": "atc-flags.segments.delete",
+      "method": "DELETE",
+      "path": "/v1/segments/{key}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-flags",
+      "operationId": "atc-flags.segments.get",
+      "method": "GET",
+      "path": "/v1/segments/{key}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-flags",
+      "operationId": "atc-flags.segments.list",
+      "method": "GET",
+      "path": "/v1/segments",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-flags",
+      "operationId": "atc-flags.segments.patch",
+      "method": "PATCH",
+      "path": "/v1/segments/{key}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-flags",
       "operationId": "atc-flags.snapshot.get",
       "method": "GET",
       "path": "/v1/snapshot/{env}",
@@ -8068,7 +8118,9 @@
         "atc-flags.evaluate.post",
         "atc-flags.flags.create",
         "atc-flags.flags.patch",
-        "atc-flags.changes.list"
+        "atc-flags.changes.list",
+        "atc-flags.segments.list",
+        "atc-flags.segments.get"
       ],
       "excluded": [
         {
@@ -8080,9 +8132,17 @@
         },
         {
           "ops": [
-            "atc-flags.flags.delete"
+            "atc-flags.flags.delete",
+            "atc-flags.segments.delete"
           ],
           "reason": "Irreversible."
+        },
+        {
+          "ops": [
+            "atc-flags.segments.create",
+            "atc-flags.segments.patch"
+          ],
+          "reason": "A segment decides who every environment targets, protected ones included, and is not reviewed by the two-person rule."
         },
         {
           "ops": [

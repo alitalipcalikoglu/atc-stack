@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-flags's openapi.yaml (23 total).
+ * One operationId-keyed method per operation in atc-flags's openapi.yaml (28 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -60,6 +60,11 @@ export function createClient(config: ClientConfig) {
     "atc-flags.metrics.get": (init: FetchOptions<operations["atc-flags.metrics.get"]>) => client.GET("/metrics", init),
     "atc-flags.openapi": (init: FetchOptions<operations["atc-flags.openapi"]>) => client.GET("/openapi.yaml", init),
     "atc-flags.ready.get": (init: FetchOptions<operations["atc-flags.ready.get"]>) => client.GET("/ready", init),
+    "atc-flags.segments.create": (init: FetchOptions<operations["atc-flags.segments.create"]>) => client.POST("/v1/segments", init),
+    "atc-flags.segments.delete": (init: FetchOptions<operations["atc-flags.segments.delete"]>) => client.DELETE("/v1/segments/{key}", init),
+    "atc-flags.segments.get": (init: FetchOptions<operations["atc-flags.segments.get"]>) => client.GET("/v1/segments/{key}", init),
+    "atc-flags.segments.list": (init: FetchOptions<operations["atc-flags.segments.list"]>) => client.GET("/v1/segments", init),
+    "atc-flags.segments.patch": (init: FetchOptions<operations["atc-flags.segments.patch"]>) => client.PATCH("/v1/segments/{key}", init),
     "atc-flags.snapshot.get": (init: FetchOptions<operations["atc-flags.snapshot.get"]>) => client.GET("/v1/snapshot/{env}", init),
     "atc-flags.stats.get": (init: FetchOptions<operations["atc-flags.stats.get"]>) => client.GET("/v1/stats", init),
   } as const;
