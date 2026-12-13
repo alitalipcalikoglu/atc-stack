@@ -323,9 +323,9 @@ Every repository shares one version. A release runs locally in three resumable s
 kept in `.release/v<version>.json` (untracked), so a failed step can simply be run again.
 
 1. Write the release notes to `releases/v<version>.md`.
-2. `npm run release:prepare -- <version>`: requires a version above the supported one; checks that
-   all 22 repositories are clean and in sync on `main`; runs every repository's gate (`npm ci`,
-   tests, typecheck, `npm audit --omit=dev`; the stack suite with `STACK_INTEGRATION=1`) before
+2. `npm run release:prepare -- <version>`: requires a version above the supported one and
+   checks that all 22 repositories are clean and in sync on `main`; runs every repository's gate
+   (`npm ci`, tests, typecheck, `npm audit --omit=dev`; the stack suite with `STACK_INTEGRATION=1`) before
    anything irreversible; then bumps `atc-service-core`, gates it again with the new lockfile, commits,
    tags and pushes it (the first irreversible step, and the earliest possible one: every service pins
    that tag); bumps every service to that tag and runs its gate; then writes the candidate
