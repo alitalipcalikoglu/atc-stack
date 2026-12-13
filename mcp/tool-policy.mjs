@@ -144,9 +144,10 @@ export const POLICY = {
     ],
   },
   'atc-scheduler': {
-    tools: ['atc-scheduler.jobs.list', 'atc-scheduler.jobs.get', 'atc-scheduler.jobs.listRuns', 'atc-scheduler.runs.list', 'atc-scheduler.runs.get', 'atc-scheduler.schedule.preview', 'atc-scheduler.stats.get', 'atc-scheduler.timezones.list', 'atc-scheduler.targetKeys.list', 'atc-scheduler.jobs.create', 'atc-scheduler.jobs.patch'],
+    tools: ['atc-scheduler.jobs.list', 'atc-scheduler.jobs.get', 'atc-scheduler.jobs.listRuns', 'atc-scheduler.runs.list', 'atc-scheduler.runs.get', 'atc-scheduler.schedule.preview', 'atc-scheduler.stats.get', 'atc-scheduler.timezones.list', 'atc-scheduler.targetKeys.list', 'atc-scheduler.pause.get', 'atc-scheduler.jobs.create', 'atc-scheduler.jobs.patch'],
     excluded: [
-      { ops: ['atc-scheduler.jobs.delete', 'atc-scheduler.runs.cancel'], reason: 'Irreversible.' },
+      { ops: ['atc-scheduler.jobs.delete', 'atc-scheduler.runs.cancel'], reason: 'Irreversible (a cancel now also aborts a call in flight).' },
+      { ops: ['atc-scheduler.pause.set', 'atc-scheduler.pause.clear'], reason: 'Pauses or resumes every job of the platform at once.' },
       { ops: ['atc-scheduler.jobs.run'], reason: 'Fires the job\'s HTTP call at once, outside its schedule.' },
     ],
   },

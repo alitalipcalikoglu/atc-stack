@@ -166,7 +166,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger a job manually
-         * @description Queues a new `pending` run immediately, regardless of the job's schedule or `enabled` bit. Refused with `409 RUN_ACTIVE` when the job already has a `pending`, `running` or `retrying` run — only one run may be in flight per job at a time.
+         * @description Queues a new `pending` run immediately, regardless of the job's schedule, its `enabled` bit or the service-wide pause (the run then waits for the resume). The job's `overlap` policy applies: `skip` refuses with `409 RUN_ACTIVE` while the job has a `pending`, `running` or `retrying` run; `queue` queues behind it; `replace` cancels the queued runs, asks the running one to stop and queues the new run.
          */
         post: operations["atc-scheduler.jobs.run"];
         delete?: never;
@@ -242,11 +242,39 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cancel a queued or retrying run
-         * @description Only `pending` and `retrying` runs can be cancelled. A `running` run (an attempt currently in flight) cannot be interrupted through this or any other HTTP route — cancelling it returns `409 RUN_NOT_CANCELLABLE`, as does cancelling a run already in a terminal state (`succeeded`, `failed`, `skipped`, `cancelled`).
+         * Cancel a run
+         * @description A `pending` or `retrying` run ends `cancelled` at once. A `running` run is asked to stop: the answer still shows `status: running` with `cancelRequested: true`, and the worker that owns the run aborts its HTTP call and records `cancelled` with error `cancelled by operator` (in the same process at once, from another process within one `HEARTBEAT_MS`); the run is not retried. A run already in a terminal state (`succeeded`, `failed`, `skipped`, `cancelled`) returns `409 RUN_NOT_CANCELLABLE`.
          */
         post: operations["atc-scheduler.runs.cancel"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pause-all state
+         * @description Whether the service-wide pause is set, since when, by which key and until when (`null` = until resumed by hand). `GET /v1/info` carries the same `paused` flag without a key.
+         */
+        get: operations["atc-scheduler.pause.get"];
+        put?: never;
+        /**
+         * Pause every scheduled firing (admin)
+         * @description While paused no job fires and no queued run is claimed, in every worker process sharing the database; calls already in flight finish normally and manual triggers still queue. Optional `until` (ISO 8601 with offset, at most 30 days ahead) lifts the pause by itself; without it the pause lasts until `DELETE /v1/pause`. On resume every job whose firing time passed by more than `MISFIRE_THRESHOLD_MS` follows its own `misfire` policy. Setting the pause again replaces `since`, `by` and `until`. Needs an `admin` key; audited as `atc-scheduler.pause.set`.
+         */
+        post: operations["atc-scheduler.pause.set"];
+        /**
+         * Resume (admin)
+         * @description Lifts the pause. Idempotent; `lifted` is the state that was in force, or `null` when nothing was paused. Audited as `atc-scheduler.pause.clear`.
+         */
+        delete: operations["atc-scheduler.pause.clear"];
         options?: never;
         head?: never;
         patch?: never;
@@ -338,7 +366,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_SCHEDULE`, `INVALID_TARGET`, `UNKNOWN_TARGET_KEY` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `JOB_NOT_FOUND`, `RUN_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `JOB_EXISTS`, `RUN_ACTIVE`, `RUN_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BODY_TOO_LARGE` (413); `RATE_LIMITED` (429). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_SCHEDULE`, `INVALID_TARGET`, `UNKNOWN_TARGET_KEY` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `JOB_NOT_FOUND`, `RUN_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_POLICY`, `INVALID_PAUSE` (400); `JOB_EXISTS`, `RUN_ACTIVE`, `RUN_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BODY_TOO_LARGE` (413); `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 /** @description Present only for `VALIDATION_FAILED` (array of Ajv findings); otherwise absent. */
@@ -377,10 +405,19 @@ export interface components {
              *       "cron-schedule",
              *       "one-off-schedule",
              *       "retry-backoff",
-             *       "http-target"
+             *       "http-target",
+             *       "misfire-policy",
+             *       "overlap-policy",
+             *       "concurrency-limit",
+             *       "jitter",
+             *       "auto-disable",
+             *       "cancel-in-flight",
+             *       "pause-all"
              *     ]
              */
             capabilities: string[];
+            /** @description Whether the service-wide pause (`POST /v1/pause`) is set right now. */
+            paused: boolean;
             /** @description Database schema version (`PRAGMA user_version`). */
             schemaVersion: number;
             /** @description Version of the installed `@atc-web/atc-service-core` package actually running. */
@@ -388,7 +425,7 @@ export interface components {
         };
         JobNameValue: string;
         /**
-         * @description The full run-status lattice for this service (7 values). `pending` -> `running` -> (`retrying` -> `running`)* -> one of `succeeded`/`failed`/`skipped`/`cancelled`. `running` is reached and left only by the worker's internal claim loop, never by any HTTP route. `skipped` is recorded when a scheduled firing lands while the previous run for that job is still active. This enum is confirmed distinct from webhook-out's 6-value delivery-status enum (which has no `skipped`).
+         * @description The full run-status lattice for this service (7 values). `pending` -> `running` -> (`retrying` -> `running`)* -> one of `succeeded`/`failed`/`skipped`/`cancelled`. `running` is reached and left only by the worker's internal claim loop, never by any HTTP route. `skipped` is recorded when a firing produced no call: the previous run was still active under `overlap: skip`, or a late firing was dropped under `misfire: skip`; `error` says which. `cancelled` is an operator's cancel (queued, retrying or in flight) or a run replaced under `overlap: replace`. This enum is confirmed distinct from webhook-out's 6-value delivery-status enum (which has no `skipped`).
          * @enum {string}
          */
         RunStatus: "pending" | "running" | "retrying" | "succeeded" | "failed" | "skipped" | "cancelled";
@@ -437,6 +474,38 @@ export interface components {
             /** @description Defaults to the server's `DEFAULT_TIMEOUT_MS`. Must be between 1000 and the server's `MAX_TIMEOUT_MS`, else `INVALID_TARGET`. */
             timeoutMs?: number;
             retry?: components["schemas"]["RetryPolicy"];
+            misfire?: components["schemas"]["MisfirePolicy"];
+            overlap?: components["schemas"]["OverlapPolicy"];
+            /** @description Runs of this job that may execute at once across every worker process (default 1 = one after another). Queued runs beyond it wait for a free slot. */
+            maxConcurrency?: number;
+            /** @description Minimum spacing between two scheduled firings in seconds (default 0 = the schedule's own). A schedule occurrence closer than this to the previous firing is skipped over. */
+            minIntervalSec?: number;
+            /** @description A random delay of 0..jitterSec seconds added to each scheduled firing so many jobs on the same cron do not hit their targets together (default 0). The schedule advances from the undelayed instant, so there is no drift. */
+            jitterSec?: number;
+            /** @description After this many consecutive `failed` runs the job disables itself (`enabled: false`, `disabledReason: failures`); 0 = never. Defaults to the server's `DEFAULT_DISABLE_AFTER_FAILURES`. A non-integer or out-of-range value is `INVALID_POLICY`. */
+            disableAfterFailures?: number;
+        };
+        /**
+         * @description What a late firing does — one whose time passed by more than the server's `MISFIRE_THRESHOLD_MS` (the worker was down or the service paused). `fire_now` (default): one run now, for the first missed occurrence. `skip`: a `skipped` run is recorded and the schedule moves on. `catch_up`: one `pending` run per missed occurrence, oldest first, up to the server's `MAX_CATCH_UP` (the rest are dropped and noted in the first run's `error`); catch-up runs always queue, `maxConcurrency` paces them.
+         * @enum {string}
+         */
+        MisfirePolicy: "fire_now" | "skip" | "catch_up";
+        /**
+         * @description What a firing (scheduled or manual) does while the job already has a `pending`, `running` or `retrying` run. `skip` (default): a `skipped` run is recorded (a manual trigger gets `409 RUN_ACTIVE`). `queue`: the run queues behind the active one and starts when `maxConcurrency` allows. `replace`: queued runs are cancelled (`replaced by a newer firing`), the running one is asked to stop (its worker aborts the call and records `cancelled`), and the new run queues.
+         * @enum {string}
+         */
+        OverlapPolicy: "skip" | "queue" | "replace";
+        PauseState: {
+            paused: boolean;
+            /** Format: date-time */
+            since: string | null;
+            /** @description The API key id that set the pause. */
+            by: string | null;
+            /**
+             * Format: date-time
+             * @description When the pause lifts by itself; `null` while paused by hand, and when not paused.
+             */
+            until: string | null;
         };
         /** @description All fields optional individually, but at least one must be given. */
         JobPatch: {
@@ -448,6 +517,16 @@ export interface components {
             targetKey?: string | null;
             timeoutMs?: number;
             retry?: components["schemas"]["RetryPolicy"];
+            misfire?: components["schemas"]["MisfirePolicy"];
+            overlap?: components["schemas"]["OverlapPolicy"];
+            /** @description Runs of this job that may execute at once across every worker process (default 1 = one after another). Queued runs beyond it wait for a free slot. */
+            maxConcurrency?: number;
+            /** @description Minimum spacing between two scheduled firings in seconds (default 0 = the schedule's own). A schedule occurrence closer than this to the previous firing is skipped over. */
+            minIntervalSec?: number;
+            /** @description A random delay of 0..jitterSec seconds added to each scheduled firing so many jobs on the same cron do not hit their targets together (default 0). The schedule advances from the undelayed instant, so there is no drift. */
+            jitterSec?: number;
+            /** @description After this many consecutive `failed` runs the job disables itself (`enabled: false`, `disabledReason: failures`); 0 = never. Defaults to the server's `DEFAULT_DISABLE_AFTER_FAILURES`. A non-integer or out-of-range value is `INVALID_POLICY`. */
+            disableAfterFailures?: number;
         };
         Job: {
             name: components["schemas"]["JobNameValue"];
@@ -459,9 +538,22 @@ export interface components {
             targetKey: string | null;
             timeoutMs: number;
             retry: components["schemas"]["RetryPolicy"];
+            misfire: components["schemas"]["MisfirePolicy"];
+            overlap: components["schemas"]["OverlapPolicy"];
+            maxConcurrency: number;
+            minIntervalSec: number;
+            jitterSec: number;
+            disableAfterFailures: number;
+            /** @description `failed` runs in a row since the last success; reset by a success or by enabling the job again. */
+            consecutiveFailures: number;
+            /**
+             * @description `failures` when the job disabled itself after `disableAfterFailures` consecutive failures; `null` otherwise (also for a job disabled by hand). Cleared when the job is enabled again.
+             * @enum {string|null}
+             */
+            disabledReason: "failures" | null;
             /**
              * Format: date-time
-             * @description `null` when the job is disabled or, for an `at` schedule, once it has fired.
+             * @description `null` when the job is disabled or, for an `at` schedule, once it has fired. Includes the job's jitter.
              */
             nextRunAt: string | null;
             /**
@@ -528,6 +620,8 @@ export interface components {
             attempts: components["schemas"]["Attempt"][];
             /** Format: date-time */
             createdAt: string;
+            /** @description `true` once an operator cancelled a `running` run (or `overlap: replace` superseded it) and its worker has not yet recorded the abort. */
+            cancelRequested: boolean;
         };
         RunList: {
             items: components["schemas"]["Run"][];
@@ -555,11 +649,15 @@ export interface components {
             nextCursor: null;
         };
         StatsResponse: {
+            /** @description Whether the service-wide pause is set. */
+            paused: boolean;
             jobs: {
                 total: number;
                 enabled: number;
                 /** @description Enabled jobs that currently have a `nextRunAt`. */
                 scheduled: number;
+                /** @description Jobs currently disabled by their own `disableAfterFailures` rule (`disabledReason: failures`). */
+                autoDisabled: number;
                 /**
                  * Format: date-time
                  * @description Earliest `nextRunAt` across all enabled, scheduled jobs; `null` when none.
@@ -585,12 +683,15 @@ export interface components {
                 inFlight: number;
                 /** @description Configured `WORKER_CONCURRENCY`. */
                 concurrency: number;
-                /** @description Process-local counters (`succeeded`/`failed`/`retried`/`skipped`) since this process started. `null` from an API-only process, which has no in-process `Worker` and therefore no such counters — by design, not an omission. */
+                /** @description Process-local counters (`succeeded`/`failed`/`retried`/`skipped`/`cancelled`/ `autoDisabled`) since this process started. `null` from an API-only process, which has no in-process `Worker` and therefore no such counters — by design, not an omission. */
                 sinceStart: null | {
                     succeeded: number;
                     failed: number;
                     retried: number;
                     skipped: number;
+                    cancelled: number;
+                    /** @description Jobs that disabled themselves after consecutive failures. */
+                    autoDisabled: number;
                 };
             };
         };
@@ -661,7 +762,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET` or `UNKNOWN_TARGET_KEY`. See each schema's description for exactly which rule produced which code. */
+        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET`, `INVALID_POLICY` or `UNKNOWN_TARGET_KEY`. See each schema's description for exactly which rule produced which code. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -755,7 +856,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The job already has a queued, running or retrying run; only one run may be in flight per job. */
+        /** @description The job's `overlap` policy is `skip` and it already has a queued, running or retrying run. */
         RunActive: {
             headers: {
                 [name: string]: unknown;
@@ -772,7 +873,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The run is not `pending` or `retrying` (including a `running` run, which cannot be interrupted). */
+        /** @description The run already ended (`succeeded`, `failed`, `skipped` or `cancelled`). */
         RunNotCancellable: {
             headers: {
                 [name: string]: unknown;
@@ -782,7 +883,24 @@ export interface components {
                  * @example {
                  *       "error": {
                  *         "code": "RUN_NOT_CANCELLABLE",
-                 *         "message": "run 42 is running; only pending and retrying runs can be cancelled"
+                 *         "message": "run 42 is succeeded; only pending, retrying and running runs can be cancelled"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `until` is not an ISO 8601 date-time with an offset, is in the past or more than 30 days ahead. */
+        PauseInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "INVALID_PAUSE",
+                 *         "message": "until must be in the future"
                  *       }
                  *     }
                  */
@@ -1220,7 +1338,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The cancelled run. */
+            /** @description The run as it is now (`cancelled`, or still `running` with `cancelRequested` set). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1235,6 +1353,85 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["RunNotFound"];
             409: components["responses"]["RunNotCancellable"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-scheduler.pause.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pause state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PauseState"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-scheduler.pause.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    until?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The pause is set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PauseState"];
+                };
+            };
+            400: components["responses"]["PauseInvalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-scheduler.pause.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Not paused any more. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PauseState"] & {
+                        lifted: components["schemas"]["PauseState"] | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };

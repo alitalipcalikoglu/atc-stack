@@ -19,7 +19,10 @@
     { "method": "GET", "path": "/v1/schedule/preview" },
     { "method": "GET", "path": "/v1/target-keys" },
     { "method": "GET", "path": "/v1/timezones" },
-    { "method": "GET", "path": "/v1/stats" }
+    { "method": "GET", "path": "/v1/stats" },
+    { "method": "GET", "path": "/v1/pause" },
+    { "method": "POST", "path": "/v1/pause" },
+    { "method": "DELETE", "path": "/v1/pause" }
   ],
   "exclusions": []
 }

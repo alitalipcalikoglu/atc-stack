@@ -280,6 +280,8 @@ export const SERVICES = [
 export const CONSOLE_ROLES = /** @type {Record<string, string>} */ ({
   'atc-audit': 'readwrite', // reads events and forwards its own log
   'atc-notify': 'admin', // sees the messages every other service sent, and retries them
+  'atc-scheduler': 'admin', // sets and lifts the pause-all switch (write would only manage jobs and runs)
+  'atc-flags': 'admin', // approves change requests (APPROVER_ROLE defaults to admin)
   'atc-queue': 'admin', // manages queues, purges and redrives dead letters
   'atc-backup': 'admin', // downloads, restores and deletes backups (write would only run, verify and drill)
   'atc-status': 'admin', // deletes monitors and windows and manages subscribers (write would only create, change and check)

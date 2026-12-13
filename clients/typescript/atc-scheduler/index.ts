@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-scheduler's openapi.yaml (19 total).
+ * One operationId-keyed method per operation in atc-scheduler's openapi.yaml (22 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -50,6 +50,9 @@ export function createClient(config: ClientConfig) {
     "atc-scheduler.jobs.run": (init: FetchOptions<operations["atc-scheduler.jobs.run"]>) => client.POST("/v1/jobs/{name}/run", init),
     "atc-scheduler.metrics.get": (init: FetchOptions<operations["atc-scheduler.metrics.get"]>) => client.GET("/metrics", init),
     "atc-scheduler.openapi": (init: FetchOptions<operations["atc-scheduler.openapi"]>) => client.GET("/openapi.yaml", init),
+    "atc-scheduler.pause.clear": (init: FetchOptions<operations["atc-scheduler.pause.clear"]>) => client.DELETE("/v1/pause", init),
+    "atc-scheduler.pause.get": (init: FetchOptions<operations["atc-scheduler.pause.get"]>) => client.GET("/v1/pause", init),
+    "atc-scheduler.pause.set": (init: FetchOptions<operations["atc-scheduler.pause.set"]>) => client.POST("/v1/pause", init),
     "atc-scheduler.ready.get": (init: FetchOptions<operations["atc-scheduler.ready.get"]>) => client.GET("/ready", init),
     "atc-scheduler.runs.cancel": (init: FetchOptions<operations["atc-scheduler.runs.cancel"]>) => client.POST("/v1/runs/{id}/cancel", init),
     "atc-scheduler.runs.get": (init: FetchOptions<operations["atc-scheduler.runs.get"]>) => client.GET("/v1/runs/{id}", init),

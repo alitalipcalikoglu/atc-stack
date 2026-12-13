@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 713,
+  "totalOperations": 716,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -6812,6 +6812,37 @@
     },
     {
       "service": "atc-scheduler",
+      "operationId": "atc-scheduler.pause.clear",
+      "method": "DELETE",
+      "path": "/v1/pause",
+      "flags": [
+        "DESTRUCTIVE",
+        "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-scheduler",
+      "operationId": "atc-scheduler.pause.get",
+      "method": "GET",
+      "path": "/v1/pause",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-scheduler",
+      "operationId": "atc-scheduler.pause.set",
+      "method": "POST",
+      "path": "/v1/pause",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-scheduler",
       "operationId": "atc-scheduler.ready.get",
       "method": "GET",
       "path": "/ready",
@@ -8478,6 +8509,7 @@
         "atc-scheduler.stats.get",
         "atc-scheduler.timezones.list",
         "atc-scheduler.targetKeys.list",
+        "atc-scheduler.pause.get",
         "atc-scheduler.jobs.create",
         "atc-scheduler.jobs.patch"
       ],
@@ -8487,7 +8519,14 @@
             "atc-scheduler.jobs.delete",
             "atc-scheduler.runs.cancel"
           ],
-          "reason": "Irreversible."
+          "reason": "Irreversible (a cancel now also aborts a call in flight)."
+        },
+        {
+          "ops": [
+            "atc-scheduler.pause.set",
+            "atc-scheduler.pause.clear"
+          ],
+          "reason": "Pauses or resumes every job of the platform at once."
         },
         {
           "ops": [
