@@ -1,5 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BACKUP_TREES, DATA_FILES, SERVICES } from './manifest.js';
 import { SetupContext } from './setup-context.js';
 
@@ -96,6 +98,22 @@ export class Compose {
     return m ? `/sources/${m[1]}/${m[2]}` : `/sources/${id}`;
   }
 
+  /**
+   * Seconds `docker stop` waits before SIGKILL: the service's own PM2 `kill_timeout` from its
+   * committed `ecosystem.config.cjs` (derived there from the service's real config ceilings),
+   * rounded up to whole seconds, so compose never keeps a stale copy of that budget.
+   * @param {string} id
+   */
+  stopGraceSeconds(id) {
+    const dir = join(this.root, id);
+    const req = createRequire(pathToFileURL(join(dir, 'package.json')).href);
+    const path = join(dir, 'ecosystem.config.cjs');
+    delete req.cache[req.resolve(path)]; // the file currently on disk, never a stale require() cache entry
+    const ms = /** @type {{ apps: { kill_timeout?: number }[] }} */ (req(path)).apps[0]?.kill_timeout;
+    if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) throw new Error(`${id}: ecosystem.config.cjs has no kill_timeout`);
+    return Math.ceil(ms / 1000);
+  }
+
   /** Database files present in `atc-geo/mmdb` (empty without a city database). */
   geoDatabases() {
     const dir = join(this.root, 'atc-geo', 'mmdb');
@@ -130,7 +148,7 @@ export class Compose {
         ...(Compose.PUBLISHED.includes(s.id) ? { ports: [`127.0.0.1:${s.port + this.portOffset}:${s.port}`] } : {}),
         ...(mounts.length ? { volumes: mounts } : {}),
         ...(Compose.dependsOn(s.id) ? { depends_on: Compose.dependsOn(s.id) } : {}),
-        stop_grace_period: '35s',
+        stop_grace_period: `${this.stopGraceSeconds(s.id)}s`,
       };
     }
     return { name: 'atc-web', services, volumes };

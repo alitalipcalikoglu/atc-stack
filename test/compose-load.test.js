@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Compose } from '../src/compose.js';
 import { LoadTest } from '../src/load-test.js';
 import { SERVICES } from '../src/manifest.js';
@@ -23,6 +24,11 @@ test('compose: every service from its Dockerfile, container URLs, image paths, p
     assert.match(yml, /"127\.0\.0\.1:13000:3000"/);
     assert.match(yml, /atc-auth\/keys:\/keys:ro/);
     assert.match(yml, /"atc-queue-data:\/sources\/atc-queue"/);
+    for (const s of SERVICES) {
+      // Each container's stop budget is the service's own PM2 kill_timeout, never one shared constant.
+      const ms = /** @type {{ apps: { kill_timeout: number }[] }} */ (createRequire(pathToFileURL(join(workspace, s.id, 'package.json')).href)(join(workspace, s.id, 'ecosystem.config.cjs'))).apps[0].kill_timeout;
+      assert.match(yml, new RegExp(`  ${s.id}:\\n(?:    .*\\n)*?    stop_grace_period: "?${Math.ceil(ms / 1000)}s"?\\n`), `${s.id}: stop_grace_period from kill_timeout ${ms}`);
+    }
     assert.equal(yml.includes('REPLACE_WITH') || /[0-9a-f]{64}/.test(yml), false, 'no secrets in the compose file');
     const env = (/** @type {string} */ id) => Object.fromEntries(readFileSync(join(out, 'compose', 'env', `${id}.env`), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
     for (const s of SERVICES) {
