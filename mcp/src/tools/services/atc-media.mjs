@@ -8,14 +8,18 @@ export const TOOLS = [
   operationTool({
     service: "atc-media",
     operation: "atc-media.files.list",
-    description: "List files owned by the calling API key. Admin keys (`ADMIN_KEYS`) list every key's files, optionally narrowed with `owner`; other keys always see only their own and `owner` is ignored. Keyset pagination, newest first. `nextCursor` is an opaque, base64url-encoded `<createdAt>:<id>` token; pass it back as `cursor` to fetch the next page. `null` means no further pages. Read-only.",
+    description: "List files owned by the calling API key. Admin keys (`ADMIN_KEYS`) list every key's files, optionally narrowed with `owner`; other keys always see only their own and `owner` is ignored. Keyset pagination, newest first. `nextCursor` is an opaque, base64url-encoded `<createdAt>:<id>` token; pass it back as `cursor` to fetch the next page. `null` means no further pages. The filters (`q`, `mime`, `sha256`, `tag`, `deleted`, `owner`) combine and are kept across…. Read-only.",
     input: {
+      q: z.string().min(1).max(120).describe("Case-insensitive substring of the file name (`hero` finds `Hero Banner.png`). `%` and `_` are literal.").optional(),
+      mime: z.string().max(100).regex(new RegExp("^[a-z]+/[a-z0-9.+-]+$", 'u')).describe("Exact sniffed type, e.g. `application/pdf`.").optional(),
+      sha256: z.string().regex(new RegExp("^[0-9a-f]{64}$", 'u')).describe("Exact content hash; every file sharing these bytes.").optional(),
+      tag: z.string().min(1).max(40).regex(new RegExp("^[^\\s,\\p{C}][^,\\p{C}]{0,39}$", 'u')).describe("A free-form label; no leading whitespace, no commas, no control characters. Compared exactly.").describe("Files carrying this tag (exact match).").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 20.").optional(),
       cursor: z.string().max(128).describe("Opaque `nextCursor` value from a previous page.").optional(),
       owner: z.string().regex(new RegExp("^[A-Za-z0-9_.-]{1,64}$", 'u')).describe("Admin keys only — list this key id's files.").optional(),
       deleted: z.enum(["true", "false"]).describe("`true` lists the trash (soft-deleted files not yet purged; `deletedAt` set, `urls` null) instead of the live files.").optional(),
     },
-    map: {"query":{"limit":"limit","cursor":"cursor","owner":"owner","deleted":"deleted"},"body":"none"},
+    map: {"query":{"q":"q","mime":"mime","sha256":"sha256","tag":"tag","limit":"limit","cursor":"cursor","owner":"owner","deleted":"deleted"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({

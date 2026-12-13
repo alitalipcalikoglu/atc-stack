@@ -151,6 +151,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.equal(env('atc-notify').SMTP_URL, 'json:');
   assert.deepEqual([env('atc-notify').MEDIA_URL.endsWith(':3003'), env('atc-notify').MEDIA_API_KEY, keys('atc-media', 'MEDIA_API_KEYS')['atc-notify'].role, env('atc-notify').WEBHOOK_OUT_API_KEY, keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-notify'].role],
     [true, keys('atc-media', 'MEDIA_API_KEYS')['atc-notify'].secret, 'read', keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-notify'].secret, 'publish'], 'notify fetches attachments with a read key and publishes delivery events');
+  assert.deepEqual([env('atc-media').WEBHOOK_OUT_URL.endsWith(':3009'), env('atc-media').WEBHOOK_OUT_API_KEY, keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-media'].role], [true, keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-media'].secret, 'publish'], 'media publishes file events');
   assert.deepEqual([env('atc-scheduler').TARGET_ALLOW_PRIVATE, env('atc-scheduler').TARGET_ALLOWED_HOSTS, env('atc-webhook-out').TARGET_ALLOW_HTTP], ['true', '127.0.0.1,localhost', 'true']);
   assert.equal(env('atc-notify').HOST, '127.0.0.1');
   // Console services.json and gateway routes.

@@ -84,7 +84,8 @@ export const SERVICES = [
   {
     id: 'atc-media', port: 3003, keysVar: 'MEDIA_API_KEYS',
     env: (c) => ({
-      ...auditEnv(c, 'atc-media'), PUBLIC_BASE_URL: c.publicUrl('atc-media'), SIGNING_SECRET: c.secret('atc-media', 'SIGNING_SECRET'), CORS_ORIGINS: c.keep('atc-media', 'CORS_ORIGINS', c.url('atc-gateway')),
+      ...auditEnv(c, 'atc-media'), ...eventsEnv(c, 'atc-media'), // file events: file.created|updated|deleted|restored|purged
+      PUBLIC_BASE_URL: c.publicUrl('atc-media'), SIGNING_SECRET: c.secret('atc-media', 'SIGNING_SECRET'), CORS_ORIGINS: c.keep('atc-media', 'CORS_ORIGINS', c.url('atc-gateway')),
       // Database backups (atc-backup) are far larger than the default upload limit.
       KEY_MAX_UPLOAD_BYTES: 'atc-backup:1073741824,atc-export:268435456',
       ADMIN_KEYS: 'atc-console,atc-notify', // the console browses every key's files and the virus quarantine; notify (a read key) fetches any caller's attachments

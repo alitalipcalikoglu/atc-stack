@@ -118,7 +118,8 @@ export interface paths {
          *
          *     Keyset pagination, newest first. `nextCursor` is an opaque, base64url-encoded
          *     `<createdAt>:<id>` token; pass it back as `cursor` to fetch the next page. `null` means no
-         *     further pages.
+         *     further pages. The filters (`q`, `mime`, `sha256`, `tag`, `deleted`, `owner`) combine and
+         *     are kept across pages when the same ones are sent with the cursor.
          */
         get: operations["atc-media.files.list"];
         /**
@@ -166,15 +167,24 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Soft-delete a file
+         * Soft-delete a file, or purge it at once with `permanent=true`
          * @description Marks the file deleted; it stops appearing in `GET /v1/files`/`GET /v1/files/{id}` and its
          *     delivery route immediately. Bytes are only physically purged after `DELETE_GRACE_DAYS`
-         *     (default 7). Reversible within that window via `POST /v1/files/{id}/restore`.
+         *     (default 7). Reversible within that window via `POST /v1/files/{id}/restore`; the file is
+         *     listed by `GET /v1/files?deleted=true` until then.
+         *
+         *     `permanent=true` (admin keys only, `403 FORBIDDEN` otherwise) removes the row, its tags
+         *     and — unless another file shares the same bytes — the object and every variant right now.
+         *     It works on live files and on files already in the trash, cannot be undone, and is audited
+         *     as `atc-media.file.purge` instead of `atc-media.file.delete`.
          */
         delete: operations["atc-media.files.delete"];
         options?: never;
         head?: never;
-        /** Update a file's visibility and/or name */
+        /**
+         * Update a file's visibility, name and/or tags
+         * @description `tags` replaces the whole set; `[]` clears it.
+         */
         patch: operations["atc-media.files.patch"];
         trace?: never;
     };
@@ -234,6 +244,14 @@ export interface paths {
          *     `PUT /v1/uploads/{token}`. The ticket is consumed exactly once, on the first successful or
          *     failed upload attempt against it (a failed attempt releases it for retry); it always
          *     expires after `UPLOAD_TICKET_TTL_SEC` (default 900s) regardless of use.
+         *
+         *     With `totalBytes` the ticket is a **chunked, resumable session** instead: the answer carries
+         *     `chunked: { totalBytes, chunkSize, chunkCount }`, the client sends every chunk to
+         *     `PUT /v1/uploads/{token}/chunks/{index}` (in any order, in parallel, re-sending any that
+         *     failed) and finishes with `POST /v1/uploads/{token}/complete`. The key's upload limit and
+         *     storage quota are checked against `totalBytes` here, before a single byte arrives
+         *     (`400 INVALID_ARGUMENT`, `507 QUOTA_EXCEEDED`). A session stays open for
+         *     `UPLOAD_TTL_MINUTES` (default 60); chunks of an expired session are removed by maintenance.
          *
          *     Note: the plaintext ticket token is forwarded, unhashed, into this action's own audit
          *     event (`target.id`) — unlike every other credential in this service (API keys, and the
@@ -295,7 +313,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Where a chunked upload session stands
+         * @description Ticket-only auth, like the `PUT`. Lists the chunk indexes received so far so a client that
+         *     lost track (page reload, network drop) resumes with the missing ones instead of starting
+         *     over. `complete` is true once every index `0..chunkCount-1` has arrived.
+         */
+        get: operations["atc-media.uploads.status"];
         /**
          * Upload against a single-use ticket
          * @description Ticket-only auth: **no `Authorization` header is sent or checked on this route at all** —
@@ -314,6 +338,60 @@ export interface paths {
          */
         put: operations["atc-media.files.uploadTicketed"];
         post?: never;
+        /**
+         * Abort a chunked upload session
+         * @description Removes the chunks received so far at once instead of at expiry, and the session with them. Ticket-only auth.
+         */
+        delete: operations["atc-media.uploads.abort"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/uploads/{token}/chunks/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send one chunk of a chunked upload session
+         * @description Raw body, ticket-only auth. Every chunk but the last must be exactly `chunkSize` bytes; the
+         *     last one is the remainder (`totalBytes - chunkSize * (chunkCount - 1)`). Chunks may arrive
+         *     in any order and in parallel; re-sending an index replaces the earlier chunk, so a lost
+         *     response is simply retried. An optional `X-Chunk-Sha256` header is verified before the
+         *     chunk counts as received. A chunk of the wrong length is refused with a clean
+         *     `400 CHUNK_SIZE_MISMATCH` (the excess is drained up to 1 MiB past the limit, then the
+         *     stream is cut).
+         */
+        put: operations["atc-media.uploads.chunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/uploads/{token}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assemble a chunked upload session into a file
+         * @description Ticket-only auth. Streams the chunks in order through the same pipeline as a direct upload:
+         *     type sniffing, the ticket's `allowedTypes`, virus scan, image normalisation, quota. On
+         *     success the session is consumed and its chunks removed; on failure the ticket is released
+         *     and the chunks stay until the session expires, so a transient `SCAN_UNAVAILABLE` is simply
+         *     retried. Same `name`/`X-File-Name` resolution as the single `PUT`.
+         */
+        post: operations["atc-media.uploads.complete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -399,7 +477,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the key's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE`, `NOT_CHUNKED`, `CHUNK_SIZE_MISMATCH`, `CHUNK_CHECKSUM_MISMATCH` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `UPLOAD_INCOMPLETE` (409); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the key's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
                 code: string;
                 message: string;
                 /**
@@ -415,6 +493,10 @@ export interface components {
         /** @enum {string} */
         Visibility: "public" | "private";
         FileName: string;
+        /** @description A free-form label; no leading whitespace, no commas, no control characters. Compared exactly. */
+        Tag: string;
+        /** @description Sorted, without duplicates, on every file response. */
+        Tags: components["schemas"]["Tag"][];
         SignedUrl: {
             /** Format: uri */
             url: string;
@@ -458,6 +540,7 @@ export interface components {
             visibility: components["schemas"]["Visibility"];
             /** @description Id of the API key that owns the file. */
             owner: string;
+            tags: components["schemas"]["Tags"];
             /** Format: date-time */
             createdAt: string;
             /**
@@ -489,6 +572,8 @@ export interface components {
         FilePatchBody: {
             visibility?: components["schemas"]["Visibility"];
             name?: components["schemas"]["FileName"];
+            /** @description Replaces the whole set; `[]` clears it. */
+            tags?: components["schemas"]["Tags"];
         };
         TicketCreateBody: {
             /** @description Defaults to `private` when omitted. */
@@ -499,6 +584,12 @@ export interface components {
             allowedTypes?: string[];
             /** @description Pre-set display filename for the eventual upload; overridable by the browser's own `name`/`X-File-Name` at upload time. */
             name?: components["schemas"]["FileName"];
+            /** @description Tags of the eventual file. */
+            tags?: components["schemas"]["Tags"];
+            /** @description Makes the ticket a chunked session of exactly this many bytes (`1..MAX_UPLOAD_BYTES` of the key; must fit the key's quota). */
+            totalBytes?: number;
+            /** @description Bytes per chunk, `1..MAX_CHUNK_BYTES` (default `MAX_CHUNK_BYTES`, 8 MiB); clamped to `totalBytes`. Only with `totalBytes`. */
+            chunkSize?: number;
         };
         UploadTicket: {
             /** @description Single-use credential; also the `{token}` path segment for `PUT /v1/uploads/{token}`. */
@@ -514,6 +605,26 @@ export interface components {
             allowedTypes: string[];
             /** @enum {string} */
             method: "PUT";
+            /** @description The chunk plan of a chunked session; `null` for a plain single-`PUT` ticket. */
+            chunked?: {
+                totalBytes: number;
+                chunkSize: number;
+                chunkCount: number;
+            } | null;
+        };
+        ChunkedUpload: {
+            totalBytes: number;
+            chunkSize: number;
+            chunkCount: number;
+            /** @description Chunk indexes stored so far, ascending. */
+            received: number[];
+            /** @description Every index has arrived; `POST …/complete` will assemble. */
+            complete: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            visibility: components["schemas"]["Visibility"];
+            name: string | null;
+            tags: components["schemas"]["Tags"];
         };
     };
     responses: {
@@ -572,6 +683,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description `INVALID_TICKET` — the ticket is unknown, already used, aborted or expired. This route never checks `Authorization`. */
+        InvalidTicket: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description `FORBIDDEN` — this API key is not in `ADMIN_KEYS`. */
         Forbidden: {
             headers: {
@@ -610,6 +730,10 @@ export interface components {
          *     given.
          */
         UploadName: components["schemas"]["FileName"];
+        /** @description Comma separated tags for the new file (`hero,campaign-2026`); at most 20, each 1..40 characters without commas. */
+        UploadTags: string;
+        /** @description The upload ticket, exactly as returned by `POST /v1/uploads`. */
+        UploadToken: string;
         /**
          * @description Fallback filename source, used only when the `name` query parameter is absent.
          *     URL-decoded if possible, used raw otherwise.
@@ -777,6 +901,14 @@ export interface operations {
     "atc-media.files.list": {
         parameters: {
             query?: {
+                /** @description Case-insensitive substring of the file name (`hero` finds `Hero Banner.png`). `%` and `_` are literal. */
+                q?: string;
+                /** @description Exact sniffed type, e.g. `application/pdf`. */
+                mime?: string;
+                /** @description Exact content hash; every file sharing these bytes. */
+                sha256?: string;
+                /** @description Files carrying this tag (exact match). */
+                tag?: components["schemas"]["Tag"];
                 /** @description Page size, 1-100. Default 20. */
                 limit?: string;
                 /** @description Opaque `nextCursor` value from a previous page. */
@@ -829,6 +961,8 @@ export interface operations {
                  *     given.
                  */
                 name?: components["parameters"]["UploadName"];
+                /** @description Comma separated tags for the new file (`hero,campaign-2026`); at most 20, each 1..40 characters without commas. */
+                tags?: components["parameters"]["UploadTags"];
             };
             header?: {
                 /**
@@ -860,9 +994,9 @@ export interface operations {
                 };
             };
             /**
-             * @description `VALIDATION_FAILED` (malformed `visibility`/`name` query parameter) — or, from the
-             *     upload stream itself: `EMPTY` (zero-byte body) or `STREAM_ERROR` (the request stream
-             *     errored or was aborted partway through).
+             * @description `VALIDATION_FAILED` (malformed `visibility`/`name`/`tags` query parameter), `INVALID_ARGUMENT`
+             *     (a tag outside its shape or more than 20) — or, from the upload stream itself: `EMPTY`
+             *     (zero-byte body) or `STREAM_ERROR` (the request stream errored or was aborted partway through).
              */
             400: {
                 headers: {
@@ -917,7 +1051,10 @@ export interface operations {
     };
     "atc-media.files.delete": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `true`: hard delete now (admin keys). Default `false`: soft delete with the grace period. */
+                permanent?: "true" | "false";
+            };
             header?: never;
             path: {
                 id: components["parameters"]["FileId"];
@@ -926,15 +1063,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Soft-deleted. */
+            /** @description Soft-deleted, or purged when `permanent=true`. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description `VALIDATION_FAILED` — `permanent` is neither `true` nor `false`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
-            /** @description `NOT_FOUND` — file does not exist, is already soft-deleted, or is owned by a different API key. */
+            403: components["responses"]["Forbidden"];
+            /** @description `NOT_FOUND` — file does not exist, is already soft-deleted (plain delete), or is owned by a different API key. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -972,7 +1119,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `VALIDATION_FAILED` — empty body, or a `visibility`/`name` value outside its allowed shape. */
+            /** @description `VALIDATION_FAILED` — empty body, or a `visibility`/`name`/`tags` value outside its allowed shape; `INVALID_ARGUMENT` — more than 20 tags. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1103,8 +1250,9 @@ export interface operations {
                 };
             };
             /**
-             * @description `VALIDATION_FAILED` (malformed body) or `INVALID_ARGUMENT` (`maxBytes` outside
-             *     `1..MAX_UPLOAD_BYTES`, or `allowedTypes` includes a type this service does not itself
+             * @description `VALIDATION_FAILED` (malformed body) or `INVALID_ARGUMENT` (`maxBytes`/`totalBytes` outside
+             *     `1..MAX_UPLOAD_BYTES`, `chunkSize` outside `1..MAX_CHUNK_BYTES` or without `totalBytes`, more
+             *     than 10 000 chunks, a bad tag, or `allowedTypes` includes a type this service does not itself
              *     allow via `ALLOWED_TYPES`).
              */
             400: {
@@ -1117,6 +1265,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
+            /** @description `QUOTA_EXCEEDED` — the key's quota is used up, or a chunked session of `totalBytes` would not fit in it. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-media.quarantine.list": {
@@ -1189,6 +1346,41 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-media.uploads.status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload ticket, exactly as returned by `POST /v1/uploads`. */
+                token: components["parameters"]["UploadToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        upload: components["schemas"]["ChunkedUpload"];
+                    };
+                };
+            };
+            /** @description `NOT_CHUNKED` — the ticket is a plain single-`PUT` ticket. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["InvalidTicket"];
         };
     };
     "atc-media.files.uploadTicketed": {
@@ -1271,6 +1463,158 @@ export interface operations {
             415: components["responses"]["UnsupportedType"];
             422: components["responses"]["InvalidImage"];
             503: components["responses"]["ScanUnavailable"];
+        };
+    };
+    "atc-media.uploads.abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload ticket, exactly as returned by `POST /v1/uploads`. */
+                token: components["parameters"]["UploadToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aborted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `NOT_CHUNKED` — the ticket is a plain single-`PUT` ticket. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["InvalidTicket"];
+        };
+    };
+    "atc-media.uploads.chunk": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Hex sha256 of this chunk's bytes; the chunk is refused when it does not match. */
+                "X-Chunk-Sha256"?: string;
+            };
+            path: {
+                /** @description The upload ticket, exactly as returned by `POST /v1/uploads`. */
+                token: components["parameters"]["UploadToken"];
+                /** @description `0..chunkCount-1`. */
+                index: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "*/*": string;
+            };
+        };
+        responses: {
+            /** @description Chunk stored; the session with the updated `received` list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        upload: components["schemas"]["ChunkedUpload"];
+                    };
+                };
+            };
+            /**
+             * @description `CHUNK_SIZE_MISMATCH` (wrong length; `details.expectedBytes`), `CHUNK_CHECKSUM_MISMATCH`
+             *     (`X-Chunk-Sha256` did not match; `details.sha256` is what arrived), `INVALID_ARGUMENT`
+             *     (index past `chunkCount`, malformed header), `NOT_CHUNKED`, `EMPTY`, `STREAM_ERROR`.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["InvalidTicket"];
+        };
+    };
+    "atc-media.uploads.complete": {
+        parameters: {
+            query?: {
+                /**
+                 * @description Display filename, 1-255 characters. Takes precedence over the `X-File-Name` header when
+                 *     both are given. Sanitised server-side and its extension is always re-derived from the
+                 *     sniffed type; a generic `file.<ext>` name is used if neither `name` nor `X-File-Name` is
+                 *     given.
+                 */
+                name?: components["parameters"]["UploadName"];
+            };
+            header?: {
+                /**
+                 * @description Fallback filename source, used only when the `name` query parameter is absent.
+                 *     URL-decoded if possible, used raw otherwise.
+                 */
+                "X-File-Name"?: components["parameters"]["XFileName"];
+            };
+            path: {
+                /** @description The upload ticket, exactly as returned by `POST /v1/uploads`. */
+                token: components["parameters"]["UploadToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File stored (or deduplicated against existing identical content). */
+            201: {
+                headers: {
+                    /** @description `/v1/files/{id}` of the stored file. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: components["schemas"]["FileView"];
+                    };
+                };
+            };
+            /** @description `NOT_CHUNKED`, `VALIDATION_FAILED` (malformed `name`), `EMPTY`, `STREAM_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["InvalidTicket"];
+            /** @description `UPLOAD_INCOMPLETE` — chunks are still missing; `details.missing` lists up to 100 indexes. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["InvalidImage"];
+            503: components["responses"]["ScanUnavailable"];
+            /** @description `QUOTA_EXCEEDED` / `STORAGE_FULL`. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-media.files.deliver": {
