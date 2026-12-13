@@ -44,7 +44,7 @@ function harness(f, overrides = {}) {
   const calls = /** @type {{ setup: any[], up: any[], wait: number[] }} */ ({ setup: [], up: [], wait: [] });
   const stack = {
     setup: async (/** @type {any} */ o) => { calls.setup.push(o); return { admin: { created: false } }; },
-    up: async (/** @type {any} */ o) => { calls.up.push(o); return []; },
+    up: async (/** @type {any} */ o) => { calls.up.push(o); return { rows: [], failed: [], ok: true }; },
     waitReady: async (/** @type {number} */ timeout) => { calls.wait.push(timeout); return [{ id: f.id, ok: true }]; },
     ...overrides.stack,
   };
@@ -217,6 +217,12 @@ test('dependency, setup, startup, and readiness failures are phase-aware', async
     const { installer } = harness(f, { exec, stack: { up: async () => { throw new Error('start broke'); } } });
     await assert.rejects(installer.install(), /\[START\] start broke/);
   });
+  await t.test('startup: a service PM2 could not start or whose port a foreign process holds', async () => {
+    const f = fixture();
+    const exec = /** @type {Exec} */ (async (cwd, argv, options) => argv[0] === 'pm2' ? { code: 0, out: '5' } : Stack.exec(cwd, argv, options));
+    const { installer } = harness(f, { exec, stack: { up: async () => ({ rows: [], failed: [f.id], ok: false }) } });
+    await assert.rejects(installer.install(), new RegExp(`\\[START\\] ${f.id} did not start under PM2`));
+  });
   await t.test('readiness', async () => {
     const f = fixture();
     const exec = /** @type {Exec} */ (async (cwd, argv, options) => argv[0] === 'pm2' ? { code: 0, out: '5' } : Stack.exec(cwd, argv, options));
@@ -236,7 +242,7 @@ test('--no-start skips PM2 and --split-workers is forwarded when starting', asyn
   await installer.install({ ref: 'main', start: false, splitWorkers: true });
   assert.equal(pm2Checks, 0);
   await installer.install({ ref: 'main', splitWorkers: true });
-  assert.deepEqual(calls.up.at(-1), { splitWorkers: true });
+  assert.deepEqual(calls.up.at(-1), { splitWorkers: true, readyTimeoutMs: 0 });
   assert.equal(pm2Checks, 1);
 });
 

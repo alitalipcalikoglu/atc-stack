@@ -171,11 +171,10 @@ test('up({}) (no --split-workers): every service, including the three split-capa
     root,
     exec: async (cwd, argv) => { calls.push(argv); return { code: 0, out: '' }; },
     fetch: async () => { throw new Error('unreachable in this test'); },
+    probePort: async () => false,
   });
-  // status() (called at the end of up()) polls /ready over fetch; short-circuit by overriding it,
-  // not relevant to what this test asserts (the exact argv passed to pm2 per service).
-  stack.status = async () => [];
-  await stack.up();
+  // up() ends by waiting for /ready over fetch; a zero budget skips that, it is not what this test asserts (the exact argv passed to pm2 per service).
+  await stack.up({ readyTimeoutMs: 0 });
   const pm2StartCalls = calls.filter((a) => a[0] === 'pm2' && a[1] === 'startOrRestart');
   assert.equal(pm2StartCalls.length, SERVICES.length);
   for (const call of pm2StartCalls) assert.equal(call[2], 'ecosystem.config.cjs', `without --split-workers every service (including split-capable ones) uses the plain file: ${JSON.stringify(call)}`);
@@ -186,9 +185,9 @@ test('up({ splitWorkers: true }): split-capable services start the generated spl
   const stack = new Stack({
     root,
     exec: async (cwd, argv) => { calls.push(argv); return { code: 0, out: '' }; },
+    probePort: async () => false,
   });
-  stack.status = async () => [];
-  await stack.up({ splitWorkers: true });
+  await stack.up({ splitWorkers: true, readyTimeoutMs: 0 });
   const pm2StartCalls = calls.filter((a) => a[0] === 'pm2' && a[1] === 'startOrRestart');
   assert.equal(pm2StartCalls.length, SERVICES.length);
   for (let i = 0; i < SERVICES.length; i++) {

@@ -93,11 +93,13 @@ export class Installer {
 
     let ready = 0;
     if (start) {
+      let started;
       try {
-        await this.stack.up({ splitWorkers });
+        started = await this.stack.up({ splitWorkers, readyTimeoutMs: 0 });
       } catch (error) {
         throw this.#phaseError('START', error);
       }
+      if (started?.failed?.length) throw new InstallError('START', `${started.failed.join(', ')} did not start under PM2 (a port in use by a foreign process, or a failed pm2 startOrRestart). Inspect "pm2 logs" and "atc-stack doctor", then rerun.`);
       let rows;
       try {
         rows = await this.stack.waitReady(readinessTimeoutMs);

@@ -49,7 +49,7 @@ export class Cli {
     const { command, flags, positional } = Cli.parse(argv);
     const stackDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
     const root = resolve(String(flags.root ?? resolve(stackDir, '..')));
-    const stack = new Stack({ root, stackDir });
+    const stack = new Stack({ root, stackDir, ...(flags.json ? { log: () => {} } : {}) });
     switch (command) {
       case 'install:all': {
         const r = await stack.installAll({
@@ -79,11 +79,19 @@ export class Cli {
         console.log('\nnext: "npm run dev" (this terminal) or "npm run up" (PM2)');
         return 0;
       }
-      case 'up': await stack.up({ splitWorkers: flags['split-workers'] === true }); return 0;
+      case 'up': {
+        const r = await stack.up({ splitWorkers: flags['split-workers'] === true });
+        if (!r.ok) {
+          const notReady = r.rows.filter((row) => !row.ok && !r.failed.includes(row.id)).map((row) => row.id);
+          console.error(`\nup: ${[r.failed.length ? `not started: ${r.failed.join(', ')}` : '', notReady.length ? `not ready: ${notReady.join(', ')}` : ''].filter(Boolean).join('; ')}. Inspect "pm2 logs <id>" and "atc-stack doctor".`);
+        }
+        return r.ok ? 0 : 1;
+      }
       case 'down': await stack.down({ splitWorkers: flags['split-workers'] === true }); return 0;
       case 'status': {
-        if (flags.matrix) { const rows = await stack.matrix(); return rows.every((r) => r.ok) ? 0 : 1; }
-        const rows = await stack.status(); return rows.every((r) => r.ok) ? 0 : 1;
+        const rows = flags.matrix ? await stack.matrix() : await stack.status();
+        if (flags.json) console.log(JSON.stringify(rows, null, 2));
+        return rows.every((r) => r.ok) ? 0 : 1;
       }
       case 'dev': await stack.dev(); return 0;
       case 'backup': {

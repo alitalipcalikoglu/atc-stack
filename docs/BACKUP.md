@@ -75,9 +75,17 @@ actual bytes exist in exactly one place in a snapshot: its own file, under that 
 ## Restore flow
 
 `stack restore <snapshot-dir> [--service <id>]` (default: every service the manifest covers).
-`Stack#restore` (`stack.js:285-309`) wraps `Snapshot#restore` (`snapshot.js:237-292`) with PM2
+`Stack#restore` (`stack.js`) wraps `Snapshot#restore` (`snapshot.js:237-292`) with PM2
 stop/start and a readiness wait; the validation and apply/rollback logic below is entirely inside
 `Snapshot#restore`.
+
+Before the snapshot is opened, every affected service is stopped under PM2 (its combined app and,
+for notify, scheduler and webhook-out, the `-api`/`-worker` pair as well) and the stack then
+connects to each service's port for up to `Stack.PORT_CLOSE_WAIT_MS` (5 s). A port that stays open
+means a process the stack did not stop still holds the database (another PM2 home, a foreground
+`npm run dev`, a foreign process): restore refuses with "restore refused, nothing was changed",
+starts the apps it stopped again, and asks you to stop that process first. A stopped PM2 app is
+never taken as proof that the files are free.
 
 **Nothing live is touched until everything is validated:**
 

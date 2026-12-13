@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { createConnection } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EnvFile } from './env-file.js';
 import { runMaintenance } from './media-maintenance.js';
@@ -41,13 +42,15 @@ export class Stack {
    * @param {(cwd: string, argv: string[], opts?: { stdio?: 'inherit'|'pipe' }) => Promise<{ code: number, out: string }>} [o.exec]
    * @param {typeof fetch} [o.fetch]
    * @param {string} [o.stackDir] Actual stack checkout; independent of an explicit install root.
+   * @param {(host: string, port: number) => Promise<boolean>} [o.probePort] True when something listens there; {@link Stack.portOpen} by default.
    */
-  constructor({ root, log = (l) => console.log(l), exec = Stack.exec, fetch: f = fetch, stackDir = resolve(fileURLToPath(new URL('..', import.meta.url))) }) {
+  constructor({ root, log = (l) => console.log(l), exec = Stack.exec, fetch: f = fetch, stackDir = resolve(fileURLToPath(new URL('..', import.meta.url))), probePort = Stack.portOpen }) {
     this.root = root;
     this.stackDir = stackDir;
     this.log = log;
     this.exec = exec;
     this.fetch = f;
+    this.probePort = probePort;
   }
 
   /**
@@ -129,23 +132,53 @@ export class Stack {
   }
 
   /**
-   * Start everything under PM2 (installed globally) in manifest order.
-   * @param {{ splitWorkers?: boolean }} [o]
+   * Start everything under PM2 (installed globally) in manifest order, then wait for `/ready`.
+   * Never stops at the first failure: every service is attempted, and the result names what did
+   * not start and what did not become ready, so `stack up` can exit non-zero with a summary.
+   * Before starting, the other topology's PM2 apps of every split-capable service are deleted
+   * (`<id>` when starting split, `<id>-api`/`<id>-worker` when starting combined), so a switch
+   * between `up` and `up --split-workers` never leaves two processes fighting for one port. A port
+   * that is already taken by a process PM2 does not manage is reported as a failure instead of
+   * handing PM2 an app that crash-loops on `EADDRINUSE`.
+   * @param {{ splitWorkers?: boolean, readyTimeoutMs?: number }} [o]
    *   `splitWorkers`: for every service that ships a split template (`Service#splitWorkers` —
    *   notify, scheduler, webhook-out today), start `<id>-api` + `<id>-worker` instead of the
    *   single combined app, via a freshly generated (never committed) ecosystem file — see
    *   {@link Stack#generateSplitEcosystem}. Every other service is unaffected either way.
+   *   `readyTimeoutMs`: how long to wait for every `/ready` (default {@link Stack.READY_TIMEOUT_MS}; 0 skips the wait).
+   * @returns {Promise<{ rows: { id: string, url: string, ok: boolean }[], failed: string[], ok: boolean }>}
+   *   `failed`: services PM2 could not start or whose port a foreign process holds; `ok`: nothing failed and every service is ready.
    */
-  async up({ splitWorkers = false } = {}) {
+  async up({ splitWorkers = false, readyTimeoutMs = Stack.READY_TIMEOUT_MS } = {}) {
     await this.#requirePm2();
     for (const s of SERVICES) {
+      if (!s.splitWorkers) continue;
+      for (const name of splitWorkers ? [s.id] : [`${s.id}-api`, `${s.id}-worker`]) await this.#run(this.root, ['pm2', 'delete', name, '--silent']).catch(() => {});
+    }
+    const managed = await this.#pm2Names();
+    /** @type {string[]} */ const failed = [];
+    for (const s of SERVICES) {
       const dir = join(this.root, s.id);
+      const names = splitWorkers && s.splitWorkers ? [`${s.id}-api`, `${s.id}-worker`] : [s.id];
+      const { host, port } = this.#hostPort(s.id);
+      if (!names.some((n) => managed.has(n)) && await this.probePort(host, port)) {
+        this.log(`${s.id}: ${host}:${port} is already in use by a process PM2 does not manage; not started`);
+        failed.push(s.id);
+        continue;
+      }
       const file = splitWorkers && s.splitWorkers ? this.generateSplitEcosystem(s) : 'ecosystem.config.cjs';
       this.log(`${s.id}: pm2 startOrRestart ${file}`);
-      await this.#run(dir, ['pm2', 'startOrRestart', file, '--silent']);
+      try {
+        await this.#run(dir, ['pm2', 'startOrRestart', file, '--silent']);
+      } catch (err) {
+        this.log(`${s.id}: ${err instanceof Error ? err.message : String(err)}`);
+        failed.push(s.id);
+      }
     }
     await this.#run(this.root, ['pm2', 'save', '--silent']).catch(() => {});
-    return this.status();
+    const rows = await this.waitReady(readyTimeoutMs);
+    for (const r of rows) this.log(`${r.id.padEnd(Stack.ID_WIDTH)} ${r.ok ? 'ready' : 'NOT READY'}  ${r.url}`);
+    return { rows, failed, ok: failed.length === 0 && rows.every((r) => r.ok) };
   }
 
   /** @param {{ splitWorkers?: boolean }} [o] */
@@ -207,13 +240,16 @@ export class Stack {
     const stop = () => { for (const c of children) c.kill('SIGTERM'); };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
+    for (const s of SERVICES) if (!existsSync(join(this.root, s.id, '.env'))) throw new Error(`${s.id}: no .env; run setup first`);
+    const busy = await this.busyPorts();
+    if (busy.length) throw new Error(`ports in use, nothing started: ${busy.map((b) => `${b.id} ${b.host}:${b.port}`).join(', ')}; stop those processes ("npm run down" for a PM2 stack) and run dev again`);
     for (const s of SERVICES) {
       const dir = join(this.root, s.id);
-      if (!existsSync(join(dir, '.env'))) throw new Error(`${s.id}: no .env; run setup first`);
       const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', `--env-file=${join(dir, '.env')}`, Stack.entry(s)], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
       const tag = s.id.padEnd(Stack.ID_WIDTH);
       const pipe = (/** @type {import('node:stream').Readable|null} */ stream) => stream?.on('data', (d) => { for (const line of String(d).split('\n')) if (line) this.log(`${tag} ${Stack.pretty(line)}`); });
       pipe(child.stdout); pipe(child.stderr);
+      child.on('error', (err) => this.log(`${tag} failed to start: ${err.message}`));
       child.on('exit', (code) => this.log(`${tag} exited (${code})`));
       children.push(child);
     }
@@ -362,7 +398,16 @@ export class Stack {
     const services = service ? [service] : undefined;
     const manifest = /** @type {{ entries: { service: string }[] }} */ (JSON.parse(readFileSync(join(resolve(dir), 'manifest.json'), 'utf8')));
     const ids = services ?? [...new Set(manifest.entries.map((e) => e.service))];
-    for (const id of ids) { this.log(`${id}: pm2 stop`); await this.#run(this.root, ['pm2', 'stop', id, '--silent']).catch(() => {}); }
+    const names = (/** @type {string} */ id) => (SetupContext.service(id).splitWorkers ? [id, `${id}-api`, `${id}-worker`] : [id]);
+    for (const id of ids) for (const name of names(id)) { this.log(`${name}: pm2 stop`); await this.#run(this.root, ['pm2', 'stop', name, '--silent']).catch(() => {}); }
+    // A stopped PM2 app is not proof that nothing holds the database: a foreign process, an app
+    // under another PM2 home or a stop that is still draining would have its files replaced
+    // underneath it. Refuse unless every affected port is closed, and put back what was stopped.
+    const stillOpen = await this.busyPorts(ids, Stack.PORT_CLOSE_WAIT_MS);
+    if (stillOpen.length) {
+      for (const id of ids) for (const name of names(id)) await this.#run(this.root, ['pm2', 'start', name, '--silent']).catch(() => {});
+      throw new Error(`restore refused, nothing was changed: ${stillOpen.map((b) => `${b.id} still listens on ${b.host}:${b.port}`).join(', ')}; stop that process (pm2 stop, or the foreign process holding the port) and run restore again`);
+    }
     const result = await snapshot.restore(dir, { services });
 
     if (result.outcome === 'rollback_incomplete') {
@@ -397,8 +442,45 @@ export class Stack {
 
   /** @param {string} id */
   #url(id) {
-    const env = EnvFile.load(join(this.root, id, '.env'));
-    return `http://${env.get('HOST') === '0.0.0.0' ? '127.0.0.1' : env.get('HOST')}:${env.get('PORT')}`;
+    const { host, port } = this.#hostPort(id);
+    return `http://${host}:${port}`;
+  }
+
+  /** Bind host and port of a service from its `.env` (the manifest port on loopback before setup wrote one); loopback stands in for the wildcard bind. @param {string} id */
+  #hostPort(id) {
+    const path = join(this.root, id, '.env');
+    const env = existsSync(path) ? EnvFile.load(path) : new EnvFile([]);
+    const host = env.get('HOST');
+    return { host: !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host, port: Number(env.get('PORT') || SetupContext.port(id)) };
+  }
+
+  /**
+   * Services whose port something is listening on. With `waitMs`, keeps probing that long for the
+   * ports to close first (a stopped process releases its port a moment after `pm2 stop` returns).
+   * @param {string[]} [ids] @param {number} [waitMs]
+   * @returns {Promise<{ id: string, host: string, port: number }[]>}
+   */
+  async busyPorts(ids, waitMs = 0) {
+    const deadline = Date.now() + waitMs;
+    let pending = (ids ?? SERVICES.map((s) => s.id)).map((id) => ({ id, ...this.#hostPort(id) }));
+    for (;;) {
+      const open = [];
+      for (const p of pending) if (await this.probePort(p.host, p.port)) open.push(p);
+      pending = open;
+      if (!pending.length || Date.now() >= deadline) return pending;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  /** Names of the apps PM2 manages right now; empty when PM2 cannot tell. */
+  async #pm2Names() {
+    const r = await this.exec(this.root, ['pm2', 'jlist'], { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
+    try {
+      const list = JSON.parse(r.out.slice(r.out.indexOf('[')));
+      return new Set(Array.isArray(list) ? list.map((/** @type {{ name?: unknown }} */ a) => String(a?.name ?? '')) : []);
+    } catch {
+      return new Set();
+    }
   }
 
   /** @param {string} url */
@@ -465,6 +547,28 @@ export class Stack {
   async #run(cwd, argv) {
     const r = await this.exec(cwd, argv);
     if (r.code !== 0) throw new Error(`${argv.join(' ')} failed in ${cwd} (exit ${r.code})`);
+  }
+
+  /** How long `up` waits for every `/ready` before reporting. The slowest start is the console's (adapter-node, ~5 s); migrations on a large database add to that. */
+  static READY_TIMEOUT_MS = 60_000;
+
+  /** How long `restore` gives a stopped service to release its port before refusing. */
+  static PORT_CLOSE_WAIT_MS = 5_000;
+
+  /**
+   * True when a TCP connect to `host:port` succeeds, that is, something listens there. A refused
+   * or timed-out connect counts as free; the caller decides what a busy port means.
+   * @param {string} host @param {number} port @param {number} [timeoutMs]
+   * @returns {Promise<boolean>}
+   */
+  static portOpen(host, port, timeoutMs = 1_000) {
+    return new Promise((resolve) => {
+      const socket = createConnection({ host, port });
+      const done = (/** @type {boolean} */ open) => { socket.destroy(); resolve(open); };
+      socket.setTimeout(timeoutMs, () => done(false));
+      socket.once('connect', () => done(true));
+      socket.once('error', () => done(false));
+    });
   }
 
   /** Generated split-deployment ecosystem filename, relative to a service's own directory. */

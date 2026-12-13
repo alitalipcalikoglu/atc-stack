@@ -97,11 +97,19 @@ Then open `http://127.0.0.1:3004` and sign in with the credentials `setup` print
 Production-style supervision with PM2 (`npm i -g pm2`):
 
 ```bash
-npm run up         # pm2 startOrRestart in every folder, then status
+npm run up         # pm2 startOrRestart in every folder, then wait for every /ready
 npm run status     # /health and /ready of every service
 npm run status -- --matrix  # version/API/schema/service-core/capabilities matrix, from each service's own /v1/info
+npm run status -- --json    # the same rows as JSON (also with --matrix), for scripts
 npm run down       # pm2 delete every app
 ```
+
+`up` exits 1 and prints a summary when a service did not start or did not report ready within
+60 s (`Stack.READY_TIMEOUT_MS`); `status` exits 1 when any service is down. Before starting, `up`
+deletes the other topology's apps of notify, scheduler and webhook-out (`<id>` when starting
+`--split-workers`, `<id>-api`/`<id>-worker` when starting combined) and refuses to hand PM2 a
+service whose port is held by a process PM2 does not manage; `dev` refuses to start at all while
+any service port is in use, naming the ports.
 
 See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for the exact `/v1/info` contract every service
 serves (`service`, `version`, `apiVersion`, `capabilities`, `schemaVersion`, `serviceCore`) and what
@@ -112,7 +120,7 @@ Backup and restore:
 
 ```bash
 npm run backup                                   # snapshot every service's database and other state
-npm run restore -- backups/<timestamp>            # stop, restore, start, wait for /ready
+npm run restore -- backups/<timestamp>            # stop, check the ports are closed, restore, start, wait for /ready
 ```
 
 See [docs/UPGRADE.md](docs/UPGRADE.md) for what's covered, restore's validation and atomicity, and
