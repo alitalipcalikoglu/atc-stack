@@ -81,7 +81,7 @@ test('manual maintenance trigger, run against a real live media process: soft-de
   const env = {
     PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'warn',
     DB_PATH: './data/media.db', DATA_DIR: './data/files',
-    PUBLIC_BASE_URL: 'http://127.0.0.1:' + port, SIGNING_SECRET: randomSecret(32),
+    PUBLIC_BASE_URL: 'http://127.0.0.1:' + port, ALLOW_INSECURE_URLS: 'true', SIGNING_SECRET: randomSecret(32),
     MEDIA_API_KEYS: `harness:${apiKey}`, DELETE_GRACE_DAYS: '0',
   };
   const serviceDir = mediaFixture(scratch, env);

@@ -61,7 +61,9 @@ export class ServiceProcess {
     this.name = name;
     this.cwd = cwd;
     this.entry = entry;
-    this.env = env;
+    // Every harness URL is plain http on the loopback interface, which the services refuse since
+    // 1.34 unless the dev exception is set; a test can still override it to assert the refusal.
+    this.env = { ALLOW_INSECURE_URLS: 'true', ...env };
     this.port = port;
     this.baseUrl = `http://127.0.0.1:${port}`;
     /** @type {LogLine[]} */
@@ -85,7 +87,10 @@ export class ServiceProcess {
     /** @type {Error|null} */
     let exitError = null;
     child.on('exit', (code, signal) => {
-      if (code !== 0 && code !== null) exitError = new Error(`${this.name} exited early with code ${code}${signal ? ` (${signal})` : ''}`);
+      if (code !== 0 && code !== null) {
+        const last = this.lines.filter((l) => l.stream === 'stderr').at(-1)?.raw ?? '';
+        exitError = new Error(`${this.name} exited early with code ${code}${signal ? ` (${signal})` : ''}${last ? `: ${last.slice(0, 300)}` : ''}`);
+      }
     });
     for (const [stream, key] of /** @type {const} */ ([[child.stdout, 'stdout'], [child.stderr, 'stderr']])) {
       let buf = '';
