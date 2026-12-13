@@ -132,7 +132,7 @@ export interface paths {
         put?: never;
         /**
          * Create a payment (write; Idempotency-Key required)
-         * @description Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays).
+         * @description Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays). With `customerId` and `paymentMethodId` the intent is confirmed here, off-session, against the saved method: the answer is final (`succeeded`, `requires_capture`, or `402 PROVIDER_DECLINED`) and there is nothing to confirm in a browser. `capture: manual` only authorises; the payment waits in `requires_capture` for `POST /v1/payments/{id}/capture` (Stripe releases an authorisation nobody captured within seven days).
          */
         post: operations["atc-payments.payments.create"];
         delete?: never;
@@ -215,9 +215,33 @@ export interface paths {
         put?: never;
         /**
          * Compare payments created in a window with Stripe (write)
-         * @description Reads each payment (at most 200, oldest first) from Stripe and lists those whose status or refunded amount differ. With `repair`, every differing payment is synced.
+         * @description Reads each payment (at most 200, oldest first) from Stripe and lists those whose status or refunded amount differ. With `repair`, every differing payment is synced. With `payouts`, the provider's payouts are mirrored and the balance compared with the ledger in the same call.
          */
         post: operations["atc-payments.reconciliation.run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{id}/capture": {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PaymentParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capture an authorised payment (write; Idempotency-Key required)
+         * @description For `capture: manual` payments in `requires_capture`. Without `amount` everything authorised is taken; with it, that much, and the rest is released to the card. One capture per payment; the ledger `charge` is what was captured, and refunds are bounded by it (`amountCaptured`).
+         */
+        post: operations["atc-payments.payments.capture"];
         delete?: never;
         options?: never;
         head?: never;
@@ -294,6 +318,149 @@ export interface paths {
         };
         /** Recent Stripe webhook events and what they did */
         get: operations["atc-payments.events.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved customers, newest first */
+        get: operations["atc-payments.customers.list"];
+        put?: never;
+        /**
+         * Create a saved customer (write; Idempotency-Key required)
+         * @description A Stripe Customer to hold payment methods for off-session charges. Save a method with a setup intent, then pass `customerId` + `paymentMethodId` to `POST /v1/payments`.
+         */
+        post: operations["atc-payments.customers.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        /** One customer */
+        get: operations["atc-payments.customers.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{id}/setup-intents": {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start saving a payment method (write; Idempotency-Key required)
+         * @description A Stripe SetupIntent (`usage` off_session). Confirm it in the browser with `clientSecret` (Stripe.js `confirmSetup`); the method then appears under `/payment-methods`. The secret is answered once and never stored.
+         */
+        post: operations["atc-payments.setupIntents.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{id}/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        /** Saved payment methods of a customer (read live from Stripe) */
+        get: operations["atc-payments.paymentMethods.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{id}/payment-methods/{pmId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+                pmId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Detach a saved payment method (write)
+         * @description The method can no longer be charged; payments already made with it are unaffected. `404 PAYMENT_METHOD_NOT_FOUND` when it is not saved on this customer.
+         */
+        delete: operations["atc-payments.paymentMethods.detach"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stripe payouts, newest first (mirrored every PAYOUT_SYNC_MINUTES) */
+        get: operations["atc-payments.payouts.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Provider balance versus ledger net, per currency (live)
+         * @description `delta` = provider available + pending − ledger net: Stripe fees, payouts already made and anything not recorded here. One Stripe call per request.
+         */
+        get: operations["atc-payments.balance.get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -392,7 +559,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Payments by status, 24 h volume, balances, outbox */
+        /** Payments by status, 24 h volume, balances, outbox, customers, payouts, alerts */
         get: operations["atc-payments.stats.get"];
         put?: never;
         post?: never;
@@ -408,20 +575,27 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_SIGNATURE` (400); `UNAUTHORIZED` (401); `PROVIDER_DECLINED` (402); `FORBIDDEN` (403); `PAYMENT_NOT_FOUND`, `DISPUTE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `AMOUNT_EXCEEDS_REMAINING`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `PROVIDER_REJECTED` (422); `RATE_LIMITED` (429); `PROVIDER_ERROR` (502); `PROVIDER_DISABLED`, `WEBHOOK_DISABLED` (503). */
+                /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_SIGNATURE` (400); `UNAUTHORIZED` (401); `PROVIDER_DECLINED` (402); `FORBIDDEN` (403); `PAYMENT_NOT_FOUND`, `DISPUTE_NOT_FOUND`, `CUSTOMER_NOT_FOUND`, `PAYMENT_METHOD_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `AMOUNT_EXCEEDS_REMAINING`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `PROVIDER_REJECTED` (422); `RATE_LIMITED` (429); `PROVIDER_ERROR` (502); `PROVIDER_DISABLED`, `WEBHOOK_DISABLED` (503). */
                 code: string;
                 message: string;
                 details?: unknown;
             };
         };
         /** @enum {string} */
-        Status: "pending" | "processing" | "succeeded" | "canceled" | "partially_refunded" | "refunded";
+        Status: "pending" | "processing" | "requires_capture" | "succeeded" | "canceled" | "partially_refunded" | "refunded";
         Payment: {
             id?: string;
             status?: components["schemas"]["Status"];
             amount?: number;
             currency?: string;
             amountRefunded?: number;
+            /** @enum {string} */
+            captureMethod?: "automatic" | "manual";
+            /** @description What Stripe captured once the payment succeeded; less than `amount` after a partial manual capture. Refunds are bounded by it. */
+            amountCaptured?: number | null;
+            /** @description The saved customer charged off-session. */
+            customerId?: string | null;
+            paymentMethodId?: string | null;
             description?: string;
             customerEmail?: string | null;
             metadata?: {
@@ -461,8 +635,8 @@ export interface components {
             seq?: number;
             paymentId?: string;
             /** @enum {string} */
-            kind?: "charge" | "refund" | "dispute" | "dispute_reversal";
-            /** @description Signed minor units. */
+            kind?: "charge" | "refund" | "refund_reversal" | "dispute" | "dispute_reversal";
+            /** @description Signed minor units: charge and reversals positive, refund and dispute negative. `refund_reversal` undoes a `refund` whose Stripe refund failed after it was recorded as settled. */
             amount?: number;
             currency?: string;
             /** @description Stripe PaymentIntent */
@@ -489,10 +663,84 @@ export interface components {
             /** Format: date-time */
             submittedAt?: string | null;
             submittedBy?: string | null;
+            /** @description Open and evidence due within DISPUTE_WARN_HOURS. */
+            dueSoon?: boolean;
+            /**
+             * Format: date-time
+             * @description When the `dispute.evidence_due` event was queued.
+             */
+            dueWarnedAt?: string | null;
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        Customer: {
+            /** @description `cst_…` */
+            id: string;
+            email: string | null;
+            name: string | null;
+            metadata: {
+                [key: string]: string;
+            };
+            provider: {
+                /** @constant */
+                name?: "stripe";
+                /** @description Stripe Customer id. */
+                id?: string;
+            };
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PaymentMethod: {
+            /** @description `pm_…` */
+            id: string;
+            /** @description card, sepa_debit, … */
+            type: string;
+            brand?: string | null;
+            last4?: string | null;
+            expMonth?: number | null;
+            expYear?: number | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
+        Payout: {
+            /** @description Stripe payout id (`po_…`). */
+            id?: string;
+            amount?: number;
+            currency?: string;
+            /** @description pending, in_transit, paid, failed, canceled. */
+            status?: string;
+            type?: string | null;
+            method?: string | null;
+            description?: string | null;
+            /** Format: date-time */
+            arrivalDate?: string | null;
+            /**
+             * Format: date-time
+             * @description When Stripe created the payout.
+             */
+            createdAt?: string;
+            /** Format: date-time */
+            syncedAt?: string;
+        };
+        BalanceReport: {
+            /** Format: date-time */
+            checkedAt: string;
+            items: {
+                currency: string;
+                provider: {
+                    available: number;
+                    pending: number;
+                    total: number;
+                };
+                ledgerNet: number;
+                /** @description provider total minus ledger net. */
+                delta: number;
+            }[];
         };
         Balance: {
             currency?: string;
@@ -541,7 +789,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `PAYMENT_NOT_FOUND` or `DISPUTE_NOT_FOUND`. */
+        /** @description `PAYMENT_NOT_FOUND`, `DISPUTE_NOT_FOUND`, `CUSTOMER_NOT_FOUND` or `PAYMENT_METHOD_NOT_FOUND`. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -601,6 +849,7 @@ export interface components {
     parameters: {
         PaymentParam: string;
         DisputeParam: string;
+        CustomerParam: string;
         IdempotencyKey: string;
     };
     requestBodies: never;
@@ -806,6 +1055,8 @@ export interface operations {
                 status?: components["schemas"]["Status"];
                 /** @description Customer e-mail address */
                 email?: string;
+                /** @description Payments of one saved customer. */
+                customer?: string;
                 currency?: string;
                 /** @description Minor units */
                 minAmount?: string;
@@ -869,11 +1120,21 @@ export interface operations {
                     metadata?: {
                         [key: string]: string;
                     };
+                    /** @description A saved customer; the payment is attached to its Stripe Customer and the receipt goes to its e-mail unless `customerEmail` is given. */
+                    customerId?: string;
+                    /** @description A method saved on `customerId` (needs it): charge it off-session now. */
+                    paymentMethodId?: string;
+                    /**
+                     * @description `manual` authorises only; capture later.
+                     * @default automatic
+                     * @enum {string}
+                     */
+                    capture?: "automatic" | "manual";
                 };
             };
         };
         responses: {
-            /** @description Created (or replayed; see `Idempotent-Replayed`). */
+            /** @description Created (or replayed; see `Idempotent-Replayed`). `clientSecret` is empty for an off-session payment. */
             201: {
                 headers: {
                     "idempotent-replayed"?: "true" | "false";
@@ -898,6 +1159,15 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            /** @description `CUSTOMER_NOT_FOUND`, or `PAYMENT_METHOD_NOT_FOUND` (not saved on that customer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             409: components["responses"]["Conflict"];
             /** @description `PROVIDER_REJECTED`: Stripe refused the request. */
             422: {
@@ -993,6 +1263,8 @@ export interface operations {
                     to: string;
                     /** @default false */
                     repair?: boolean;
+                    /** @default false */
+                    payouts?: boolean;
                 };
             };
         };
@@ -1015,12 +1287,65 @@ export interface operations {
                             provider?: Record<string, never>;
                         }[];
                         repaired: number;
+                        /** @description Only with `payouts: true`. */
+                        payouts?: null | {
+                            /** @description Payout rows written. */
+                            synced: number;
+                            balance: components["schemas"]["BalanceReport"];
+                        };
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
+        };
+    };
+    "atc-payments.payments.capture": {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PaymentParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Minor units */
+                    amount?: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Detail"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `INVALID_STATE` (not `requires_capture`, including an authorisation that expired), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `PROVIDER_REJECTED`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             502: components["responses"]["ProviderError"];
             503: components["responses"]["Disabled"];
         };
@@ -1174,6 +1499,273 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    "atc-payments.customers.list": {
+        parameters: {
+            query?: {
+                /** @description Exact match ignoring case. */
+                email?: string;
+                /** @description 1-100, default 50. */
+                limit?: string;
+                /** @description `nextCursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Customer"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    "atc-payments.customers.create": {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Receipts of the customer's payments go here unless a payment names another address. */
+                    email?: string;
+                    name?: string;
+                    /** @description Same rules as payment metadata. */
+                    metadata?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Created (or replayed). */
+            201: {
+                headers: {
+                    "idempotent-replayed"?: "true" | "false";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        customer: components["schemas"]["Customer"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description `PROVIDER_REJECTED`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
+        };
+    };
+    "atc-payments.customers.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        customer: components["schemas"]["Customer"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-payments.setupIntents.create": {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created (or replayed without the secret). */
+            201: {
+                headers: {
+                    "idempotent-replayed"?: "true" | "false";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        setupIntent: {
+                            id: string;
+                            status: string;
+                            customerId: string;
+                        };
+                        /** @description Absent on a replay. */
+                        clientSecret?: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
+        };
+    };
+    "atc-payments.paymentMethods.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The methods (first 100). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PaymentMethod"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
+        };
+    };
+    "atc-payments.paymentMethods.detach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+                pmId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detached. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
+        };
+    };
+    "atc-payments.payouts.list": {
+        parameters: {
+            query?: {
+                /** @description 1-100, default 50. */
+                limit?: string;
+                /** @description `nextCursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page; `syncedAt` is when the mirror was last refreshed (null when never, for example with `PAYOUT_SYNC_MINUTES=0`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Payout"][];
+                        /** Format: date-time */
+                        syncedAt: string | null;
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    "atc-payments.balance.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comparison. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
         };
     };
     "atc-payments.disputes.list": {
@@ -1334,6 +1926,17 @@ export interface operations {
                         /** @description Disputes by Stripe status. */
                         disputes?: {
                             [key: string]: number;
+                        };
+                        customers?: number;
+                        payouts?: {
+                            count?: number;
+                            /** @description Epoch milliseconds of the last payout sync. */
+                            syncedAt?: number | null;
+                        };
+                        alerts?: {
+                            disputesDueSoon?: number;
+                            webhookLastReceivedAt?: number | null;
+                            webhookLastReceivedSeconds?: number | null;
                         };
                     };
                 };

@@ -10,8 +10,9 @@ export const TOOLS = [
     operation: "atc-payments.payments.list",
     description: "Payments, newest first. Read-only.",
     input: {
-      status: z.enum(["pending", "processing", "succeeded", "canceled", "partially_refunded", "refunded"]).optional(),
+      status: z.enum(["pending", "processing", "requires_capture", "succeeded", "canceled", "partially_refunded", "refunded"]).optional(),
       email: z.string().max(254).describe("Customer e-mail address").optional(),
+      customer: z.string().regex(new RegExp("^cst_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')).describe("Payments of one saved customer.").optional(),
       currency: z.string().regex(new RegExp("^[A-Za-z]{3}$", 'u')).optional(),
       minAmount: z.string().regex(new RegExp("^[0-9]{1,9}$", 'u')).describe("Minor units").optional(),
       maxAmount: z.string().regex(new RegExp("^[0-9]{1,9}$", 'u')).describe("Minor units").optional(),
@@ -22,7 +23,7 @@ export const TOOLS = [
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("1-100, default 50.").optional(),
       cursor: z.string().describe("`nextCursor` of the previous page.").optional(),
     },
-    map: {"query":{"status":"status","email":"email","currency":"currency","minAmount":"minAmount","maxAmount":"maxAmount","from":"from","to":"to","metaKey":"metaKey","metaValue":"metaValue","limit":"limit","cursor":"cursor"},"body":"none"},
+    map: {"query":{"status":"status","email":"email","customer":"customer","currency":"currency","minAmount":"minAmount","maxAmount":"maxAmount","from":"from","to":"to","metaKey":"metaKey","metaValue":"metaValue","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
@@ -60,7 +61,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-payments",
     operation: "atc-payments.stats.get",
-    description: "Payments by status, 24 h volume, balances, outbox. Read-only.",
+    description: "Payments by status, 24 h volume, balances, outbox, customers, payouts, alerts. Read-only.",
     input: {},
     map: {"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -68,7 +69,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-payments",
     operation: "atc-payments.payments.create",
-    description: "Create a payment (write; Idempotency-Key required). Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays). Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
+    description: "Create a payment (write; Idempotency-Key required). Creates a Stripe PaymentIntent with automatic payment methods. Confirm it in the browser with `clientSecret`; the outcome arrives by webhook. `clientSecret` is only in this response (and its replays). With `customerId` and `paymentMethodId` the intent is confirmed here, off-session, against the saved method: the answer is final (`succeeded`, `requires_capture`, or `402 PROVIDER_DECLINED`) and there is nothing to con…. Safe write with an external side effect (mail, a call to an external URL, or a payment provider): creates, updates or queues work the operator asked for; never deletes anything.",
     input: {
       idempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')),
       amount: z.number().int().min(1).max(99999999).describe("Minor units (cents). Between MIN_AMOUNT and MAX_AMOUNT."),
@@ -76,8 +77,11 @@ export const TOOLS = [
       description: z.string().max(500).optional(),
       customerEmail: z.string().max(254).describe("Stripe sends the receipt here.").optional(),
       metadata: z.record(z.string(), z.string().max(500)).describe("Keys 1-40 of letters, digits, `_.-`, not starting with `atc_`.").optional(),
+      customerId: z.string().regex(new RegExp("^cst_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')).describe("A saved customer; the payment is attached to its Stripe Customer and the receipt goes to its e-mail unless `customerEmail` is given.").optional(),
+      paymentMethodId: z.string().regex(new RegExp("^pm_[A-Za-z0-9]{6,64}$", 'u')).describe("A method saved on `customerId` (needs it): charge it off-session now.").optional(),
+      capture: z.enum(["automatic", "manual"]).describe("`manual` authorises only; capture later.").optional(),
     },
-    map: {"header":{"idempotencyKey":"idempotency-key"},"body":"flat","bodyFields":["amount","currency","description","customerEmail","metadata"]},
+    map: {"header":{"idempotencyKey":"idempotency-key"},"body":"flat","bodyFields":["amount","currency","description","customerEmail","metadata","customerId","paymentMethodId","capture"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }),
   operationTool({

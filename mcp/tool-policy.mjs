@@ -107,7 +107,8 @@ export const POLICY = {
     tools: ['atc-payments.payments.list', 'atc-payments.payments.get', 'atc-payments.ledger.list', 'atc-payments.events.list', 'atc-payments.stats.get', 'atc-payments.payments.create', 'atc-payments.payments.sync', 'atc-payments.disputes.list', 'atc-payments.disputes.get'],
     excluded: [
       { ops: ['atc-payments.disputes.evidence', 'atc-payments.disputes.accept'], reason: 'Evidence goes to the card issuer and accepting concedes the money; both are final.' },
-      { ops: ['atc-payments.refunds.create', 'atc-payments.payments.cancel'], reason: 'Moves or stops real money; irreversible.' },
+      { ops: ['atc-payments.refunds.create', 'atc-payments.payments.cancel', 'atc-payments.payments.capture'], reason: 'Moves, stops or takes real money; irreversible.' },
+      { ops: ['atc-payments.customers.create', 'atc-payments.setupIntents.create', 'atc-payments.paymentMethods.detach'], reason: 'Saved payment methods belong to a checkout flow with a browser step; detaching removes a card a customer saved.' },
       { ops: ['atc-payments.payments.anonymize'], reason: 'Erases customer data here and at Stripe; irreversible.' },
       { ops: ['atc-payments.reconciliation.run'], reason: 'Reads Stripe once per payment and can repair (write); a deliberate operator action.' },
       { ops: ['atc-payments.webhooks.stripe'], reason: 'Stripe-only endpoint authenticated by its signature.' },

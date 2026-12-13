@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-payments's openapi.yaml (21 total).
+ * One operationId-keyed method per operation in atc-payments's openapi.yaml (30 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -39,6 +39,10 @@ export function createClient(config: ClientConfig) {
     credentials: config.credentials,
   });
   return {
+    "atc-payments.balance.get": (init: FetchOptions<operations["atc-payments.balance.get"]>) => client.GET("/v1/balance", init),
+    "atc-payments.customers.create": (init: FetchOptions<operations["atc-payments.customers.create"]>) => client.POST("/v1/customers", init),
+    "atc-payments.customers.get": (init: FetchOptions<operations["atc-payments.customers.get"]>) => client.GET("/v1/customers/{id}", init),
+    "atc-payments.customers.list": (init: FetchOptions<operations["atc-payments.customers.list"]>) => client.GET("/v1/customers", init),
     "atc-payments.disputes.accept": (init: FetchOptions<operations["atc-payments.disputes.accept"]>) => client.POST("/v1/disputes/{id}/accept", init),
     "atc-payments.disputes.evidence": (init: FetchOptions<operations["atc-payments.disputes.evidence"]>) => client.POST("/v1/disputes/{id}/evidence", init),
     "atc-payments.disputes.get": (init: FetchOptions<operations["atc-payments.disputes.get"]>) => client.GET("/v1/disputes/{id}", init),
@@ -49,15 +53,20 @@ export function createClient(config: ClientConfig) {
     "atc-payments.ledger.list": (init: FetchOptions<operations["atc-payments.ledger.list"]>) => client.GET("/v1/ledger", init),
     "atc-payments.metrics.get": (init: FetchOptions<operations["atc-payments.metrics.get"]>) => client.GET("/metrics", init),
     "atc-payments.openapi": (init: FetchOptions<operations["atc-payments.openapi"]>) => client.GET("/openapi.yaml", init),
+    "atc-payments.paymentMethods.detach": (init: FetchOptions<operations["atc-payments.paymentMethods.detach"]>) => client.DELETE("/v1/customers/{id}/payment-methods/{pmId}", init),
+    "atc-payments.paymentMethods.list": (init: FetchOptions<operations["atc-payments.paymentMethods.list"]>) => client.GET("/v1/customers/{id}/payment-methods", init),
     "atc-payments.payments.anonymize": (init: FetchOptions<operations["atc-payments.payments.anonymize"]>) => client.POST("/v1/payments/{id}/anonymize", init),
     "atc-payments.payments.cancel": (init: FetchOptions<operations["atc-payments.payments.cancel"]>) => client.POST("/v1/payments/{id}/cancel", init),
+    "atc-payments.payments.capture": (init: FetchOptions<operations["atc-payments.payments.capture"]>) => client.POST("/v1/payments/{id}/capture", init),
     "atc-payments.payments.create": (init: FetchOptions<operations["atc-payments.payments.create"]>) => client.POST("/v1/payments", init),
     "atc-payments.payments.get": (init: FetchOptions<operations["atc-payments.payments.get"]>) => client.GET("/v1/payments/{id}", init),
     "atc-payments.payments.list": (init: FetchOptions<operations["atc-payments.payments.list"]>) => client.GET("/v1/payments", init),
     "atc-payments.payments.sync": (init: FetchOptions<operations["atc-payments.payments.sync"]>) => client.POST("/v1/payments/{id}/sync", init),
+    "atc-payments.payouts.list": (init: FetchOptions<operations["atc-payments.payouts.list"]>) => client.GET("/v1/payouts", init),
     "atc-payments.ready.get": (init: FetchOptions<operations["atc-payments.ready.get"]>) => client.GET("/ready", init),
     "atc-payments.reconciliation.run": (init: FetchOptions<operations["atc-payments.reconciliation.run"]>) => client.POST("/v1/reconciliation", init),
     "atc-payments.refunds.create": (init: FetchOptions<operations["atc-payments.refunds.create"]>) => client.POST("/v1/payments/{id}/refunds", init),
+    "atc-payments.setupIntents.create": (init: FetchOptions<operations["atc-payments.setupIntents.create"]>) => client.POST("/v1/customers/{id}/setup-intents", init),
     "atc-payments.stats.get": (init: FetchOptions<operations["atc-payments.stats.get"]>) => client.GET("/v1/stats", init),
     "atc-payments.webhooks.stripe": (init: FetchOptions<operations["atc-payments.webhooks.stripe"]>) => client.POST("/v1/webhooks/stripe", init),
   } as const;

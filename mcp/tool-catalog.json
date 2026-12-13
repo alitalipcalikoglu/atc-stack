@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-13",
-  "totalOperations": 669,
+  "totalOperations": 678,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -5352,6 +5352,46 @@
     },
     {
       "service": "atc-payments",
+      "operationId": "atc-payments.balance.get",
+      "method": "GET",
+      "path": "/v1/balance",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.customers.create",
+      "method": "POST",
+      "path": "/v1/customers",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.customers.get",
+      "method": "GET",
+      "path": "/v1/customers/{id}",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.customers.list",
+      "method": "GET",
+      "path": "/v1/customers",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
       "operationId": "atc-payments.disputes.accept",
       "method": "POST",
       "path": "/v1/disputes/{id}/accept",
@@ -5455,6 +5495,26 @@
     },
     {
       "service": "atc-payments",
+      "operationId": "atc-payments.paymentMethods.detach",
+      "method": "DELETE",
+      "path": "/v1/customers/{id}/payment-methods/{pmId}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.paymentMethods.list",
+      "method": "GET",
+      "path": "/v1/customers/{id}/payment-methods",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
       "operationId": "atc-payments.payments.anonymize",
       "method": "POST",
       "path": "/v1/payments/{id}/anonymize",
@@ -5471,6 +5531,16 @@
       "flags": [
         "MUTATION",
         "HIGH_RISK"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.payments.capture",
+      "method": "POST",
+      "path": "/v1/payments/{id}/capture",
+      "flags": [
+        "MUTATION"
       ],
       "exposed": false
     },
@@ -5516,6 +5586,16 @@
     },
     {
       "service": "atc-payments",
+      "operationId": "atc-payments.payouts.list",
+      "method": "GET",
+      "path": "/v1/payouts",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
       "operationId": "atc-payments.ready.get",
       "method": "GET",
       "path": "/ready",
@@ -5540,6 +5620,16 @@
       "operationId": "atc-payments.refunds.create",
       "method": "POST",
       "path": "/v1/payments/{id}/refunds",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.setupIntents.create",
+      "method": "POST",
+      "path": "/v1/customers/{id}/setup-intents",
       "flags": [
         "MUTATION"
       ],
@@ -7800,9 +7890,18 @@
         {
           "ops": [
             "atc-payments.refunds.create",
-            "atc-payments.payments.cancel"
+            "atc-payments.payments.cancel",
+            "atc-payments.payments.capture"
           ],
-          "reason": "Moves or stops real money; irreversible."
+          "reason": "Moves, stops or takes real money; irreversible."
+        },
+        {
+          "ops": [
+            "atc-payments.customers.create",
+            "atc-payments.setupIntents.create",
+            "atc-payments.paymentMethods.detach"
+          ],
+          "reason": "Saved payment methods belong to a checkout flow with a browser step; detaching removes a card a customer saved."
         },
         {
           "ops": [
