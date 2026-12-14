@@ -961,7 +961,7 @@ export interface components {
             updatedAt: string;
         };
         PlaceInput: {
-            /** @description At most 200 bytes once JSON-escaped and UTF-8 encoded (`INVALID_PLACE` otherwise). */
+            /** @description 1-200 characters of any text, unique within the collection (a branch code, an external place id). */
             id: string;
             name: string;
             lat: number;
@@ -2157,7 +2157,7 @@ export interface operations {
             query?: {
                 /** @description Default 50. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page (places are ordered by name, then id). Any other value is `400 INVALID_CURSOR`, and so is a cursor of a very long name (over about 370 bytes together with the id) once that one place is deleted. */
+                /** @description Opaque `nextCursor` from the previous page (places are ordered by name, then id). Any other value is `400 INVALID_CURSOR`. The cursor holds the last place's name and id in full, so it keeps working after that place is deleted; the limit is the worst case of a 200-character name and id. */
                 cursor?: string;
             };
             header?: never;
@@ -2418,7 +2418,7 @@ export interface operations {
                 collection?: string;
                 /** @description 1-100, default 20. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page of the same search. */
+                /** @description Opaque `nextCursor` from the previous page of the same search. It holds the last place's name, collection and id in full; the limit is the worst case of a 200-character name and id. */
                 cursor?: string;
             };
             header?: never;

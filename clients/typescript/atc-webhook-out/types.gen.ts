@@ -515,7 +515,7 @@ export interface components {
             /** @description Best-effort in-order delivery for this subscription (at most one in-flight delivery at a time). Default false. */
             ordered?: boolean;
             retry?: components["schemas"]["RetryPolicy"];
-            /** @description Per-attempt timeout for this receiver; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
+            /** @description Per-attempt timeout for this receiver, address lookup included; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
             timeoutMs?: number | null;
             filter?: components["schemas"]["Filter"];
             /** @description Deliveries per second to this receiver (token bucket in each worker process); 0 = unlimited. */
@@ -532,7 +532,7 @@ export interface components {
             enabled?: boolean;
             ordered?: boolean;
             retry?: components["schemas"]["RetryPolicy"];
-            /** @description Per-attempt timeout for this receiver; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
+            /** @description Per-attempt timeout for this receiver, address lookup included; null = the server's `DELIVERY_TIMEOUT_MS`. Capped by `MAX_DELIVERY_TIMEOUT_MS` (`INVALID_TIMEOUT`). */
             timeoutMs?: number | null;
             filter?: components["schemas"]["Filter"];
             /** @description Deliveries per second to this receiver (token bucket in each worker process); 0 = unlimited. */

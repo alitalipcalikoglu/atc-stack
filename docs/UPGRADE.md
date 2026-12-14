@@ -12,6 +12,36 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.43
+
+Same rule as 1.42: no users yet, so contracts are replaced outright, no compatibility paths. Breaks are listed old, then new. `stack upgrade` takes the snapshot first; `npm run up` now also writes any `.env.example` key your `.env` lacks (see the stack section), so a plain pull plus `npm run up` is enough for new knobs.
+
+**atc-service-core**
+- `Cursor.MAX_LENGTH` 512 to 2048; `Cursor.decode(raw, check, { maxLength })` takes a per-call limit. Services whose query schemas cap `cursor` at 512 keep refusing longer ones at the schema.
+- `ServiceClient`: a DNS lookup that outlives the attempt budget was unbounded (or `TARGET_BLOCKED` in wrappers); it is now `TIMEOUT` (504, retryable). `NetGuard.resolve(url, { signal })` is additive; new `NetGuardError` codes `TIMEOUT` (504) and `ABORTED` (499).
+
+**DNS deadline in the other services**
+- audit (anchor and alert webhooks), export and render (completion events), queue (push), scheduler (job calls), shortlink (click webhooks), status (checks and alerts) and webhook-out (deliveries, OAuth token) bound the DNS lookup by their configured timeout. A hung resolver now fails at the timeout with a `TIMEOUT` code instead of waiting for the OS resolver; only the error text differs in events and run records.
+- atc-webhook-out: an OAuth token-URL DNS timeout or transient DNS failure was `OAUTH_TOKEN_URL`, non-retryable (the delivery failed for good); it is now `OAUTH_TOKEN`, retryable.
+
+**atc-geo**
+- Place search cursor `{ n, c, id }` (normalised name) or the key-only `{ c, id }` is now `{ name, c, id }` (stored name); the list cursor `{ id }` is now `{ name, id }`. Old cursors answer `400 INVALID_CURSOR`; restart any stored paging. The place cursor query `maxLength` is 3342 (was 512) and a cursor outlives deletion of its row.
+- Place `id` is 1 to 200 characters of any text (the 200-byte JSON-escaped cap is gone). `GET` and `DELETE /v1/collections/{name}/places/{id}` accept such ids (they answered 414 above 100 encoded characters).
+
+**atc-console**
+- A service `403` other than `INVALID_API_KEY` or `UNAUTHENTICATED` is relayed as `403` with the service's own code (was `502 UPSTREAM_AUTH`). The console's own refused key stays `UPSTREAM_AUTH`.
+- Relay cursor schemas accept 1 to 4096 characters (were 512). New relay `GET /api/services/{sid}/atc-render/renders/{id}/url` signs a fresh PDF URL for a stored render job (admin).
+
+**MCP server and typed clients**
+- Regenerated: 815 operations, 193 tools (the new console relay route is classified and, like every console operation, not a tool). Description-only changes in scheduler job `timeoutMs` and webhook-out subscription `timeoutMs`; geo cursor `maxLength` 3342.
+
+**atc-stack**
+- `release:prepare` is rerunnable after a late fix (see README, "Releasing"): per-repository gate shas, a new `release: v<version>` commit on top of a fix, candidate regeneration, previous manifest read from git history. A fix on `atc-service-core` after its tag is refused.
+- `npm run up` writes the `.env.example` keys a service's `.env` lacks (manifest value, else the example default) before starting; nothing else in any `.env` changes. `npm run down` deletes `<id>`, `<id>-api` and `<id>-worker` of every service: the `--split-workers` flag of `down` is gone (it was only needed to pick the topology).
+- `npm run doctor` adds `stack` (release from `supported.json`) and `clock` (HTTP `Date` of each running service against this host, warning above 2 s).
+- `npm run contracts:check` fails on a spec route nobody declared (it warned before). 72 console relay routes and 69 service routes were missing from `openapi-validation/routes/*.json` and are now declared; `openapi-validation/internal-routes.json` is the one allowlist for an intentional exception (empty).
+- Every key of a service's `.env.example` is now in the manifest or in `src/env-knobs.js`: `npm run setup` adds the optional knobs (`MT_*`, `WAL_SHIP_*`, `ALERT_WEBHOOK_*`, `TLS_WARN_DAYS`, `SCHEDULES_*`, `COMPLETION_*`, `CHECK_TIMEOUT_MS`, `REQUEST_BUDGET_MS`, `LEASE_MS`, `HEARTBEAT_MS` and the rest) with their documented defaults to an older `.env` and never changes a key that is already there, empty values included.
+
 ## Upgrading to 1.42
 
 No service has users yet, so 1.42 replaces contracts outright and carries no compatibility paths. Every break is listed as old, then new. Stored data is migrated forward on start (migrations run once, in place); `stack upgrade` takes the snapshot first.

@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (332 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (333 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -259,6 +259,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-render.jobs.get": (init: FetchOptions<operations["atc-console.atc-render.jobs.get"]>) => client.GET("/api/services/{sid}/atc-render/renders/{id}", init),
     "atc-console.atc-render.jobs.list": (init: FetchOptions<operations["atc-console.atc-render.jobs.list"]>) => client.GET("/api/services/{sid}/atc-render/renders", init),
     "atc-console.atc-render.jobs.pdf": (init: FetchOptions<operations["atc-console.atc-render.jobs.pdf"]>) => client.GET("/api/services/{sid}/atc-render/renders/{id}/pdf", init),
+    "atc-console.atc-render.jobs.url": (init: FetchOptions<operations["atc-console.atc-render.jobs.url"]>) => client.GET("/api/services/{sid}/atc-render/renders/{id}/url", init),
     "atc-console.atc-render.preview": (init: FetchOptions<operations["atc-console.atc-render.preview"]>) => client.POST("/api/services/{sid}/atc-render/preview", init),
     "atc-console.atc-render.stats.get": (init: FetchOptions<operations["atc-console.atc-render.stats.get"]>) => client.GET("/api/services/{sid}/atc-render/stats", init),
     "atc-console.atc-render.templates.create": (init: FetchOptions<operations["atc-console.atc-render.templates.create"]>) => client.POST("/api/services/{sid}/atc-render/templates", init),

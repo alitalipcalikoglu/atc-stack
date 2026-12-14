@@ -471,7 +471,7 @@ export interface components {
             target: components["schemas"]["Target"];
             /** @description Name of a configured `TARGET_KEYS` entry whose bearer token is sent with the outbound call. Must name a configured key, else `400 UNKNOWN_TARGET_KEY`. */
             targetKey?: string | null;
-            /** @description Defaults to the server's `DEFAULT_TIMEOUT_MS`. Must be between 1000 and the server's `MAX_TIMEOUT_MS`, else `INVALID_TARGET`. */
+            /** @description Defaults to the server's `DEFAULT_TIMEOUT_MS`. Must be between 1000 and the server's `MAX_TIMEOUT_MS`, else `INVALID_TARGET`. Bounds the whole attempt, the target's address lookup included. */
             timeoutMs?: number;
             retry?: components["schemas"]["RetryPolicy"];
             misfire?: components["schemas"]["MisfirePolicy"];
