@@ -68,10 +68,13 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.equal(env('atc-console').FLAGS_API_KEY, keys('atc-flags', 'FLAGS_API_KEYS')['atc-console'].secret);
   assert.match(env('atc-flags').ACTOR_SIGNING_KEY, /^[0-9a-f]{64}$/, 'flags gets an actor signing secret');
   assert.equal(env('atc-console').FLAGS_ACTOR_SIGNING_KEY, env('atc-flags').ACTOR_SIGNING_KEY, 'the console holds the same secret to sign X-Actor');
-  assert.equal(keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].role, 'readwrite');
+  assert.equal(keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].role, 'admin');
   assert.equal(env('atc-console').AUDIT_API_KEY, keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].secret);
   assert.equal(keys('atc-notify', 'NOTIFY_API_KEYS')['atc-console'].role, 'admin', 'the console sees every sender\'s messages');
   assert.equal(env('atc-audit').ANCHOR_PRIVATE_KEY_PATH, './keys/anchor-private.pem', 'chain anchors are on by default');
+  assert.equal(env('atc-audit').ANCHOR_EXPORT_DIR, './data/anchors', 'anchors are also exported as signed files');
+  assert.match(env('atc-backup').BACKUP_OWNER_URLS, /(^|,)atc-notify=http:\/\/127\.0\.0\.1:3001(,|$)/);
+  assert.match(env('atc-status').SUBSCRIBER_LINK_SECRET, /^[0-9a-f]{32,}$/);
   assert.equal(env('atc-console').WEBHOOK_OUT_API_KEY, keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-console'].secret);
   assert.equal(env('atc-console').SEARCH_API_KEY, keys('atc-search', 'SEARCH_API_KEYS')['atc-console'].secret);
   assert.equal(env('atc-console').RATELIMIT_API_KEY, keys('atc-ratelimit', 'RATELIMIT_API_KEYS')['atc-console'].secret);
@@ -84,7 +87,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
     assert.equal(ctx2.issue('atc-audit', 'someone', 'write'), before);
     assert.match(ctx2.env('atc-audit').get('AUDIT_API_KEYS') ?? '', /someone:[0-9a-f]{64}:write/);
   }
-  assert.deepEqual([auditKeys['atc-console'].role, auditKeys['atc-flags'].role, env('atc-flags').AUDIT_API_KEY, env('atc-flags').AUDIT_URL.endsWith(':3005')], ['readwrite', 'write', auditKeys['atc-flags'].secret, true], 'every service gets a write key for audit; the console reads and writes');
+  assert.deepEqual([auditKeys['atc-console'].role, auditKeys['atc-flags'].role, env('atc-flags').AUDIT_API_KEY, env('atc-flags').AUDIT_URL.endsWith(':3005')], ['admin', 'write', auditKeys['atc-flags'].secret, true], 'every service gets a write key for audit; the console administers holds');
   assert.deepEqual([keys('atc-ratelimit', 'RATELIMIT_API_KEYS')['atc-gateway'].role, keys('atc-geo', 'GEO_API_KEYS')['atc-gateway'].role, env('atc-gateway').RATELIMIT_API_KEY, env('atc-gateway').GEO_URL.endsWith(':3012')], ['check', 'read', keys('atc-ratelimit', 'RATELIMIT_API_KEYS')['atc-gateway'].secret, true]);
   assert.equal(env('atc-geo').MMDB_PATH, '', 'operator-owned value kept empty');
   assert.deepEqual([env('atc-render').MEDIA_URL.endsWith(':3003'), env('atc-render').MEDIA_API_KEY, env('atc-console').RENDER_API_KEY, auditKeys['atc-render'].role], [true, keys('atc-media', 'MEDIA_API_KEYS')['atc-render'].secret, keys('atc-render', 'RENDER_API_KEYS')['atc-console'].secret, 'write']);
@@ -92,7 +95,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual([keys('atc-queue', 'QUEUE_API_KEYS')['atc-console'].role, env('atc-console').QUEUE_API_KEY, Object.keys(keys('atc-queue', 'QUEUE_API_KEYS')).sort()], ['admin', keys('atc-queue', 'QUEUE_API_KEYS')['atc-console'].secret, ['atc-console', 'atc-export', 'atc-scheduler']]);
   assert.equal(env('atc-media').KEY_MAX_UPLOAD_BYTES, 'atc-backup:1073741824,atc-export:268435456', 'database backups and large exports fit through media');
   const bk = env('atc-backup');
-  assert.deepEqual([bk.BACKUP_TREES, bk.BACKUP_ENCRYPTION_KEY], ['atc-media-files=../atc-media/data/files,atc-auth-keys=../atc-auth/keys,atc-audit-keys=../atc-audit/keys', ''], 'blobs and signing keys are archived; encryption is the operator\'s choice');
+  assert.deepEqual([bk.BACKUP_TREES, bk.BACKUP_ENCRYPTION_KEY], ['atc-media-files=../atc-media/data/files,atc-auth-keys=../atc-auth/keys,atc-audit-keys=../atc-audit/keys,atc-audit-anchors=../atc-audit/data/anchors', ''], 'blobs and signing keys are archived; encryption is the operator\'s choice');
   assert.deepEqual([keys('atc-backup', 'BACKUP_API_KEYS')['atc-console'].role, env('atc-console').BACKUP_API_KEY, bk.MEDIA_API_KEY, bk.ALLOW_LIVE_RESTORE, auditKeys['atc-backup'].role], ['admin', keys('atc-backup', 'BACKUP_API_KEYS')['atc-console'].secret, keys('atc-media', 'MEDIA_API_KEYS')['atc-backup'].secret, 'false', 'write']);
   assert.deepEqual(bk.BACKUP_SOURCES.split(',').slice(0, 2), ['atc-notify=../atc-notify/data/notify.db', 'atc-auth=../atc-auth/data/auth.db']);
   assert.match(EnvFile.load(join(root, 'atc-auth', '.env')).get('MFA_SECRETS_KEY') ?? '', /^[0-9a-f]{64}$/, 'auth gets a key for end-user MFA');

@@ -38,7 +38,9 @@ test('compose: every service from its Dockerfile, container URLs, image paths, p
       assert.equal(statSync(join(out, 'compose', 'env', `${s.id}.env`)).mode & 0o777, 0o600);
     }
     assert.equal(env('atc-backup').BACKUP_SOURCES.split(',')[0], 'atc-notify=/sources/atc-notify/notify.db');
-    assert.equal(env('atc-backup').BACKUP_TREES, 'atc-media-files=/sources/atc-media/files,atc-auth-keys=/sources/atc-auth-keys,atc-audit-keys=/sources/atc-audit-keys');
+    assert.equal(env('atc-backup').BACKUP_TREES, 'atc-media-files=/sources/atc-media/files,atc-auth-keys=/sources/atc-auth-keys,atc-audit-keys=/sources/atc-audit-keys,atc-audit-anchors=/sources/atc-audit/anchors');
+    assert.equal(env('atc-audit').ANCHOR_EXPORT_DIR, '/data/anchors');
+    assert.match(env('atc-backup').BACKUP_OWNER_URLS, /(^|,)atc-notify=http:\/\/atc-notify:3001(,|$)/);
     assert.match(yml, /atc-auth\/keys:\/sources\/atc-auth-keys:ro/);
     assert.equal(env('atc-status').MONITOR_SEEDS.split(',')[0], 'atc-notify=http://atc-notify:3001');
     assert.equal(env('atc-export').MEDIA_URL, 'http://atc-media:3003');

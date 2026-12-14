@@ -48,6 +48,8 @@ const withDataTypes = (list) => [...new Set([...list.split(',').map((t) => t.tri
 /** Files and directories atc-backup archives besides the databases: the media blobs and the signing keys (relative to the workspace). */
 export const BACKUP_TREES = Object.freeze({
   'atc-media-files': 'atc-media/data/files', 'atc-auth-keys': 'atc-auth/keys', 'atc-audit-keys': 'atc-audit/keys',
+  // Signed anchor files: a copy outside the audit database, so truncation after a restore is detectable.
+  'atc-audit-anchors': 'atc-audit/data/anchors',
 });
 
 /** Each service's SQLite file under its folder (its DB_PATH default); atc-backup reads them in place. */
@@ -98,7 +100,10 @@ export const SERVICES = [
     id: 'atc-audit', port: 3005, keysVar: 'AUDIT_API_KEYS',
     // Signed chain anchors: without them the hash chain alone cannot prove the log was not rewritten by whoever can write the database.
     prepare: async (c) => { if (!c.exists('atc-audit', 'keys/anchor-private.pem')) await c.run('atc-audit', ['npm', 'run', 'anchor-keygen', '--', 'keys/anchor']); },
-    env: (c) => ({ ...eventsEnv(c, 'atc-audit'), ANCHOR_PRIVATE_KEY_PATH: c.keep('atc-audit', 'ANCHOR_PRIVATE_KEY_PATH', './keys/anchor-private.pem') }),
+    env: (c) => ({ ...eventsEnv(c, 'atc-audit'), ANCHOR_PRIVATE_KEY_PATH: c.keep('atc-audit', 'ANCHOR_PRIVATE_KEY_PATH', './keys/anchor-private.pem'),
+      // Each new anchor is also written as a signed JSON file next to the database (archived by atc-backup, see BACKUP_TREES).
+      ANCHOR_EXPORT_DIR: c.keep('atc-audit', 'ANCHOR_EXPORT_DIR', './data/anchors'),
+    }),
     console: { type: 'atc-audit', label: 'Audit', keyEnv: 'AUDIT_API_KEY', polling: { enabled: true, intervalSec: 60 } },
   },
   {
@@ -215,6 +220,8 @@ export const SERVICES = [
       // Off-host copies: every successful backup also goes to media as a private file.
       MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-backup'),
       ALLOW_LIVE_RESTORE: c.keep('atc-backup', 'ALLOW_LIVE_RESTORE', 'false'),
+      // A live restore asks the owner's /health first and refuses (409 OWNER_RUNNING) while it answers.
+      BACKUP_OWNER_URLS: Object.keys(DATA_FILES).map((owner) => `${owner}=${c.url(owner)}`).join(','),
     }),
     console: { type: 'atc-backup', label: 'Backups', keyEnv: 'BACKUP_API_KEY' },
   },
@@ -227,6 +234,8 @@ export const SERVICES = [
       NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-status'),
       ALERT_EMAILS: c.keep('atc-status', 'ALERT_EMAILS', 'ops@example.com'),
       ALERT_HOOK_SECRET: c.secret('atc-status', 'ALERT_HOOK_SECRET'),
+      // Subscriber links are HMAC-derived from this key; without it the service keeps a random one in its database.
+      SUBSCRIBER_LINK_SECRET: c.secret('atc-status', 'SUBSCRIBER_LINK_SECRET'),
       // Links in subscriber confirmation and incident mails point at the public status page, which the
       // gateway serves under /status (route "status-page"): the gateway's public origin, not the service's bind address.
       STATUS_PUBLIC_URL: c.keep('atc-status', 'STATUS_PUBLIC_URL', c.publicUrl('atc-gateway')),
@@ -279,11 +288,12 @@ export const SERVICES = [
 
 /** Roles the console's key needs per service; everything else gets the issuer's default role. */
 export const CONSOLE_ROLES = /** @type {Record<string, string>} */ ({
-  'atc-audit': 'readwrite', // reads events and forwards its own log
+  'atc-audit': 'admin', // creates and releases retention holds (admin routes); also reads events and forwards its own log
   'atc-notify': 'admin', // sees the messages every other service sent, and retries them
   'atc-scheduler': 'admin', // sets and lifts the pause-all switch (write would only manage jobs and runs)
   'atc-flags': 'admin', // approves change requests (APPROVER_ROLE defaults to admin)
   'atc-queue': 'admin', // manages queues, purges and redrives dead letters
+  // The console's backup key is issued without a source scope: reconcile and rekey refuse scoped keys.
   'atc-backup': 'admin', // downloads, restores and deletes backups (write would only run, verify and drill)
   'atc-status': 'admin', // deletes monitors and windows and manages subscribers (write would only create, change and check)
   'atc-payments': 'write', // creates, cancels, syncs and refunds payments

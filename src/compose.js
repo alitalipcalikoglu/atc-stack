@@ -72,6 +72,7 @@ export class Compose {
       if (this.geoDatabases().includes('asn.mmdb')) c.env('atc-geo').set('ASN_MMDB_PATH', '/mmdb/asn.mmdb');
     }
     c.env('atc-audit').set('ANCHOR_PRIVATE_KEY_PATH', '/keys/anchor-private.pem');
+    c.env('atc-audit').set('ANCHOR_EXPORT_DIR', '/data/anchors'); // audit's data volume, which backup mounts under /sources/atc-audit
     // The backup service reads every data volume, mounted under /sources/<id>.
     c.env('atc-backup').set('BACKUP_SOURCES', Object.entries(DATA_FILES).map(([id, file]) => `${id}=/sources/${id}/${file}`).join(','));
     // Trees: the media blobs live in media's data volume, the key directories are mounted read-only from the checkout.
