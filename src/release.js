@@ -31,7 +31,7 @@ export class Release {
   static OWNER = 'alitalipcalikoglu';
   static SEMVER = /^\d+\.\d+\.\d+$/;
   /** Workspace `.env` keys that point at host paths and must not reach a container. */
-  static HOST_ONLY_ENV = /^(HOST|DB_PATH|DATA_DIR|[A-Z_]*_PATH|[A-Z_]*_FILE)=/;
+  static HOST_ONLY_ENV = /^(HOST|DB_PATH|[A-Z_]*_DIR|[A-Z_]*_PATH|[A-Z_]*_FILE)=/; // every *_DIR too (ANCHOR_EXPORT_DIR, WAL_SHIP_DIR, FONTS_DIR): the image has its own defaults
   static CONSOLE_SMOKES = ['build', 'runtime', 'auth', 'm4', 'm5', 'm6', 'm7', 'm7-browser'];
   static INSTALLED_SUITES = ['atc-console', 'atc-notify', 'atc-gateway'];
 
