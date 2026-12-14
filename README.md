@@ -243,7 +243,7 @@ npm run load -- --url http://127.0.0.1:3000 --duration 30 --concurrency 20
 npm run load -- --routes "GET /health,GET /status/summary.json" --json
 ```
 
-`--profile writes` instead drives the services that take a SQLite write on every request, directly and with the console's admin keys: `atc-ratelimit` checks, `atc-queue` enqueue and pull, and `atc-shortlink` clicks (it creates a `loadtest` policy, a `loadtest` queue and a `loadtest` short link first; delete them afterwards). Use it to watch p95/p99 and 5xx while the writers compete for each database's single write lock, and compare with the idle numbers before deciding that a service needs a different storage model.
+`--profile writes` instead drives the services that take a SQLite write on every request, directly and with the console's admin keys: `atc-ratelimit` checks, `atc-queue` enqueue and pull, and `atc-shortlink` clicks (it creates a `loadtest` policy, a `loadtest` queue and a `loadtest` short link first; delete them afterwards). Use it to watch p95/p99 and 5xx while the writers compete for each database's single write lock, and compare with the idle numbers before deciding that a service needs a different storage model. It ignores `--url` (passing both is an error) and retries its three setup calls on a 429 as the `Retry-After` header says. When more than half of a run's requests are 429s the table says so: that run measured the service's `RATE_LIMIT_MAX` for the console key (or the gateway policy), not the write lock; raise the limit on a load host first. Memory budgets ("RSS flat") are judged from the second run onward: every Node service grows its heap once on the first heavy run and stays flat afterwards.
 
 ```bash
 npm run load -- --profile writes --duration 20 --concurrency 20

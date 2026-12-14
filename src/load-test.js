@@ -9,6 +9,10 @@ import { EnvFile } from './env-file.js';
  */
 export class LoadTest {
   /** Public gateway routes that need no key and change nothing. */
+  /** Setup calls of the write profile retry a 429 this many times, waiting at most this long each time. */
+  static SETUP_ATTEMPTS = 4;
+  static SETUP_WAIT_MAX_MS = 10_000;
+
   static DEFAULT_ROUTES = Object.freeze([
     { name: 'gateway health', method: 'GET', path: '/health' },
     { name: 'jwks', method: 'GET', path: '/.well-known/jwks.json' },
@@ -44,8 +48,9 @@ export class LoadTest {
    * policy and queue first. Run it to see how the single write lock behaves under concurrency.
    * @param {string} root  Workspace root.
    * @param {typeof fetch} [fetchImpl]
+   * @param {(ms: number) => Promise<void>} [sleep]
    */
-  static async writeProfile(root, fetchImpl = fetch) {
+  static async writeProfile(root, fetchImpl = fetch, sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms))) {
     const env = (/** @type {string} */ id) => EnvFile.load(join(root, id, '.env'));
     const need = (/** @type {EnvFile} */ f, /** @type {string} */ k) => {
       const v = f.get(k);
@@ -57,9 +62,17 @@ export class LoadTest {
     const q = { url: `http://127.0.0.1:${need(env('atc-queue'), 'PORT')}`, key: need(consoleEnv, 'QUEUE_API_KEY') };
     const sl = { url: `http://127.0.0.1:${need(env('atc-shortlink'), 'PORT')}`, key: need(consoleEnv, 'SHORTLINK_API_KEY') };
     const call = async (/** @type {{ url: string, key: string }} */ svc, /** @type {string} */ method, /** @type {string} */ path, /** @type {object} */ body) => {
-      const res = await fetchImpl(`${svc.url}${path}`, { method, headers: { authorization: `Bearer ${svc.key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok && res.status !== 409) throw new Error(`${method} ${svc.url}${path} answered ${res.status}`);
-      return res.status === 204 ? {} : /** @type {any} */ (await res.json());
+      // A run started inside the previous run's rate-limit window meets 429 on these setup calls: wait as told, a few times.
+      for (let attempt = 1; ; attempt++) {
+        const res = await fetchImpl(`${svc.url}${path}`, { method, headers: { authorization: `Bearer ${svc.key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        if (res.status === 429 && attempt < LoadTest.SETUP_ATTEMPTS) {
+          const after = Number(res.headers.get('retry-after'));
+          await sleep(Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 1000, LoadTest.SETUP_WAIT_MAX_MS));
+          continue;
+        }
+        if (!res.ok && res.status !== 409) throw new Error(`${method} ${svc.url}${path} answered ${res.status}${res.status === 429 ? ' (rate limited: wait for the window or raise RATE_LIMIT_MAX on the service)' : ''}`);
+        return res.status === 204 ? {} : /** @type {any} */ (await res.json());
+      }
     };
     await call(rl, 'POST', '/v1/policies', { name: 'loadtest', description: 'stack load profile', limits: [{ window: 60, limit: 1_000_000_000 }] });
     await call(q, 'PUT', '/v1/queues/loadtest', { description: 'stack load profile', visibilitySec: 1 });
@@ -136,6 +149,9 @@ export class LoadTest {
     const rows = report.results.map((x) => [x.route, x.requests, x.rps, x.p50 ?? '–', x.p95 ?? '–', x.p99 ?? '–', x.max ?? '–', x.errors, x.limited, x.unexpected].map(String));
     const widths = head.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)));
     const line = (/** @type {string[]} */ cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
-    return [`${report.baseUrl}  ${report.durationMs / 1000}s  ${report.concurrency} loops per route`, line(head), ...rows.map(line)].join('\n');
+    const total = report.results.reduce((n, x) => n + x.requests, 0);
+    const limited = report.results.reduce((n, x) => n + x.limited, 0);
+    const note = total > 0 && limited * 2 > total ? [`note: ${Math.round((limited / total) * 100)}% of the requests were 429: this run measured a rate limiter, not the service; raise RATE_LIMIT_MAX (or the gateway policy) on a load host`] : [];
+    return [`${report.baseUrl}  ${report.durationMs / 1000}s  ${report.concurrency} loops per route`, line(head), ...rows.map(line), ...note].join('\n');
   }
 }

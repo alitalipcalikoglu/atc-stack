@@ -191,6 +191,7 @@ export class Cli {
           if (!Number.isFinite(v) || v < min || v > max) throw new Error(`--${k} must be a number from ${min} to ${max}`);
           return v;
         };
+        if (flags.profile === 'writes' && flags.url !== undefined) throw new Error('--profile writes drives atc-ratelimit, atc-queue and atc-shortlink directly (ports from their .env); --url does not apply');
         const lt = new LoadTest({
           baseUrl: String(flags.url ?? 'http://127.0.0.1:3000'),
           durationMs: num('duration', 10, 1, 3_600) * 1000,

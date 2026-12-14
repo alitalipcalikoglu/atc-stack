@@ -152,3 +152,36 @@ test('deps: audit and outdated are read per service, high findings fail, the SBO
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+test('load: write-profile setup retries a 429 as Retry-After says and gives up with a clear message', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'atc-load-root-'));
+  try {
+    for (const [id, lines] of [['atc-console', ['RATELIMIT_API_KEY=k1', 'QUEUE_API_KEY=k2', 'SHORTLINK_API_KEY=k3']], ['atc-ratelimit', ['PORT=3101']], ['atc-queue', ['PORT=3102']], ['atc-shortlink', ['PORT=3103', 'PUBLIC_BASE_URL=http://127.0.0.1:3103']]]) {
+      mkdirSync(join(root, id), { recursive: true });
+      writeFileSync(join(root, id, '.env'), `${lines.join('\n')}\n`);
+    }
+    /** @type {number[]} */ const waits = [];
+    const sleep = async (/** @type {number} */ ms) => { waits.push(ms); };
+    let policyCalls = 0;
+    const fetchImpl = /** @type {typeof fetch} */ (async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/v1/policies' && ++policyCalls < 3) return new Response(null, { status: 429, headers: { 'retry-after': '2' } });
+      if (path === '/v1/links') return Response.json({ link: { code: 'loadtest' } }, { status: 201 });
+      return new Response(null, { status: 204 });
+    });
+    const routes = await LoadTest.writeProfile(root, fetchImpl, sleep);
+    assert.deepEqual([routes.length, policyCalls, waits], [4, 3, [2000, 2000]]);
+    const always429 = /** @type {typeof fetch} */ (async () => new Response(null, { status: 429 }));
+    await assert.rejects(LoadTest.writeProfile(root, always429, sleep), /answered 429 \(rate limited/);
+    assert.equal(waits.length, 2 + LoadTest.SETUP_ATTEMPTS - 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('load: the table names a run that measured a rate limiter', () => {
+  const row = { route: 'r', requests: 100, rps: 10, p50: 1, p95: 2, p99: 3, max: 4, errors: 0, unexpected: 0, statuses: {} };
+  const limited = LoadTest.table({ baseUrl: 'http://x/', durationMs: 1000, concurrency: 1, results: [{ ...row, limited: 60 }] });
+  assert.match(limited, /note: 60% of the requests were 429/);
+  assert.doesNotMatch(LoadTest.table({ baseUrl: 'http://x/', durationMs: 1000, concurrency: 1, results: [{ ...row, limited: 50 }] }), /note:/);
+});
