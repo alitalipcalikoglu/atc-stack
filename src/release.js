@@ -203,7 +203,7 @@ export class Release {
     const projectState = join(this.stackDir, 'PROJECT_STATE.md');
     writeFileSync(projectState, Release.projectState(readFileSync(projectState, 'utf8'), this.version, tags, today));
     await this.#run(this.stackDir, ['npm', 'test']);
-    await this.#commit(this.stackDir, `docs: record ${this.tag} release evidence`);
+    await this.#commit(this.stackDir, `docs: record ${this.tag} release evidence`, state);
     state.steps.published = true;
     this.#save(state);
     this.log(`publish ${this.tag}: ${targets.length} tags pushed, default install verified, evidence recorded`);

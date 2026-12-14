@@ -66,7 +66,7 @@ test('projectState rewrite is idempotent and moves every release reference', () 
 
 test('evidence carries the matrix, tests and install results', () => {
   const tags = { 'atc-stack': { tagObject: 'a', commit: 'b' }, 'atc-service-core': { tagObject: 'c', commit: 'd' } };
-  const state = { version: '9.9.9', previous: '9.9.8', tests: { 'atc-stack': 1 }, steps: { docker: 20, candidateInstall: { readiness: '20/20' }, defaultInstall: { readiness: '20/20' } } };
+  const state = { version: '9.9.9', previous: '9.9.8', tests: { 'atc-stack': 1 }, gated: {}, steps: { docker: 20, candidateInstall: { readiness: '20/20' }, defaultInstall: { readiness: '20/20' } } };
   const evidence = Release.evidence(state, tags, '2030-01-01');
   assert.deepEqual(evidence.releaseMatrix.map((e) => e.repo), ['atc-service-core', 'atc-stack']);
   assert.equal(evidence.publication.stackTagCommit, 'b');
@@ -237,7 +237,7 @@ test('prepare: the post-bump gate is skipped when the bump touched only package.
   const h = prepareHarness({ diffs: { 'atc-geo': 'package.json\nsrc/x.js\n' } });
   try {
     await h.release.prepare();
-    const tests = (id) => h.calls.filter((c) => c.cwd.endsWith(`/${id}`) && c.argv.join(' ') === 'npm test').length;
+    const tests = (/** @type {string} */ id) => h.calls.filter((c) => c.cwd.endsWith(`/${id}`) && c.argv.join(' ') === 'npm test').length;
     assert.equal(tests('atc-geo'), 2, 'pre-gate plus the post-bump gate for the repository the bump changed beyond the two files');
     assert.equal(tests('atc-notify'), 1, 'one gate per repository when only the version and pin changed');
     assert.equal(tests('atc-service-core'), 1);
