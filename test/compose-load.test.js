@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -58,32 +57,33 @@ test('compose: env file quoting and the YAML emitter', () => {
 });
 
 test('load: fetch loops per route, percentiles, errors, 429s and other statuses counted apart', async () => {
-  const server = createServer((req, res) => {
-    if (req.url === '/ok') return setTimeout(() => res.writeHead(200).end('ok'), 2);
-    if (req.url === '/limited') return res.writeHead(429).end();
-    if (req.url === '/boom') return res.writeHead(503).end();
-    res.writeHead(404).end();
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
-  const url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
-  try {
-    const lt = new LoadTest({ baseUrl: `${url}/`, durationMs: 300, concurrency: 3, routes: LoadTest.parseRoutes('GET /ok, GET /limited, GET /boom, GET /missing') });
-    const report = await lt.run();
-    const by = Object.fromEntries(report.results.map((x) => [x.route, x]));
-    assert.ok(by['GET /ok'].requests > 10);
-    assert.deepEqual([by['GET /ok'].errors, by['GET /ok'].limited, Object.keys(by['GET /ok'].statuses)], [0, 0, ['200']]);
-    assert.ok(Number(by['GET /ok'].p50) >= 1 && Number(by['GET /ok'].p95) >= Number(by['GET /ok'].p50) && Number(by['GET /ok'].max) >= Number(by['GET /ok'].p99));
-    assert.equal(by['GET /limited'].limited, by['GET /limited'].requests);
-    assert.equal(by['GET /boom'].errors, by['GET /boom'].requests);
-    assert.equal(by['GET /missing'].unexpected, by['GET /missing'].requests);
-    const table = LoadTest.table(report);
-    assert.match(table, /route\s+requests\s+rps\s+p50 ms\s+p95 ms/);
-    assert.equal(table.split('\n').length, 6);
-    const dead = await new LoadTest({ baseUrl: 'http://127.0.0.1:9', durationMs: 100, concurrency: 1, routes: LoadTest.parseRoutes('GET /x') }).run();
-    assert.ok(dead.results[0].errors > 0 && dead.results[0].statuses.network > 0);
-  } finally {
-    server.close();
-  }
+  // Injected clock and fetch: the counts and percentiles do not depend on the machine's load
+  // (the real-server form of this test failed once in a release gate when the box was busy).
+  let tick = 0;
+  const now = () => tick++;
+  const answer = (/** @type {string} */ url) => {
+    const path = new URL(url).pathname;
+    if (path === '/ok') return new Response('ok', { status: 200 });
+    if (path === '/limited') return new Response(null, { status: 429 });
+    if (path === '/boom') return new Response(null, { status: 503 });
+    return new Response(null, { status: 404 });
+  };
+  const fetchImpl = /** @type {typeof fetch} */ (async (url) => { tick += 3; return answer(String(url)); });
+  const lt = new LoadTest({ baseUrl: 'http://load.test/', durationMs: 1000, concurrency: 3, now, fetch: fetchImpl, routes: LoadTest.parseRoutes('GET /ok, GET /limited, GET /boom, GET /missing') });
+  const report = await lt.run();
+  const by = Object.fromEntries(report.results.map((x) => [x.route, x]));
+  assert.ok(by['GET /ok'].requests > 10);
+  assert.deepEqual([by['GET /ok'].errors, by['GET /ok'].limited, Object.keys(by['GET /ok'].statuses)], [0, 0, ['200']]);
+  assert.ok(Number(by['GET /ok'].p50) >= 1 && Number(by['GET /ok'].p95) >= Number(by['GET /ok'].p50) && Number(by['GET /ok'].max) >= Number(by['GET /ok'].p99));
+  assert.equal(by['GET /limited'].limited, by['GET /limited'].requests);
+  assert.equal(by['GET /boom'].errors, by['GET /boom'].requests);
+  assert.equal(by['GET /missing'].unexpected, by['GET /missing'].requests);
+  const table = LoadTest.table(report);
+  assert.match(table, /route\s+requests\s+rps\s+p50 ms\s+p95 ms/);
+  assert.equal(table.split('\n').length, 6);
+  const failing = /** @type {typeof fetch} */ (async () => { throw new TypeError('fetch failed'); });
+  const dead = await new LoadTest({ baseUrl: 'http://load.test/', durationMs: 10, concurrency: 1, now, fetch: failing, routes: LoadTest.parseRoutes('GET /x') }).run();
+  assert.ok(dead.results[0].errors > 0 && dead.results[0].statuses.network > 0);
   assert.deepEqual([LoadTest.percentile([], 50), LoadTest.percentile([1, 2, 3, 4], 50), LoadTest.percentile([1, 2, 3, 4], 95)], [null, 2, 4]);
   assert.throws(() => LoadTest.parseRoutes('/no-method'), /GET \/path/);
 });
