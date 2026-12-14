@@ -66,7 +66,7 @@ test('a real service\'s /v1/info matches the documented contract shape exactly',
   assert.equal(body.service, 'atc-audit');
   assert.equal(typeof body.version, 'string');
   assert.equal(body.apiVersion, 'v1');
-  assert.deepEqual(body.capabilities, ['chain-verification', 'anchors', 'export']);
+  assert.deepEqual(body.capabilities, ['chain-verification', 'anchors', 'export', 'legal-holds', 'chain-self-check']);
   assert.equal(typeof body.schemaVersion, 'number');
   assert.ok(body.schemaVersion >= 1);
   assert.equal(typeof body.serviceCore, 'string');
@@ -86,7 +86,7 @@ test('Stack#matrix(), pointed at these real running services (not a mock), parse
 
   assert.equal(byId['atc-audit'].ok, true);
   assert.equal(byId['atc-audit'].infoOk, true);
-  assert.deepEqual(byId['atc-audit'].capabilities, ['chain-verification', 'anchors', 'export']);
+  assert.deepEqual(byId['atc-audit'].capabilities, ['chain-verification', 'anchors', 'export', 'legal-holds', 'chain-self-check']);
 
   assert.equal(byId['atc-notify'].ok, true);
   assert.equal(byId['atc-notify'].infoOk, true);
