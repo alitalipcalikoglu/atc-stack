@@ -215,8 +215,9 @@ export const SERVICES = [
       ...auditEnv(c, 'atc-backup'), ...eventsEnv(c, 'atc-backup'),
       BACKUP_SOURCES: Object.entries(DATA_FILES).map(([id, file]) => `${id}=../${id}/data/${file}`).join(','),
       BACKUP_TREES: Object.entries(BACKUP_TREES).map(([id, path]) => `${id}=../${path}`).join(','),
-      // Operator-owned: set 64 hex characters to encrypt backups at rest, and keep that key outside this host's backup volume.
-      BACKUP_ENCRYPTION_KEY: c.keep('atc-backup', 'BACKUP_ENCRYPTION_KEY', ''),
+      // Operator-owned key ring (`id:64hex,...`) to encrypt backups at rest; keep the keys outside this host's backup volume.
+      BACKUP_KEYS: c.keep('atc-backup', 'BACKUP_KEYS', ''),
+      BACKUP_ACTIVE_KEY: c.keep('atc-backup', 'BACKUP_ACTIVE_KEY', ''),
       // Off-host copies: every successful backup also goes to media as a private file.
       MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-backup'),
       ALLOW_LIVE_RESTORE: c.keep('atc-backup', 'ALLOW_LIVE_RESTORE', 'false'),
