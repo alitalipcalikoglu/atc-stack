@@ -4601,6 +4601,17 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.database.health",
+      "method": "GET",
+      "path": "/api/health",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.docs.openapi.get",
       "method": "GET",
       "path": "/api/docs/services/{sid}/openapi",
@@ -4628,17 +4639,6 @@
       "operationId": "atc-console.health.get",
       "method": "GET",
       "path": "/health",
-      "flags": [
-        "READ_SAFE",
-        "OPERATOR"
-      ],
-      "exposed": true
-    },
-    {
-      "service": "atc-console",
-      "operationId": "atc-console.health.get",
-      "method": "GET",
-      "path": "/api/health",
       "flags": [
         "READ_SAFE",
         "OPERATOR"

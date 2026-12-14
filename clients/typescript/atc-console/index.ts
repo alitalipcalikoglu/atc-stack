@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (319 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (331 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -46,11 +46,15 @@ export function createClient(config: ClientConfig) {
     "atc-console.admins.resetPassword": (init: FetchOptions<operations["atc-console.admins.resetPassword"]>) => client.POST("/api/admins/{id}/password", init),
     "atc-console.admins.unlock": (init: FetchOptions<operations["atc-console.admins.unlock"]>) => client.POST("/api/admins/{id}/unlock", init),
     "atc-console.admins.update": (init: FetchOptions<operations["atc-console.admins.update"]>) => client.PATCH("/api/admins/{id}", init),
+    "atc-console.atc-audit.chain.anchors": (init: FetchOptions<operations["atc-console.atc-audit.chain.anchors"]>) => client.GET("/api/services/{sid}/atc-audit/chain/anchors", init),
     "atc-console.atc-audit.chain.head": (init: FetchOptions<operations["atc-console.atc-audit.chain.head"]>) => client.GET("/api/services/{sid}/atc-audit/chain/head", init),
     "atc-console.atc-audit.chain.verify": (init: FetchOptions<operations["atc-console.atc-audit.chain.verify"]>) => client.GET("/api/services/{sid}/atc-audit/chain/verify", init),
     "atc-console.atc-audit.events.export": (init: FetchOptions<operations["atc-console.atc-audit.events.export"]>) => client.GET("/api/services/{sid}/atc-audit/events/export", init),
     "atc-console.atc-audit.events.get": (init: FetchOptions<operations["atc-console.atc-audit.events.get"]>) => client.GET("/api/services/{sid}/atc-audit/events/{id}", init),
     "atc-console.atc-audit.events.list": (init: FetchOptions<operations["atc-console.atc-audit.events.list"]>) => client.GET("/api/services/{sid}/atc-audit/events", init),
+    "atc-console.atc-audit.holds.create": (init: FetchOptions<operations["atc-console.atc-audit.holds.create"]>) => client.POST("/api/services/{sid}/atc-audit/holds", init),
+    "atc-console.atc-audit.holds.delete": (init: FetchOptions<operations["atc-console.atc-audit.holds.delete"]>) => client.DELETE("/api/services/{sid}/atc-audit/holds/{id}", init),
+    "atc-console.atc-audit.holds.list": (init: FetchOptions<operations["atc-console.atc-audit.holds.list"]>) => client.GET("/api/services/{sid}/atc-audit/holds", init),
     "atc-console.atc-audit.stats.get": (init: FetchOptions<operations["atc-console.atc-audit.stats.get"]>) => client.GET("/api/services/{sid}/atc-audit/stats", init),
     "atc-console.atc-auth.jwks.get": (init: FetchOptions<operations["atc-console.atc-auth.jwks.get"]>) => client.GET("/api/services/{sid}/atc-auth/jwks", init),
     "atc-console.atc-auth.users.anonymize": (init: FetchOptions<operations["atc-console.atc-auth.users.anonymize"]>) => client.POST("/api/services/{sid}/atc-auth/users/{id}/anonymize", init),
@@ -70,6 +74,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-auth.users.revokeSession": (init: FetchOptions<operations["atc-console.atc-auth.users.revokeSession"]>) => client.DELETE("/api/services/{sid}/atc-auth/users/{id}/sessions/{sub}", init),
     "atc-console.atc-auth.users.unlock": (init: FetchOptions<operations["atc-console.atc-auth.users.unlock"]>) => client.POST("/api/services/{sid}/atc-auth/users/{id}/unlock", init),
     "atc-console.atc-auth.users.update": (init: FetchOptions<operations["atc-console.atc-auth.users.update"]>) => client.PATCH("/api/services/{sid}/atc-auth/users/{id}", init),
+    "atc-console.atc-backup.backups.copy": (init: FetchOptions<operations["atc-console.atc-backup.backups.copy"]>) => client.POST("/api/services/{sid}/atc-backup/backups/{id}/copy", init),
     "atc-console.atc-backup.backups.delete": (init: FetchOptions<operations["atc-console.atc-backup.backups.delete"]>) => client.DELETE("/api/services/{sid}/atc-backup/backups/{id}", init),
     "atc-console.atc-backup.backups.drill": (init: FetchOptions<operations["atc-console.atc-backup.backups.drill"]>) => client.POST("/api/services/{sid}/atc-backup/backups/{id}/drill", init),
     "atc-console.atc-backup.backups.file": (init: FetchOptions<operations["atc-console.atc-backup.backups.file"]>) => client.GET("/api/services/{sid}/atc-backup/backups/{id}/file", init),
@@ -77,8 +82,11 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-backup.backups.list": (init: FetchOptions<operations["atc-console.atc-backup.backups.list"]>) => client.GET("/api/services/{sid}/atc-backup/backups", init),
     "atc-console.atc-backup.backups.restore": (init: FetchOptions<operations["atc-console.atc-backup.backups.restore"]>) => client.POST("/api/services/{sid}/atc-backup/backups/{id}/restore", init),
     "atc-console.atc-backup.backups.verify": (init: FetchOptions<operations["atc-console.atc-backup.backups.verify"]>) => client.POST("/api/services/{sid}/atc-backup/backups/{id}/verify", init),
+    "atc-console.atc-backup.reconcile": (init: FetchOptions<operations["atc-console.atc-backup.reconcile"]>) => client.POST("/api/services/{sid}/atc-backup/reconcile", init),
+    "atc-console.atc-backup.rekey": (init: FetchOptions<operations["atc-console.atc-backup.rekey"]>) => client.POST("/api/services/{sid}/atc-backup/rekey", init),
     "atc-console.atc-backup.sources.backup": (init: FetchOptions<operations["atc-console.atc-backup.sources.backup"]>) => client.POST("/api/services/{sid}/atc-backup/sources/{id}/backups", init),
     "atc-console.atc-backup.sources.list": (init: FetchOptions<operations["atc-console.atc-backup.sources.list"]>) => client.GET("/api/services/{sid}/atc-backup/sources", init),
+    "atc-console.atc-backup.sources.wal": (init: FetchOptions<operations["atc-console.atc-backup.sources.wal"]>) => client.GET("/api/services/{sid}/atc-backup/sources/{id}/wal", init),
     "atc-console.atc-backup.stats.get": (init: FetchOptions<operations["atc-console.atc-backup.stats.get"]>) => client.GET("/api/services/{sid}/atc-backup/stats", init),
     "atc-console.atc-content.comments.create": (init: FetchOptions<operations["atc-console.atc-content.comments.create"]>) => client.POST("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments", init),
     "atc-console.atc-content.comments.delete": (init: FetchOptions<operations["atc-console.atc-content.comments.delete"]>) => client.DELETE("/api/services/{sid}/atc-content/namespaces/{id}/keys/{sub}/comments/{third}", init),
@@ -308,9 +316,11 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-status.alerts.list": (init: FetchOptions<operations["atc-console.atc-status.alerts.list"]>) => client.GET("/api/services/{sid}/atc-status/alerts", init),
     "atc-console.atc-status.incidents.addUpdate": (init: FetchOptions<operations["atc-console.atc-status.incidents.addUpdate"]>) => client.POST("/api/services/{sid}/atc-status/incidents/{id}/updates", init),
     "atc-console.atc-status.incidents.list": (init: FetchOptions<operations["atc-console.atc-status.incidents.list"]>) => client.GET("/api/services/{sid}/atc-status/incidents", init),
+    "atc-console.atc-status.incidents.postmortem": (init: FetchOptions<operations["atc-console.atc-status.incidents.postmortem"]>) => client.PATCH("/api/services/{sid}/atc-status/incidents/{id}", init),
     "atc-console.atc-status.maintenance.create": (init: FetchOptions<operations["atc-console.atc-status.maintenance.create"]>) => client.POST("/api/services/{sid}/atc-status/maintenance", init),
     "atc-console.atc-status.maintenance.delete": (init: FetchOptions<operations["atc-console.atc-status.maintenance.delete"]>) => client.DELETE("/api/services/{sid}/atc-status/maintenance/{id}", init),
     "atc-console.atc-status.maintenance.list": (init: FetchOptions<operations["atc-console.atc-status.maintenance.list"]>) => client.GET("/api/services/{sid}/atc-status/maintenance", init),
+    "atc-console.atc-status.maintenance.update": (init: FetchOptions<operations["atc-console.atc-status.maintenance.update"]>) => client.PATCH("/api/services/{sid}/atc-status/maintenance/{id}", init),
     "atc-console.atc-status.monitors.check": (init: FetchOptions<operations["atc-console.atc-status.monitors.check"]>) => client.POST("/api/services/{sid}/atc-status/monitors/{id}/check", init),
     "atc-console.atc-status.monitors.checks": (init: FetchOptions<operations["atc-console.atc-status.monitors.checks"]>) => client.GET("/api/services/{sid}/atc-status/monitors/{id}/checks", init),
     "atc-console.atc-status.monitors.delete": (init: FetchOptions<operations["atc-console.atc-status.monitors.delete"]>) => client.DELETE("/api/services/{sid}/atc-status/monitors/{id}", init),
@@ -337,10 +347,12 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-webhook-out.subscriptions.rotate": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.rotate"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/rotate", init),
     "atc-console.atc-webhook-out.subscriptions.test": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.test"]>) => client.POST("/api/services/{sid}/atc-webhook-out/subscriptions/{id}/test", init),
     "atc-console.atc-webhook-out.subscriptions.update": (init: FetchOptions<operations["atc-console.atc-webhook-out.subscriptions.update"]>) => client.PATCH("/api/services/{sid}/atc-webhook-out/subscriptions/{id}", init),
+    "atc-console.database.health": (init: FetchOptions<operations["atc-console.database.health"]>) => client.GET("/api/health", init),
     "atc-console.docs.openapi.get": (init: FetchOptions<operations["atc-console.docs.openapi.get"]>) => client.GET("/api/docs/services/{sid}/openapi", init),
     "atc-console.docs.services.list": (init: FetchOptions<operations["atc-console.docs.services.list"]>) => client.GET("/api/docs/services", init),
     "atc-console.health.get": (init: FetchOptions<operations["atc-console.health.get"]>) => client.GET("/health", init),
     "atc-console.info.get": (init: FetchOptions<operations["atc-console.info.get"]>) => client.GET("/v1/info", init),
+    "atc-console.maintenance.checkpoint": (init: FetchOptions<operations["atc-console.maintenance.checkpoint"]>) => client.POST("/api/maintenance/checkpoint", init),
     "atc-console.me.password.change": (init: FetchOptions<operations["atc-console.me.password.change"]>) => client.POST("/api/me/password", init),
     "atc-console.me.sessions.list": (init: FetchOptions<operations["atc-console.me.sessions.list"]>) => client.GET("/api/me/sessions", init),
     "atc-console.me.sessions.logoutOthers": (init: FetchOptions<operations["atc-console.me.sessions.logoutOthers"]>) => client.POST("/api/me/sessions/logout-others", init),

@@ -5386,10 +5386,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Current, planned and past maintenance windows.
+         * One page of maintenance windows, optionally by state.
          * @description Typed pass-through to the **status** service instance named by `sid` — console relays this to its `GET /v1/maintenance`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         *
+         *     Answers `{ items, nextCursor }` (v1.41; the former `{ current, past }` shape is gone). `state` is one of `current`, `upcoming`, `past`; without it every window, newest start first.
          */
         get: operations["atc-console.atc-status.maintenance.list"];
         put?: never;
@@ -5429,7 +5431,17 @@ export interface paths {
         delete: operations["atc-console.atc-status.maintenance.delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change a maintenance window that has not ended.
+         * @description Typed pass-through to the **status** service instance named by `sid` — console relays this to its `PATCH /v1/maintenance/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Omitted fields keep their value. `endsAt` at or before now on an active window ends it now. An ended window is `409 INVALID_STATE`.
+         */
+        patch: operations["atc-console.atc-status.maintenance.update"];
         trace?: never;
     };
     "/api/services/{sid}/atc-status/incidents/{id}/updates": {
@@ -6378,6 +6390,252 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-backup/backups/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry the copy of a backup to atc-media now.
+         * @description Typed pass-through to the **backup** service instance named by `sid` — console relays this to its `POST /v1/backups/{id}/copy`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         */
+        post: operations["atc-console.atc-backup.backups.copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-backup/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare the backup records with atc-media.
+         * @description Typed pass-through to the **backup** service instance named by `sid` — console relays this to its `POST /v1/reconcile`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Needs a backup key that is not limited to one source. Deletes nothing on either side.
+         */
+        post: operations["atc-console.atc-backup.reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-backup/rekey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-encrypt every backup with the active key.
+         * @description Typed pass-through to the **backup** service instance named by `sid` — console relays this to its `POST /v1/rekey`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Needs a backup key that is not limited to one source. Irreversible without the old key.
+         */
+        post: operations["atc-console.atc-backup.rekey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-backup/sources/{id}/wal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shipped WAL segments of a source, newest first.
+         * @description Typed pass-through to the **backup** service instance named by `sid` — console relays this to its `GET /v1/sources/{id}/wal`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         *
+         *     `409 INVALID_STATE` when WAL shipping is off for the source.
+         */
+        get: operations["atc-console.atc-backup.sources.wal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-status/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set or clear the public post-mortem of an incident.
+         * @description Typed pass-through to the **status** service instance named by `sid` — console relays this to its `PATCH /v1/incidents/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Plain text up to 20 000 characters, shown publicly once the incident is resolved. This route accepts bodies up to 128 KiB.
+         */
+        patch: operations["atc-console.atc-status.incidents.postmortem"];
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-audit/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Legal holds, newest first.
+         * @description Typed pass-through to the **audit** service instance named by `sid` — console relays this to its `GET /v1/holds`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-audit.holds.list"];
+        put?: never;
+        /**
+         * Place a legal hold.
+         * @description Typed pass-through to the **audit** service instance named by `sid` — console relays this to its `POST /v1/holds`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Needs an audit key with the `admin` role.
+         */
+        post: operations["atc-console.atc-audit.holds.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-audit/holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release a legal hold.
+         * @description Typed pass-through to the **audit** service instance named by `sid` — console relays this to its `DELETE /v1/holds/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Irreversible for the events it protected: the next retention run may delete them.
+         */
+        delete: operations["atc-console.atc-audit.holds.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-audit/chain/anchors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signed chain anchors, newest first.
+         * @description Typed pass-through to the **audit** service instance named by `sid` — console relays this to its `GET /v1/chain/anchors`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-audit.chain.anchors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The console's own database: size, log size and last checkpoint.
+         * @description Requires any signed-in session. Answers `{ status, version, database: { file, bytes, walBytes, pageCount, freePages, lastCheckpoint } }`. The public liveness and readiness probes stay `/health` and `/ready`.
+         */
+        get: operations["atc-console.database.health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/checkpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fold the console database's write-ahead log back in and truncate it.
+         * @description **Requires the `admin` role**, and an account that is not limited to some services (`403 FORBIDDEN` otherwise). Runs `PRAGMA wal_checkpoint(TRUNCATE)`; answers `{ busy, walFrames, checkpointedFrames, database }` (`busy: 1` means a reader kept it from finishing). Recorded in console's own activity log as `console.db.checkpoint`. The file itself is backed up by atc-backup's `atc-console` source.
+         */
+        post: operations["atc-console.maintenance.checkpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6747,6 +7005,10 @@ export interface components {
         AuditQ_requestId: string;
         AuditQ_from: string;
         AuditQ_to: string;
+        AuditQ_receivedFrom: string;
+        AuditQ_receivedTo: string;
+        /** @description `seq` (default, ingestion order) or `at` (event time). */
+        AuditQ_order: "seq" | "at";
         AuditQ_limit: string;
         AuditQ_cursor: string;
         /** @description Export format; only read by the export operation. Default `ndjson`. */
@@ -9103,6 +9365,10 @@ export interface operations {
                 requestId?: components["parameters"]["AuditQ_requestId"];
                 from?: components["parameters"]["AuditQ_from"];
                 to?: components["parameters"]["AuditQ_to"];
+                receivedFrom?: components["parameters"]["AuditQ_receivedFrom"];
+                receivedTo?: components["parameters"]["AuditQ_receivedTo"];
+                /** @description `seq` (default, ingestion order) or `at` (event time). */
+                order?: components["parameters"]["AuditQ_order"];
                 limit?: components["parameters"]["AuditQ_limit"];
                 cursor?: components["parameters"]["AuditQ_cursor"];
                 /** @description Export format; only read by the export operation. Default `ndjson`. */
@@ -9151,6 +9417,10 @@ export interface operations {
                 requestId?: components["parameters"]["AuditQ_requestId"];
                 from?: components["parameters"]["AuditQ_from"];
                 to?: components["parameters"]["AuditQ_to"];
+                receivedFrom?: components["parameters"]["AuditQ_receivedFrom"];
+                receivedTo?: components["parameters"]["AuditQ_receivedTo"];
+                /** @description `seq` (default, ingestion order) or `at` (event time). */
+                order?: components["parameters"]["AuditQ_order"];
                 limit?: components["parameters"]["AuditQ_limit"];
                 cursor?: components["parameters"]["AuditQ_cursor"];
                 /** @description Export format; only read by the export operation. Default `ndjson`. */
@@ -9235,6 +9505,10 @@ export interface operations {
                 requestId?: components["parameters"]["AuditQ_requestId"];
                 from?: components["parameters"]["AuditQ_from"];
                 to?: components["parameters"]["AuditQ_to"];
+                receivedFrom?: components["parameters"]["AuditQ_receivedFrom"];
+                receivedTo?: components["parameters"]["AuditQ_receivedTo"];
+                /** @description `seq` (default, ingestion order) or `at` (event time). */
+                order?: components["parameters"]["AuditQ_order"];
                 limit?: components["parameters"]["AuditQ_limit"];
                 cursor?: components["parameters"]["AuditQ_cursor"];
                 /** @description Export format; only read by the export operation. Default `ndjson`. */
@@ -9311,6 +9585,10 @@ export interface operations {
                 requestId?: components["parameters"]["AuditQ_requestId"];
                 from?: components["parameters"]["AuditQ_from"];
                 to?: components["parameters"]["AuditQ_to"];
+                receivedFrom?: components["parameters"]["AuditQ_receivedFrom"];
+                receivedTo?: components["parameters"]["AuditQ_receivedTo"];
+                /** @description `seq` (default, ingestion order) or `at` (event time). */
+                order?: components["parameters"]["AuditQ_order"];
                 limit?: components["parameters"]["AuditQ_limit"];
                 cursor?: components["parameters"]["AuditQ_cursor"];
                 /** @description Export format; only read by the export operation. Default `ndjson`. */
@@ -15902,6 +16180,9 @@ export interface operations {
                     overwrite?: boolean;
                     live?: boolean;
                     confirm?: string;
+                    force?: boolean;
+                    /** @enum {string} */
+                    from?: "local" | "media";
                 };
             };
         };
@@ -16060,7 +16341,9 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    kind?: "http" | "tcp" | "tls" | "heartbeat";
+                    kind?: "http" | "tcp" | "tls" | "dns" | "heartbeat";
+                    /** @enum {string} */
+                    dnsType?: "A" | "AAAA" | "CNAME" | "MX" | "TXT" | "NS";
                     expectText?: string | null;
                     warnDays?: number;
                     graceSec?: number;
@@ -16076,6 +16359,13 @@ export interface operations {
                     failThreshold?: number;
                     public?: boolean;
                     paused?: boolean;
+                    alerts?: {
+                        emails?: string[];
+                        webhookUrl?: string | null;
+                        keepWebhook?: boolean;
+                        /** @enum {string} */
+                        severity?: "all" | "down_only";
+                    } | null;
                 };
             };
         };
@@ -17131,7 +17421,11 @@ export interface operations {
     };
     "atc-console.atc-status.maintenance.list": {
         parameters: {
-            query?: never;
+            query?: {
+                state?: "current" | "upcoming" | "past";
+                limit?: string;
+                cursor?: string;
+            };
             header?: never;
             path: {
                 /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
@@ -17180,6 +17474,13 @@ export interface operations {
                     startsAt: string;
                     /** Format: date-time */
                     endsAt: string;
+                    recurrence?: {
+                        /** @enum {string} */
+                        every: "day" | "week" | "month";
+                        count?: number;
+                        /** Format: date-time */
+                        until?: string;
+                    } | null;
                 };
             };
         };
@@ -17224,6 +17525,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-status.maintenance.update": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    message?: string;
+                    monitors?: string[] | null;
+                    /** Format: date-time */
+                    startsAt?: string;
+                    /** Format: date-time */
+                    endsAt?: string;
+                    recurrence?: {
+                        /** @enum {string} */
+                        every: "day" | "week" | "month";
+                        count?: number;
+                        /** Format: date-time */
+                        until?: string;
+                    } | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the status service's own `PATCH /v1/maintenance/{id}` response body, relayed unchanged. See the status service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
@@ -18684,6 +19038,362 @@ export interface operations {
             404: components["responses"]["ProxyNotFound"];
             502: components["responses"]["Unreachable"];
             default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-backup.backups.copy": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the backup service's own `POST /v1/backups/{id}/copy` response body, relayed unchanged. See the backup service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-backup.reconcile": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the backup service's own `POST /v1/reconcile` response body, relayed unchanged. See the backup service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-backup.rekey": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the backup service's own `POST /v1/rekey` response body, relayed unchanged. See the backup service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-backup.sources.wal": {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the backup service's own `GET /v1/sources/{id}/wal` response body, relayed unchanged. See the backup service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-status.incidents.postmortem": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    postmortem: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the status service's own `PATCH /v1/incidents/{id}` response body, relayed unchanged. See the status service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-audit.holds.list": {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the audit service's own `GET /v1/holds` response body, relayed unchanged. See the audit service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-audit.holds.create": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source?: string;
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the audit service's own `POST /v1/holds` response body, relayed unchanged. See the audit service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-audit.holds.delete": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+                /** @description Downstream resource id, passed through URL-encoded. */
+                id: components["parameters"]["IdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the audit service's own `DELETE /v1/holds/{id}` response body, relayed unchanged. See the audit service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-audit.chain.anchors": {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pass-through of the audit service's own `GET /v1/chain/anchors` response body, relayed unchanged. See the audit service's own OpenAPI document for the authoritative body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.database.health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    "atc-console.maintenance.checkpoint": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }
