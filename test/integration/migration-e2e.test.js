@@ -245,7 +245,7 @@ test('notify: real one-migration-behind fixture with an existing queued message 
   });
 });
 
-test('console: real old-schema (v3) fixture with an existing admin migrates through a real process to the current schema (service scope column), login still works, totp_seal_state sealed', { skip }, async () => {
+test('console: real old-schema (v3) fixture with an existing admin migrates through a real process to the current schema (service scope column), login still works, the plaintext seal-state table is gone', { skip }, async () => {
   const { PasswordHasher } = await import(pathToFileURL(join(workspaceRoot, 'atc-console', 'src', 'crypto', 'password.js')).href);
   const password = 'correct horse battery staple 9';
   const passwordHash = await new PasswordHasher({ logN: 14 }).hash(password);
@@ -271,14 +271,14 @@ test('console: real old-schema (v3) fixture with an existing admin migrates thro
       });
       assert.equal(res.status, 200);
       const body = await res.json();
-      assert.equal(body.totpRequired, false, 'admin with no TOTP secret logs straight in, unaffected by the totp_seal_state migration');
+      assert.equal(body.totpRequired, false, 'admin with no TOTP secret logs straight in');
       assert.equal(body.admin.username, 'admin', 'the pre-existing admin row survived the migration');
       assert.equal(body.admin.services, null, 'the new service scope column is empty (every service) for an existing admin');
 
       const raw = new DatabaseSync(dbPath, { readOnly: true });
       try {
-        const sealed = /** @type {any} */ (raw.prepare('SELECT fully_sealed_at FROM totp_seal_state WHERE id = 1').get());
-        assert.ok(sealed && sealed.fully_sealed_at > 0, 'AdminStore.reseal ran at real startup and marked the (nothing-to-reseal) database fully sealed');
+        const table = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'totp_seal_state'").get();
+        assert.equal(table, undefined, 'schema 6 dropped the plaintext-migration marker table');
       } finally {
         raw.close();
       }
