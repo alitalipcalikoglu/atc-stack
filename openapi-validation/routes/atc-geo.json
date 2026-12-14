@@ -31,7 +31,11 @@
     { "method": "DELETE", "path": "/v1/collections/{name}/places/{id}" },
     { "method": "GET", "path": "/v1/collections/{name}/nearby" },
     { "method": "GET", "path": "/v1/stats" },
-    { "method": "GET", "path": "/metrics" }
+    { "method": "GET", "path": "/metrics" },
+    { "method": "POST", "path": "/v1/ip/cidr" },
+    { "method": "GET", "path": "/v1/timezone" },
+    { "method": "GET", "path": "/v1/reverse" },
+    { "method": "GET", "path": "/v1/places/search" }
   ],
   "exclusions": [],
   "notes": [

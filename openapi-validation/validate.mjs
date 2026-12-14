@@ -8,8 +8,10 @@
 //      every operation has a unique-within-file operationId and non-empty responses,
 //      every internal $ref resolves to a real components.* entry.
 //   3. Route parity: every {method, path} in openapi-validation/routes/<service>.json
-//      appears in the spec, and vice versa (extras are reported, not necessarily errors --
-//      the manifest's own "exclusions" list documents intentional gaps).
+//      appears in the spec, and vice versa. Both directions are errors. A route that is in the spec
+//      on purpose but not declared (internal, or deliberately undeclared) must be listed with a
+//      reason in openapi-validation/internal-routes.json, the one explicit allowlist; an entry that
+//      matches nothing, or has no reason, is an error too.
 // Then, across all services checked in one run:
 //   4. Global operationId uniqueness (no two services may reuse the same operationId --
 //      keeps a future combined typed-client generation collision-free).
@@ -20,8 +22,10 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(HERE, '..', '..');
-const ROUTES_DIR = path.join(HERE, 'routes');
+// The three locations can be redirected (the test suite validates a synthetic workspace with them).
+const WORKSPACE_ROOT = process.env.ATC_VALIDATE_ROOT ?? path.resolve(HERE, '..', '..');
+const ROUTES_DIR = process.env.ATC_VALIDATE_ROUTES ?? path.join(HERE, 'routes');
+const INTERNAL_FILE = process.env.ATC_VALIDATE_INTERNAL ?? path.join(HERE, 'internal-routes.json');
 
 const ALL_SERVICES = [
   'atc-gateway', 'atc-notify', 'atc-auth', 'atc-media', 'atc-console', 'atc-audit', 'atc-shortlink',
@@ -71,6 +75,12 @@ async function loadManifest(service) {
   const file = path.join(ROUTES_DIR, `${service}.json`);
   if (!existsSync(file)) return null;
   return JSON.parse(await readFile(file, 'utf8'));
+}
+
+async function loadInternal(service) {
+  if (!existsSync(INTERNAL_FILE)) return [];
+  const all = JSON.parse(await readFile(INTERNAL_FILE, 'utf8'));
+  return Array.isArray(all[service]) ? all[service] : [];
 }
 
 async function validateService(service, globalOperationIds, globalErrors) {
@@ -173,12 +183,27 @@ async function validateService(service, globalOperationIds, globalErrors) {
       result.ok = false;
       result.errors.push(`missing in spec (present in source-derived manifest): ${missingInSpec.join(', ')}`);
     }
-    if (extraInSpec.length) {
-      result.warnings.push(`extra in spec (not in manifest -- verify against source, or add to manifest with a reason): ${extraInSpec.join(', ')}`);
+    const internal = await loadInternal(service);
+    const stale = internal.filter((r) => !specSet.has(`${r.method} ${normPath(r.path)}`));
+    if (stale.length) {
+      result.ok = false;
+      result.errors.push(`internal-routes.json lists routes that are not in the spec: ${stale.map((r) => `${r.method} ${r.path}`).join(', ')}`);
+    }
+    const noReason = internal.filter((r) => typeof r.reason !== 'string' || r.reason.trim().length < 10);
+    if (noReason.length) {
+      result.ok = false;
+      result.errors.push(`internal-routes.json entries need a reason: ${noReason.map((r) => `${r.method} ${r.path}`).join(', ')}`);
+    }
+    const allowed = new Set(internal.map((r) => `${r.method} ${normPath(r.path)}`));
+    const undeclared = extraInSpec.filter((k) => !allowed.has(k));
+    if (undeclared.length) {
+      result.ok = false;
+      result.errors.push(`extra in spec (not declared in openapi-validation/routes/${service}.json; declare it, or list it with a reason in internal-routes.json): ${undeclared.join(', ')}`);
     }
     result.manifestRouteCount = manifest.routes.length;
   } else {
-    result.warnings.push(`no route manifest found at ${ROUTES_DIR}/${service}.json -- route parity not checked`);
+    result.ok = false;
+    result.errors.push(`no route manifest found at ${ROUTES_DIR}/${service}.json`);
   }
 
   return result;

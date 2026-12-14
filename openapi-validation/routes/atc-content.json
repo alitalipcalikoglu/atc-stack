@@ -25,7 +25,16 @@
     { "method": "GET", "path": "/v1/namespaces/{ns}/releases/{number}" },
     { "method": "GET", "path": "/v1/bundles/{ns}/{locale}" },
     { "method": "GET", "path": "/v1/stats" },
-    { "method": "POST", "path": "/v1/namespaces/{ns}/review" }
+    { "method": "POST", "path": "/v1/namespaces/{ns}/review" },
+    { "method": "POST", "path": "/v1/namespaces/{ns}/keys/{key}/mt" },
+    { "method": "GET", "path": "/v1/namespaces/{ns}/keys/{key}/comments" },
+    { "method": "POST", "path": "/v1/namespaces/{ns}/keys/{key}/comments" },
+    { "method": "DELETE", "path": "/v1/namespaces/{ns}/keys/{key}/comments/{id}" },
+    { "method": "GET", "path": "/v1/namespaces/{ns}/keys/{key}/history" },
+    { "method": "PATCH", "path": "/v1/namespaces/{ns}/reviews/{id}" },
+    { "method": "GET", "path": "/v1/reviews" },
+    { "method": "GET", "path": "/v1/namespaces/{ns}/releases/{a}/diff/{b}" },
+    { "method": "GET", "path": "/v1/tm" }
   ],
   "exclusions": []
 }

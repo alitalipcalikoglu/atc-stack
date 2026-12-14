@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
+import { EnvKnobs } from './env-knobs.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
 
 /**
@@ -256,6 +257,7 @@ export class SetupContext {
     for (const s of SERVICES) {
       const e = this.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', this.host);
+      for (const [k, v] of Object.entries(EnvKnobs.defaults(s.id))) if (!e.has(k)) e.set(k, v);
       for (const [k, v] of Object.entries({ ...this.insecureUrls(), ...s.env(this) })) e.set(k, v);
       if (s.files) this.files.set(s.id, s.files(this));
     }

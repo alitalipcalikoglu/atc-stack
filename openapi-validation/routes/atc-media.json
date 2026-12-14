@@ -18,7 +18,12 @@
     { "method": "GET", "path": "/v1/usage" },
     { "method": "GET", "path": "/metrics" },
     { "method": "GET", "path": "/v1/quarantine" },
-    { "method": "DELETE", "path": "/v1/quarantine/{id}" }
+    { "method": "DELETE", "path": "/v1/quarantine/{id}" },
+    { "method": "GET", "path": "/v1/uploads/{token}" },
+    { "method": "DELETE", "path": "/v1/uploads/{token}" },
+    { "method": "PUT", "path": "/v1/uploads/{token}/chunks/{index}" },
+    { "method": "POST", "path": "/v1/uploads/{token}/complete" },
+    { "method": "HEAD", "path": "/files/{id}/{variant}" }
   ],
   "exclusions": []
 }

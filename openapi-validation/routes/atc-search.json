@@ -21,7 +21,11 @@
     { "method": "GET", "path": "/v1/indexes/{name}/suggest" },
     { "method": "GET", "path": "/v1/stats" },
     { "method": "POST", "path": "/v1/sync/content/{namespace}" },
-    { "method": "POST", "path": "/v1/hooks/webhook-out" }
+    { "method": "POST", "path": "/v1/hooks/webhook-out" },
+    { "method": "PUT", "path": "/v1/indexes/{name}/synonyms" },
+    { "method": "PUT", "path": "/v1/indexes/{name}/stopwords" },
+    { "method": "POST", "path": "/v1/indexes/{name}/optimize" },
+    { "method": "GET", "path": "/v1/indexes/{name}/integrity" }
   ],
   "exclusions": []
 }

@@ -32,6 +32,12 @@
     { "method": "GET", "path": "/status/subscribe/{token}" },
     { "method": "POST", "path": "/status/subscribe/{token}" },
     { "method": "GET", "path": "/status/unsubscribe/{token}" },
-    { "method": "POST", "path": "/status/unsubscribe/{token}" }
+    { "method": "POST", "path": "/status/unsubscribe/{token}" },
+    { "method": "GET", "path": "/feed.xml" },
+    { "method": "GET", "path": "/status/feed.xml" },
+    { "method": "PATCH", "path": "/v1/incidents/{id}" },
+    { "method": "PATCH", "path": "/v1/maintenance/{id}" },
+    { "method": "GET", "path": "/status/preferences/{token}" },
+    { "method": "POST", "path": "/status/preferences/{token}" }
   ]
 }

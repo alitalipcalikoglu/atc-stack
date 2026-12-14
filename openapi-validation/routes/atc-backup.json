@@ -16,6 +16,10 @@
     { "method": "POST", "path": "/v1/backups/{id}/verify" },
     { "method": "POST", "path": "/v1/backups/{id}/restore" },
     { "method": "GET", "path": "/v1/stats" },
-    { "method": "POST", "path": "/v1/backups/{id}/drill" }
+    { "method": "POST", "path": "/v1/backups/{id}/drill" },
+    { "method": "GET", "path": "/v1/sources/{id}/wal" },
+    { "method": "POST", "path": "/v1/backups/{id}/copy" },
+    { "method": "POST", "path": "/v1/reconcile" },
+    { "method": "POST", "path": "/v1/rekey" }
   ]
 }

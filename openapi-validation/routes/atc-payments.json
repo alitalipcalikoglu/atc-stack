@@ -21,6 +21,15 @@
     { "method": "GET", "path": "/v1/disputes" },
     { "method": "GET", "path": "/v1/disputes/{id}" },
     { "method": "POST", "path": "/v1/disputes/{id}/evidence" },
-    { "method": "POST", "path": "/v1/disputes/{id}/accept" }
+    { "method": "POST", "path": "/v1/disputes/{id}/accept" },
+    { "method": "POST", "path": "/v1/payments/{id}/capture" },
+    { "method": "POST", "path": "/v1/customers" },
+    { "method": "GET", "path": "/v1/customers" },
+    { "method": "GET", "path": "/v1/customers/{id}" },
+    { "method": "POST", "path": "/v1/customers/{id}/setup-intents" },
+    { "method": "GET", "path": "/v1/customers/{id}/payment-methods" },
+    { "method": "DELETE", "path": "/v1/customers/{id}/payment-methods/{pmId}" },
+    { "method": "GET", "path": "/v1/payouts" },
+    { "method": "GET", "path": "/v1/balance" }
   ]
 }

@@ -18,7 +18,13 @@
     { "method": "POST", "path": "/v1/suppressions/events" },
     { "method": "POST", "path": "/v1/hooks/bounces" },
     { "method": "GET", "path": "/v1/unsubscribe/{token}" },
-    { "method": "POST", "path": "/v1/unsubscribe/{token}" }
+    { "method": "POST", "path": "/v1/unsubscribe/{token}" },
+    { "method": "DELETE", "path": "/v1/messages/{id}" },
+    { "method": "POST", "path": "/v1/messages/retry" },
+    { "method": "POST", "path": "/v1/templates" },
+    { "method": "GET", "path": "/v1/templates/{name}" },
+    { "method": "PATCH", "path": "/v1/templates/{name}" },
+    { "method": "DELETE", "path": "/v1/templates/{name}" }
   ],
   "exclusions": []
 }

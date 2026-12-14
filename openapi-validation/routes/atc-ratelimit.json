@@ -21,7 +21,11 @@
     { "method": "DELETE", "path": "/v1/policies/{name}/overrides/{subject}" },
     { "method": "GET", "path": "/v1/policies/{name}/subjects/{subject}" },
     { "method": "DELETE", "path": "/v1/policies/{name}/subjects/{subject}/usage" },
-    { "method": "GET", "path": "/v1/stats" }
+    { "method": "GET", "path": "/v1/stats" },
+    { "method": "POST", "path": "/v1/policies/{name}/blocks" },
+    { "method": "GET", "path": "/v1/policies/{name}/blocks" },
+    { "method": "DELETE", "path": "/v1/policies/{name}/blocks/{subject}" },
+    { "method": "POST", "path": "/v1/policies/{name}/subjects/reset" }
   ],
   "exclusions": []
 }
