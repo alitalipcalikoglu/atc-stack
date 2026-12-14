@@ -264,6 +264,8 @@ export const SERVICES = [
       // Injected on the anonymous content-bundles route, so scoped: only the namespaces named here are public (default: one called "public").
       CONTENT_PUBLIC_NAMESPACES: c.keep('atc-gateway', 'CONTENT_PUBLIC_NAMESPACES', 'public'),
       CONTENT_API_KEY: c.issue('atc-content', 'atc-gateway', 'read', c.keep('atc-gateway', 'CONTENT_PUBLIC_NAMESPACES', 'public')),
+      // Longest one proxied exchange incl. retries; 150 s fits the generated media routes (120 s upstream + 30 s body idle). Gateway PM2 kill_timeout = this + drain + 15 s.
+      REQUEST_BUDGET_MS: c.keep('atc-gateway', 'REQUEST_BUDGET_MS', '150000'),
       ...auditEnv(c, 'atc-gateway'), // 401/413/429 refusals and route reloads
     }),
     files: (c) => ({ 'routes.json': `${JSON.stringify(c.gatewayRoutes(), null, 2)}\n` }),
