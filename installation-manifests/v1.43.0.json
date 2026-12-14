@@ -9,7 +9,7 @@
     "atc-notify": { "repository": "https://github.com/alitalipcalikoglu/atc-notify.git", "tag": "v1.43.0", "commit": "32559d1be3ae4ffbde737febf0ea223cd556aaff" },
     "atc-auth": { "repository": "https://github.com/alitalipcalikoglu/atc-auth.git", "tag": "v1.43.0", "commit": "983fb1f172a85c701d2ec32b5a49cf01ff0d8c35" },
     "atc-media": { "repository": "https://github.com/alitalipcalikoglu/atc-media.git", "tag": "v1.43.0", "commit": "f1d60b24a5361f33b200119a8566baf705368902" },
-    "atc-console": { "repository": "https://github.com/alitalipcalikoglu/atc-console.git", "tag": "v1.43.0", "commit": "c124ade4b2fdefea85b59c35c1fca4f29e5b15b4" },
+    "atc-console": { "repository": "https://github.com/alitalipcalikoglu/atc-console.git", "tag": "v1.43.0", "commit": "842ddde153f83c08be0bc510352dfdb44813eedb" },
     "atc-audit": { "repository": "https://github.com/alitalipcalikoglu/atc-audit.git", "tag": "v1.43.0", "commit": "66da0481bb38505deb26b338db8228ca257babec" },
     "atc-shortlink": { "repository": "https://github.com/alitalipcalikoglu/atc-shortlink.git", "tag": "v1.43.0", "commit": "2214d9ee435096d9da1d7f81748351874aaf6d7a" },
     "atc-flags": { "repository": "https://github.com/alitalipcalikoglu/atc-flags.git", "tag": "v1.43.0", "commit": "80f48d72014be714c581081c293880382a700fe8" },
