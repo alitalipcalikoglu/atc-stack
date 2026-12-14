@@ -961,6 +961,7 @@ export interface components {
             updatedAt: string;
         };
         PlaceInput: {
+            /** @description At most 200 bytes once JSON-escaped and UTF-8 encoded (`INVALID_PLACE` otherwise). */
             id: string;
             name: string;
             lat: number;
@@ -2156,7 +2157,7 @@ export interface operations {
             query?: {
                 /** @description Default 50. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page (places are ordered by name, then id). A malformed cursor is `400 INVALID_CURSOR`. */
+                /** @description Opaque `nextCursor` from the previous page (places are ordered by name, then id). Any other value is `400 INVALID_CURSOR`, and so is a cursor of a very long name (over about 370 bytes together with the id) once that one place is deleted. */
                 cursor?: string;
             };
             header?: never;
@@ -2182,6 +2183,15 @@ export interface operations {
                         /** @description Pass as `cursor` for the next page; null on the last page. */
                         nextCursor: string | null;
                     };
+                };
+            };
+            /** @description Validation failed or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -2408,6 +2418,7 @@ export interface operations {
                 collection?: string;
                 /** @description 1-100, default 20. */
                 limit?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same search. */
                 cursor?: string;
             };
             header?: never;
@@ -2427,6 +2438,7 @@ export interface operations {
                     "application/json": {
                         /** @description The search form of the query. */
                         q: string;
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                         items: ({
                             collection: string;

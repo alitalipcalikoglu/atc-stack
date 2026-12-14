@@ -935,7 +935,7 @@ export interface operations {
             };
             /**
              * @description `VALIDATION_FAILED` (malformed `limit`/`cursor`) or `INVALID_CURSOR` (`cursor`
-             *     passed schema validation but does not decode to a well-formed keyset cursor).
+             *     passed schema validation but is not a `nextCursor` this list issued).
              */
             400: {
                 headers: {
@@ -1298,8 +1298,18 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["QuarantineItem"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
+                };
+            };
+            /** @description `VALIDATION_FAILED` (malformed `limit`/`cursor`) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["Unauthorized"];

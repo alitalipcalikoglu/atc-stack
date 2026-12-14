@@ -823,7 +823,7 @@ export interface operations {
                     "application/json": components["schemas"]["MessageList"];
                 };
             };
-            /** @description `VALIDATION_FAILED` (malformed `status`/`limit`/`cursor` value per the query schema) or `INVALID_CURSOR` (a `cursor` that passed schema validation but does not decode to a real pagination position). */
+            /** @description `VALIDATION_FAILED` (malformed `status`/`limit`/`cursor` value per the query schema) or `INVALID_CURSOR` (a `cursor` that passed schema validation but is not one this service issued as `nextCursor`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1129,11 +1129,21 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Suppression"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                         counts: {
                             [key: string]: number;
                         };
                     };
+                };
+            };
+            /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this service did not issue). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["Unauthorized"];

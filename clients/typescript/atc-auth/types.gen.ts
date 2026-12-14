@@ -1988,7 +1988,15 @@ export interface operations {
                     "application/json": components["schemas"]["EventListResponse"];
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            /** @description VALIDATION_FAILED (malformed query) or INVALID_CURSOR (cursor that does not decode). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["UserNotFound"];
             429: components["responses"]["RateLimited"];

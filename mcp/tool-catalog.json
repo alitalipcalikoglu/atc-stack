@@ -4059,6 +4059,17 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-shortlink.info.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-shortlink/info",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-shortlink.links.batch",
       "method": "POST",
       "path": "/api/services/{sid}/atc-shortlink/links/batch",
@@ -8714,16 +8725,6 @@
       "exposed": false
     },
     {
-      "service": "atc-status",
-      "operationId": "atc-status.subscribers.setPreferences",
-      "method": "PATCH",
-      "path": "/v1/subscribers/{token}/preferences",
-      "flags": [
-        "MUTATION"
-      ],
-      "exposed": false
-    },
-    {
       "service": "atc-webhook-out",
       "operationId": "atc-webhook-out.deliveries.cancel",
       "method": "POST",
@@ -9793,7 +9794,7 @@
           "ops": [
             "atc-shortlink.links.batch"
           ],
-          "reason": "Each item carries the fields links.create and links.patch hide (password, domain, webhookUrl) and omit works on top-level inputs only; bulk creation stays a console job."
+          "reason": "Each item takes the full create shape, including the fields links.create hides (password, domain, webhookUrl), and omit works on top-level inputs only; bulk creation stays a console job."
         },
         {
           "ops": [
@@ -9857,11 +9858,10 @@
         },
         {
           "ops": [
-            "atc-status.subscribers.setPreferences",
             "atc-status.page.preferences",
             "atc-status.page.preferencesPage"
           ],
-          "reason": "Subscriber preferences are authenticated by the link token the subscriber holds; personal data."
+          "reason": "Public subscriber pages (HTML form and its JSON POST) under /status/preferences/:token; the link token the subscriber holds is the credential and the data is personal."
         },
         {
           "ops": [

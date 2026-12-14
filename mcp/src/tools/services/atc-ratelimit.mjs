@@ -8,9 +8,12 @@ export const TOOLS = [
   operationTool({
     service: "atc-ratelimit",
     operation: "atc-ratelimit.policies.list",
-    description: "List policies visible to this API key. Requires a `read` (or `readwrite`) API key. Filtered to the key's own `policies` scope when it has one (`policies: null` on the key sees every policy). Never scope-forbidden — an out-of-scope policy is silently omitted rather than causing a `403`. Read-only.",
-    input: {},
-    map: {"body":"none"},
+    description: "List policies visible to this API key. Requires a `read` (or `readwrite`) API key. Filtered to the key's own `policies` scope when it has one (`policies: null` on the key sees every policy). Never scope-forbidden — an out-of-scope policy is silently omitted rather than causing a `403`. Ordered by name, paged with `limit` and an opaque `cursor`. Read-only.",
+    input: {
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
+    },
+    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
@@ -37,13 +40,14 @@ export const TOOLS = [
   operationTool({
     service: "atc-ratelimit",
     operation: "atc-ratelimit.policies.getTop",
-    description: "Subjects with the highest usage in one window of a policy. Requires a `read` (or `readwrite`) API key, scoped to this policy. `window` defaults to the policy's first (shortest) configured window when omitted; a `window` value that is not one of the policy's configured windows is `400 UNKNOWN_WINDOW`. Read-only.",
+    description: "Subjects with the highest usage in one window of a policy. Requires a `read` (or `readwrite`) API key, scoped to this policy. `window` defaults to the policy's first (shortest) configured window when omitted; a `window` value that is not one of the policy's configured windows is `400 UNKNOWN_WINDOW`. Ranked by usage (highest first, ties by subject) and paged with `limit` and an opaque `cursor`. The ranking is computed at each call, so a subject whose usage moves between two…. Read-only.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Policy name."),
       window: z.string().regex(new RegExp("^[1-9][0-9]{0,7}$", 'u')).describe("Window size in seconds, must match one of the policy's configured windows. Defaults to the policy's shortest window.").optional(),
-      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("Maximum subjects to return, 1-1000. Default 20.").optional(),
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
-    map: {"path":{"name":"name"},"query":{"window":"window","limit":"limit"},"body":"none"},
+    map: {"path":{"name":"name"},"query":{"window":"window","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
@@ -53,7 +57,7 @@ export const TOOLS = [
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Policy name."),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("Page size, 1-1000. Default 50.").optional(),
-      cursor: z.string().min(1).max(200).describe("Opaque `nextCursor` from the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"path":{"name":"name"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

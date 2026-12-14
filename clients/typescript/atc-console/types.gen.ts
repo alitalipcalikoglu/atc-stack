@@ -1433,6 +1433,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{sid}/atc-shortlink/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hosts a short link may be served on.
+         * @description Typed pass-through to the **shortlink** service instance named by `sid` - console relays the `hosts` of its `GET /v1/info`: every host a link may use, the main host first (a link stores that one as no domain). The link create, edit and batch dialogs pick the domain from it.
+         *
+         *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
+         */
+        get: operations["atc-console.atc-shortlink.info.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{sid}/atc-shortlink/stats": {
         parameters: {
             query?: never;
@@ -2514,7 +2536,7 @@ export interface paths {
          * Browse documents in an index.
          * @description Typed pass-through to the **search** service instance named by `sid` — console relays this to its `GET /v1/indexes/{name}/documents`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
-         *     Of the accepted query parameters only `limit`, `cursor` are forwarded downstream; the rest belong to the shared query schema this route reuses and are ignored here.
+         *     Takes the search query grammar (`q`, `facets`, `filter.<key>`) but never ranks, and accepts no `sort` or `highlight`. The response carries `total` (the matching count), `facets` and `nextCursor`; send the same `q` and filters with every `cursor`.
          *
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
          */
@@ -4083,7 +4105,7 @@ export interface paths {
          *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *
-         *     A 5-field cron in UTC plus the body of an export; personal-data sources need an admin key at the service. More schedules than the service allows: `429 QUOTA_EXCEEDED`.
+         *     A 5-field cron in an IANA `timezone`, a `catchUp` policy for runs missed while the service was down, plus the body of an export; personal-data sources need an admin key at the service. More schedules than the service allows: `429 QUOTA_EXCEEDED`.
          *
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
@@ -7061,6 +7083,21 @@ export interface components {
         RlStatsQ_hours: string;
         RlTopQ_window: string;
         RlTopQ_limit: string;
+        /** @description Opaque `nextCursor` of the previous page of the ranking. */
+        RlTopQ_cursor: string;
+        /** @description Page size, 1-200 (default 50). */
+        RlPoliciesQ_limit: string;
+        /** @description Opaque `nextCursor` of the previous page. */
+        RlPoliciesQ_cursor: string;
+        SearchBrowseQ_limit: string;
+        /** @description Opaque `nextCursor` of the previous page; send the same `q` and filters with it. */
+        SearchBrowseQ_cursor: string;
+        /** @description Search text, same syntax as search. Matching documents come by id, unranked. */
+        SearchBrowseQ_q: string;
+        /** @description Comma-separated attribute keys to count over the browsed set. */
+        SearchBrowseQ_facets: string;
+        /** @description One parameter per attribute, as on search (`filter.color=red,blue`, `filter.price=between:100,500`). Repeat it to pass whole values. */
+        SearchBrowseQ_filter: string | string[];
         GeoIpQ_ip: string;
         /** @description BCP-47 language tag for localized names. */
         GeoIpQ_lang: string;
@@ -10038,6 +10075,35 @@ export interface operations {
             default: components["responses"]["DownstreamDefault"];
         };
     };
+    "atc-console.atc-shortlink.info.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service's allowed hosts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hosts: string[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
     "atc-console.atc-shortlink.stats.get": {
         parameters: {
             query?: {
@@ -11607,7 +11673,7 @@ export interface operations {
                     until?: string;
                     types?: string[];
                     limit?: number;
-                    cursor?: number;
+                    cursor?: string;
                 };
             };
         };
@@ -12177,9 +12243,15 @@ export interface operations {
     "atc-console.atc-search.documents.browse": {
         parameters: {
             query?: {
-                limit?: components["parameters"]["OffsetQ_limit"];
-                /** @description Opaque `nextCursor` of the previous page. */
-                cursor?: components["parameters"]["OffsetQ_cursor"];
+                limit?: components["parameters"]["SearchBrowseQ_limit"];
+                /** @description Opaque `nextCursor` of the previous page; send the same `q` and filters with it. */
+                cursor?: components["parameters"]["SearchBrowseQ_cursor"];
+                /** @description Search text, same syntax as search. Matching documents come by id, unranked. */
+                q?: components["parameters"]["SearchBrowseQ_q"];
+                /** @description Comma-separated attribute keys to count over the browsed set. */
+                facets?: components["parameters"]["SearchBrowseQ_facets"];
+                /** @description One parameter per attribute, as on search (`filter.color=red,blue`, `filter.price=between:100,500`). Repeat it to pass whole values. */
+                "filter.<key>"?: components["parameters"]["SearchBrowseQ_filter"];
             };
             header?: never;
             path: {
@@ -12499,7 +12571,12 @@ export interface operations {
     };
     "atc-console.atc-ratelimit.policies.list": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Page size, 1-200 (default 50). */
+                limit?: components["parameters"]["RlPoliciesQ_limit"];
+                /** @description Opaque `nextCursor` of the previous page. */
+                cursor?: components["parameters"]["RlPoliciesQ_cursor"];
+            };
             header?: never;
             path: {
                 /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
@@ -12735,6 +12812,8 @@ export interface operations {
             query?: {
                 window?: components["parameters"]["RlTopQ_window"];
                 limit?: components["parameters"]["RlTopQ_limit"];
+                /** @description Opaque `nextCursor` of the previous page of the ranking. */
+                cursor?: components["parameters"]["RlTopQ_cursor"];
             };
             header?: never;
             path: {
@@ -15047,8 +15126,15 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    /** @description 5 fields, UTC. */
+                    /** @description 5 fields, evaluated in `timezone`. */
                     cron: string;
+                    /** @description IANA time zone the cron is evaluated in. An unknown one is `400 INVALID_TIMEZONE`. */
+                    timezone: string;
+                    /**
+                     * @description Runs missed while the service was down - skipped, run once, or one job each (the newest 100).
+                     * @enum {string}
+                     */
+                    catchUp: "none" | "one" | "all";
                     enabled?: boolean;
                     source: string;
                     /** @enum {string} */
@@ -15171,8 +15257,15 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string | null;
-                    /** @description 5 fields, UTC. */
+                    /** @description 5 fields, evaluated in `timezone`. */
                     cron?: string;
+                    /** @description IANA time zone the cron is evaluated in. An unknown one is `400 INVALID_TIMEZONE`. */
+                    timezone?: string;
+                    /**
+                     * @description Runs missed while the service was down - skipped, run once, or one job each (the newest 100).
+                     * @enum {string}
+                     */
+                    catchUp?: "none" | "one" | "all";
                     enabled?: boolean;
                     source?: string;
                     /** @enum {string} */
@@ -18686,6 +18779,30 @@ export interface operations {
                         maxClicks?: number | null;
                         tags?: string[];
                         note?: string | null;
+                        /** @enum {string} */
+                        utm?: "passthrough" | "strip" | "fixed";
+                        utmParams?: null | {
+                            utm_source?: string;
+                            utm_medium?: string;
+                            utm_campaign?: string;
+                            utm_term?: string;
+                            utm_content?: string;
+                            utm_id?: string;
+                        };
+                        targets?: null | {
+                            url: string;
+                            weight?: number;
+                            match?: {
+                                country?: string | string[];
+                                device?: ("bot" | "mobile" | "desktop" | "other") | ("bot" | "mobile" | "desktop" | "other")[];
+                                lang?: string | string[];
+                            };
+                        }[];
+                        domain?: string | null;
+                        password?: string | null;
+                        interstitial?: boolean;
+                        webhookUrl?: string | null;
+                        dedupe?: boolean;
                     }[];
                 };
             };

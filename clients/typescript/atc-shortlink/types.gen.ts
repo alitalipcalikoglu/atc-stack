@@ -663,7 +663,7 @@ export interface components {
             clicksInWindow: number;
             /** @description Raw rows plus rolled-up days (`click_days`), so windows longer than `CLICK_RAW_DAYS` are complete. */
             topLinks: components["schemas"]["TopLink"][];
-            /** @description Non-bot clicks in the window per serving host (raw rows plus rolled-up days, attributed to the link's current domain). */
+            /** @description Non-bot clicks in the window per serving host (raw rows plus rolled-up days, by the host each click was served on; `domain` null = the `PUBLIC_BASE_URL` host). */
             byDomain: {
                 domain: string;
                 links: number;
@@ -992,10 +992,17 @@ export interface operations {
                         /** @enum {string} */
                         apiVersion: "v1";
                         /**
-                         * @description Static list; always `["qr-codes", "click-limits"]` for this service.
+                         * @description Features of this instance; `click-webhooks` appears only when `CLICK_WEBHOOK_SECRET` is set.
                          * @example [
                          *       "qr-codes",
-                         *       "click-limits"
+                         *       "click-limits",
+                         *       "utm",
+                         *       "targeting",
+                         *       "custom-domains",
+                         *       "password-links",
+                         *       "interstitial",
+                         *       "click-export",
+                         *       "dedupe"
                          *     ]
                          */
                         capabilities: string[];
@@ -1003,6 +1010,14 @@ export interface operations {
                         schemaVersion: number;
                         /** @description Version of `@atc-web/atc-service-core` actually running. */
                         serviceCore: string;
+                        /**
+                         * @description Every host a link may be served on; the `PUBLIC_BASE_URL` host first (a link's `domain` null), then `PUBLIC_HOSTS`.
+                         * @example [
+                         *       "s.example.com",
+                         *       "go.brand.example"
+                         *     ]
+                         */
+                        hosts: string[];
                     };
                 };
             };

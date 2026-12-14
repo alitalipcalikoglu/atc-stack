@@ -453,7 +453,7 @@ export interface components {
                 /** Format: date-time */
                 nextAttemptAt?: string | null;
             } | null;
-            /** @description Key id of an encrypted file (`default` = BACKUP_ENCRYPTION_KEY); null when not encrypted. */
+            /** @description Key id of an encrypted file (a BACKUP_KEYS id); null when not encrypted. */
             keyId?: string | null;
         };
         WalSegment: {
@@ -862,7 +862,7 @@ export interface operations {
                 status?: "running" | "ok" | "failed";
                 /** @description 1-100, default 50. */
                 limit?: string;
-                /** @description `nextCursor` of the previous page. */
+                /** @description Opaque `nextCursor` of the previous page. */
                 cursor?: string;
             };
             header?: never;
@@ -879,11 +879,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Backup"][];
+                        /** @description Opaque; pass it back as `cursor`. */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description `VALIDATION_FAILED` or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1305,7 +1314,7 @@ export interface operations {
                         retentionDays: number;
                         media: boolean;
                         liveRestore: boolean;
-                        /** @description New backups are encrypted at rest (BACKUP_KEYS / BACKUP_ENCRYPTION_KEY). */
+                        /** @description New backups are encrypted at rest (BACKUP_KEYS). */
                         encrypted: boolean;
                         drillIntervalHours: number;
                         /** @description Sources whose newest restore drill failed. */

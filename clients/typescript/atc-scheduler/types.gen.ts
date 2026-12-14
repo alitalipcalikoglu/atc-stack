@@ -762,7 +762,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET`, `INVALID_POLICY` or `UNKNOWN_TARGET_KEY`. See each schema's description for exactly which rule produced which code. */
+        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET`, `INVALID_POLICY` or `UNKNOWN_TARGET_KEY`; on a list, `INVALID_CURSOR` for a `cursor` the list did not issue. See each schema's description for exactly which rule produced which code. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -918,14 +918,12 @@ export interface components {
         /** @description Exact match against one of the job's tags. */
         JobsTag: string;
         JobsEnabled: "true" | "false";
-        /** @description Opaque keyset cursor — the `name` of the last item from the previous page. */
-        JobsCursor: components["schemas"]["JobNameValue"];
+        /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+        Cursor: string;
         /** @description Page size, 1-200. Defaults to 50. */
         Limit: string;
         RunsStatus: components["schemas"]["RunStatus"];
         RunsJob: components["schemas"]["JobNameValue"];
-        /** @description Opaque `nextCursor` from the previous page. */
-        RunsBefore: string;
     };
     requestBodies: never;
     headers: never;
@@ -1053,8 +1051,8 @@ export interface operations {
                 enabled?: components["parameters"]["JobsEnabled"];
                 /** @description Page size, 1-200. Defaults to 50. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Opaque keyset cursor — the `name` of the last item from the previous page. */
-                cursor?: components["parameters"]["JobsCursor"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1238,8 +1236,8 @@ export interface operations {
                 status?: components["parameters"]["RunsStatus"];
                 /** @description Page size, 1-200. Defaults to 50. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["parameters"]["RunsBefore"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path: {
@@ -1272,8 +1270,8 @@ export interface operations {
                 status?: components["parameters"]["RunsStatus"];
                 /** @description Page size, 1-200. Defaults to 50. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["parameters"]["RunsBefore"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;

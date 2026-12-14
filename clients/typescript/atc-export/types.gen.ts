@@ -242,7 +242,7 @@ export interface paths {
         put?: never;
         /**
          * Create a recurring export
-         * @description A 5-field cron (UTC) plus the export body of `POST /v1/exports`, checked the same way when saved (`UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_COLUMNS`, `INVALID_OPTIONS`, `NOTIFY_DISABLED`; personal-data sources need an `admin` key). The worker fires it (one process at a time holds a lease); every firing creates an ordinary job with `scheduleId`. Missed runs fire once; a firing while the previous job is still queued or running is skipped. More than `SCHEDULES_MAX` schedules: `429 QUOTA_EXCEEDED`.
+         * @description A 5-field cron evaluated in `timezone` (IANA) plus the export body of `POST /v1/exports`, checked the same way when saved (`UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_COLUMNS`, `INVALID_OPTIONS`, `NOTIFY_DISABLED`; personal-data sources need an `admin` key). The worker fires it (one process at a time holds a lease); every firing creates an ordinary job with `scheduleId`. Runs missed while no process held the lease follow `catchUp` (`none` skipped, `one` run once, `all` one job each, the newest 100), decided when a process takes the lease; a run less than 10 s late is on time. A firing while the previous job is still queued or running is skipped. More than `SCHEDULES_MAX` schedules: `429 QUOTA_EXCEEDED`.
          */
         post: operations["atc-export.schedules.create"];
         delete?: never;
@@ -273,7 +273,7 @@ export interface paths {
         head?: never;
         /**
          * Change, pause or resume a schedule
-         * @description Any subset of the create fields; `null` clears `name`, `columns`, `compress` and `notifyEmail`. The resulting export is checked again with the caller's role. A new `cron`, or enabling a disabled schedule, counts from now; disabling sets `nextRunAt` to null. Changing `format` drops the stored CSV options unless `csv` is sent.
+         * @description Any subset of the create fields; `null` clears `name`, `columns`, `compress` and `notifyEmail`. The resulting export is checked again with the caller's role. A new `cron` or `timezone`, or enabling a disabled schedule, counts from now; disabling sets `nextRunAt` to null. Changing `format` drops the stored CSV options unless `csv` is sent.
          */
         patch: operations["atc-export.schedules.update"];
         trace?: never;
@@ -301,10 +301,19 @@ export interface components {
     schemas: {
         ExportId: string;
         ScheduleId: string;
+        /** @description IANA time zone (`Europe/Istanbul`, `UTC`), stored in canonical form. Unknown to `Intl`: `400 INVALID_TIMEZONE`. A wall time skipped by DST fires after the jump by the same distance; a repeated wall time fires once, at its first occurrence. */
+        TimeZone: string;
+        /**
+         * @description Runs missed while the service was down: `none` skipped (noted in `lastError`), `one` collapsed into one run, `all` one job per missed run (the newest 100).
+         * @enum {string}
+         */
+        CatchUp: "none" | "one" | "all";
         ScheduleRequest: {
             name?: string;
-            /** @description 5 fields, UTC: `*`, numbers, `a-b`, `*\/n`, lists, month/weekday names, `@hourly|@daily|@weekly|@monthly|@yearly`. Invalid or never firing: `400 INVALID_CRON`. */
+            /** @description 5 fields, evaluated in `timezone`: `*`, numbers, `a-b`, `*\/n`, lists, month/weekday names, `@hourly|@daily|@weekly|@monthly|@yearly`. Invalid or never firing: `400 INVALID_CRON`. */
             cron: string;
+            timezone: components["schemas"]["TimeZone"];
+            catchUp: components["schemas"]["CatchUp"];
             /** @default true */
             enabled: boolean;
             source: string;
@@ -325,8 +334,8 @@ export interface components {
             id?: components["schemas"]["ScheduleId"];
             name?: string | null;
             cron?: string;
-            /** @constant */
-            timezone?: "UTC";
+            timezone?: components["schemas"]["TimeZone"];
+            catchUp?: components["schemas"]["CatchUp"];
             enabled?: boolean;
             source?: string;
             format?: components["schemas"]["Format"];
@@ -360,7 +369,7 @@ export interface components {
         Status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `NOTIFY_DISABLED`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EXPORT_NOT_FOUND`, `SCHEDULE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `NO_FILE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED`, `QUOTA_EXCEEDED` (429); `MEDIA_ERROR` (502, a download whose file atc-media cannot sign). A failed job's own `error.code` is `UPSTREAM_ERROR`, `MEDIA_ERROR`, `TOO_MANY_ROWS`, `TOO_LARGE` or `INTERRUPTED`; it is read from the job, never answered as an HTTP error. */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `INVALID_TIMEZONE`, `NOTIFY_DISABLED`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EXPORT_NOT_FOUND`, `SCHEDULE_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `NO_FILE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED`, `QUOTA_EXCEEDED` (429); `MEDIA_ERROR` (502, a download whose file atc-media cannot sign). A failed job's own `error.code` is `UPSTREAM_ERROR`, `MEDIA_ERROR`, `TOO_MANY_ROWS`, `TOO_LARGE` or `INTERRUPTED`; it is read from the job, never answered as an HTTP error. */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -489,7 +498,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `NOTIFY_DISABLED` or `INVALID_CURSOR`. */
+        /** @description `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `INVALID_TIMEZONE`, `NOTIFY_DISABLED` or `INVALID_CURSOR`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -1076,6 +1085,8 @@ export interface operations {
                 "application/json": {
                     name?: string | null;
                     cron?: string;
+                    timezone?: components["schemas"]["TimeZone"];
+                    catchUp?: components["schemas"]["CatchUp"];
                     enabled?: boolean;
                     source?: string;
                     format?: components["schemas"]["Format"];

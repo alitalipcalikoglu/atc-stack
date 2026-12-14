@@ -31,7 +31,7 @@ export const TOOLS = [
       name: z.string().regex(new RegExp("^[a-z][a-z0-9._-]{0,63}$", 'u')),
       state: z.enum(["ready", "delayed", "leased", "dead"]).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Default 50").optional(),
-      cursor: z.string().regex(new RegExp("^[0-9]{1,15}$", 'u')).optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"path":{"name":"name"},"query":{"state":"state","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

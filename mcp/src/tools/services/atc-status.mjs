@@ -30,7 +30,7 @@ export const TOOLS = [
     input: {
       id: z.string().regex(new RegExp("^[a-z0-9][a-z0-9-]{0,63}$", 'u')),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("1-200, default 50.").optional(),
-      cursor: z.string().regex(new RegExp("^[0-9]{1,15}$", 'u')).optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"path":{"id":"id"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -43,7 +43,7 @@ export const TOOLS = [
       monitor: z.string().regex(new RegExp("^[a-z0-9][a-z0-9-]{0,63}$", 'u')).optional(),
       state: z.enum(["open", "closed"]).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).optional(),
-      cursor: z.string().optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"monitor":"monitor","state":"state","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -81,7 +81,7 @@ export const TOOLS = [
     input: {
       state: z.enum(["open", "acked"]).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).optional(),
-      cursor: z.string().optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"state":"state","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -131,7 +131,7 @@ export const TOOLS = [
     input: {
       state: z.enum(["current", "upcoming", "past"]).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("1-100, default 50.").optional(),
-      cursor: z.string().max(100).describe("`nextCursor` of the previous page (`<ms>~<id>`); anything else is `400 INVALID_CURSOR`.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"state":"state","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

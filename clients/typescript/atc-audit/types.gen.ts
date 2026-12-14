@@ -118,7 +118,7 @@ export interface paths {
         };
         /**
          * Prometheus text-format metrics.
-         * @description Authenticated (`read`), not subject to the `/v1` rate limiter.
+         * @description Authenticated (`read`), not subject to the `/v1` rate limiter. Gauges are computed from the database at request time; every `*_total` counter (`audit_chain_check_failures_total`, `audit_anchors_written_total`, `audit_anchor_already_anchored_total`, `audit_anchor_exports_total`, `audit_anchor_export_failures_total`, `audit_holds_created_total`, `audit_holds_deleted_total`, `audit_retention_deleted_total`, `events_publish_total{result}`) is stored in the database and survives restarts.
          */
         get: operations["atc-audit.metrics.get"];
         put?: never;
@@ -661,9 +661,9 @@ export interface components {
         OrderParam: "at" | "seq";
         /** @description Page size, 1-200. Default 50. */
         LimitParam: string;
-        /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
+        /** @description Opaque keyset cursor from a previous page's `nextCursor`; anything else is `400 INVALID_CURSOR`. */
         CursorParam: string;
-        /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer. */
+        /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer (opaque). */
         ExportCursorParam: string;
         /** @description Page size, 1-200. Default 50. */
         HoldsLimitParam: string;
@@ -679,7 +679,7 @@ export interface components {
         HoursParam: string;
         /** @description Page size, 1-200. Default 50. */
         AnchorsLimitParam: string;
-        /** @description Opaque `nextCursor` from the previous page. */
+        /** @description Opaque `nextCursor` from the previous page; a bare seq number or an edited cursor is `400 INVALID_CURSOR`. */
         CursorSeqParam: string;
     };
     requestBodies: never;
@@ -855,7 +855,7 @@ export interface operations {
                 order?: components["parameters"]["OrderParam"];
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["LimitParam"];
-                /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
+                /** @description Opaque keyset cursor from a previous page's `nextCursor`; anything else is `400 INVALID_CURSOR`. */
                 cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
@@ -1025,7 +1025,7 @@ export interface operations {
                 order?: components["parameters"]["OrderParam"];
                 /** @description Export format. Default `ndjson`. */
                 format?: components["parameters"]["FormatParam"];
-                /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer. */
+                /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer (opaque). */
                 cursor?: components["parameters"]["ExportCursorParam"];
                 /** @description Page size, 1 to `EXPORT_MAX_ROWS` (larger values are capped). When sent, `X-Next-Cursor` is also a plain response header. */
                 limit?: string;
@@ -1169,7 +1169,7 @@ export interface operations {
             query?: {
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["AnchorsLimitParam"];
-                /** @description Opaque `nextCursor` from the previous page. */
+                /** @description Opaque `nextCursor` from the previous page; a bare seq number or an edited cursor is `400 INVALID_CURSOR`. */
                 cursor?: components["parameters"]["CursorSeqParam"];
             };
             header?: never;
@@ -1231,7 +1231,7 @@ export interface operations {
             query?: {
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["HoldsLimitParam"];
-                /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
+                /** @description Opaque keyset cursor from a previous page's `nextCursor`; anything else is `400 INVALID_CURSOR`. */
                 cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;

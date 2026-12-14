@@ -121,7 +121,7 @@ export const TOOLS = [
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("Default 50.").optional(),
-      cursor: z.string().min(1).max(1200).describe("Opaque `nextCursor` from the previous page (places are ordered by name, then id). A malformed cursor is `400 INVALID_CURSOR`.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page (places are ordered by name, then id). Any other value is `400 INVALID_CURSOR`, and so is a cursor of a very long na…").optional(),
     },
     map: {"path":{"name":"name"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -199,7 +199,7 @@ export const TOOLS = [
       q: z.string().min(1).max(100),
       collection: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("1-100, default 20.").optional(),
-      cursor: z.string().min(1).max(1200).optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page of the same search.").optional(),
     },
     map: {"query":{"q":"q","collection":"collection","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -245,7 +245,7 @@ export const TOOLS = [
     description: "Insert or replace places in a collection, all or nothing. Atomic: either every place in the request is applied, or (on a duplicate `id` within the request, an empty name, invalid coordinates, or the collection's MAX_POINTS cap being exceeded) none of it is, and the whole call fails with 400 INVALID_PLACE or 413 BATCH_TOO_LARGE. The MAX_POINTS cap (default 5000, env-configurable) limits the total number of places in one collection after the call, and is distinct from this r…. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
-      places: z.array(z.object({ id: z.string().min(1).max(200), name: z.string().max(200), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), attrs: z.record(z.string(), z.unknown()).describe("Arbitrary caller-defined attributes; string values are matched by nearby's filter.<key> query parameters.").optional() }).strict()).min(1).max(100000),
+      places: z.array(z.object({ id: z.string().min(1).max(200).describe("At most 200 bytes once JSON-escaped and UTF-8 encoded (`INVALID_PLACE` otherwise)."), name: z.string().max(200), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), attrs: z.record(z.string(), z.unknown()).describe("Arbitrary caller-defined attributes; string values are matched by nearby's filter.<key> query parameters.").optional() }).strict()).min(1).max(100000),
     },
     map: {"path":{"name":"name"},"body":"flat","bodyFields":["places"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

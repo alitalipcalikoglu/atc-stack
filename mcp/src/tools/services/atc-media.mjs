@@ -15,7 +15,7 @@ export const TOOLS = [
       sha256: z.string().regex(new RegExp("^[0-9a-f]{64}$", 'u')).describe("Exact content hash; every file sharing these bytes.").optional(),
       tag: z.string().min(1).max(40).regex(new RegExp("^[^\\s,\\p{C}][^,\\p{C}]{0,39}$", 'u')).describe("A free-form label; no leading whitespace, no commas, no control characters. Compared exactly.").describe("Files carrying this tag (exact match).").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 20.").optional(),
-      cursor: z.string().max(128).describe("Opaque `nextCursor` value from a previous page.").optional(),
+      cursor: z.string().max(512).describe("Opaque `nextCursor` value from a previous page.").optional(),
       owner: z.string().regex(new RegExp("^[A-Za-z0-9_.-]{1,64}$", 'u')).describe("Admin keys only — list this key id's files.").optional(),
       deleted: z.enum(["true", "false"]).describe("`true` lists the trash (soft-deleted files not yet purged; `deletedAt` set, `urls` null) instead of the live files.").optional(),
     },
@@ -39,7 +39,7 @@ export const TOOLS = [
     description: "List quarantined uploads. Newest first, keyset-paged. The bytes stay on disk until deleted here or purged after `QUARANTINE_DAYS`; they are never served. Read-only.",
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
-      cursor: z.string().max(128).describe("Opaque `nextCursor` from the previous page.").optional(),
+      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page.").optional(),
     },
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

@@ -26,7 +26,7 @@ export const TOOLS = [
       receivedTo: z.string().describe("Exclusive upper bound on `receivedAt`.").optional(),
       order: z.enum(["at", "seq"]).describe("`seq` (default): ingestion order, which a backdated `at` cannot influence; `at`: event time.").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
-      cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque keyset cursor from a previous page's `nextCursor`; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"source":"source","action":"action","actionPrefix":"actionPrefix","outcome":"outcome","actorType":"actorType","actorId":"actorId","targetType":"targetType","targetId":"targetId","ip":"ip","requestId":"requestId","from":"from","to":"to","receivedFrom":"receivedFrom","receivedTo":"receivedTo","order":"order","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -76,7 +76,7 @@ export const TOOLS = [
     description: "List signed chain anchors, newest first. Keyset pagination: pass `nextCursor` back as `cursor`. Read-only.",
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
-      cursor: z.string().regex(new RegExp("^[1-9][0-9]{0,15}$", 'u')).describe("Opaque `nextCursor` from the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; a bare seq number or an edited cursor is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -87,7 +87,7 @@ export const TOOLS = [
     description: "List legal holds, newest first. Read-only.",
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
-      cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque keyset cursor from a previous page's `nextCursor`; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

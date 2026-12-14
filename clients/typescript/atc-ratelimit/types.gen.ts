@@ -189,7 +189,7 @@ export interface paths {
         };
         /**
          * List policies visible to this API key
-         * @description Requires a `read` (or `readwrite`) API key. Filtered to the key's own `policies` scope when it has one (`policies: null` on the key sees every policy). Never scope-forbidden — an out-of-scope policy is silently omitted rather than causing a `403`.
+         * @description Requires a `read` (or `readwrite`) API key. Filtered to the key's own `policies` scope when it has one (`policies: null` on the key sees every policy). Never scope-forbidden — an out-of-scope policy is silently omitted rather than causing a `403`. Ordered by name, paged with `limit` and an opaque `cursor`.
          */
         get: operations["atc-ratelimit.policies.list"];
         put?: never;
@@ -261,7 +261,7 @@ export interface paths {
         };
         /**
          * Subjects with the highest usage in one window of a policy
-         * @description Requires a `read` (or `readwrite`) API key, scoped to this policy. `window` defaults to the policy's first (shortest) configured window when omitted; a `window` value that is not one of the policy's configured windows is `400 UNKNOWN_WINDOW`.
+         * @description Requires a `read` (or `readwrite`) API key, scoped to this policy. `window` defaults to the policy's first (shortest) configured window when omitted; a `window` value that is not one of the policy's configured windows is `400 UNKNOWN_WINDOW`. Ranked by usage (highest first, ties by subject) and paged with `limit` and an opaque `cursor`. The ranking is computed at each call, so a subject whose usage moves between two pages can appear twice or not at all.
          */
         get: operations["atc-ratelimit.policies.getTop"];
         put?: never;
@@ -682,8 +682,8 @@ export interface components {
             policy: components["schemas"]["Policy"];
         };
         PoliciesListResponse: {
-            /** @description Always null; the list is complete. */
-            nextCursor: null;
+            /** @description Opaque; pass it back as `cursor` for the next page. `null` on the last page. */
+            nextCursor: string | null;
             items: components["schemas"]["Policy"][];
         };
         StatsResponse: {
@@ -703,8 +703,8 @@ export interface components {
             }[];
         };
         TopResponse: {
-            /** @description Always null; the top list is one ranked page. */
-            nextCursor: null;
+            /** @description Opaque; pass it back as `cursor` for the next page of the ranking. `null` on the last page. */
+            nextCursor: string | null;
             /** @description The resolved window (seconds) these results were computed against. */
             window: number;
             /** @description That window's configured limit. */
@@ -1219,7 +1219,12 @@ export interface operations {
     };
     "atc-ratelimit.policies.list": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Page size, 1-200. Default 50. */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1235,6 +1240,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PoliciesListResponse"];
+                };
+            };
+            /** @description Validation failed or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -1423,8 +1437,10 @@ export interface operations {
             query?: {
                 /** @description Window size in seconds, must match one of the policy's configured windows. Defaults to the policy's shortest window. */
                 window?: string;
-                /** @description Maximum subjects to return, 1-1000. Default 20. */
+                /** @description Page size, 1-200. Default 50. */
                 limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -1446,7 +1462,7 @@ export interface operations {
                     "application/json": components["schemas"]["TopResponse"];
                 };
             };
-            /** @description Validation failed, or `window` does not match any configured window (`UNKNOWN_WINDOW`). */
+            /** @description Validation failed, `INVALID_CURSOR`, or `window` does not match any configured window (`UNKNOWN_WINDOW`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1466,7 +1482,7 @@ export interface operations {
             query?: {
                 /** @description Page size, 1-1000. Default 50. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page. */
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1489,7 +1505,15 @@ export interface operations {
                     "application/json": components["schemas"]["OverridesListResponse"];
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            /** @description Validation failed or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["PolicyNotFound"];

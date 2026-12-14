@@ -11,7 +11,7 @@ export const TOOLS = [
     description: "List namespaces with counts, one page ordered by name. A namespace-scoped key only sees (and pages through) the namespaces it may reach. Read-only.",
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$", 'u')).describe("Default 200").optional(),
-      cursor: z.string().regex(new RegExp("^[a-z][a-z0-9-]{0,63}$", 'u')).describe("`nextCursor` from the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -37,7 +37,7 @@ export const TOOLS = [
       review: z.enum(["pending", "approved", "rejected"]).describe("Only keys with a value in this review state.").optional(),
       reviewLocale: z.string().min(2).max(35).describe("BCP 47 language[-Script][-REGION], e.g. `en`, `tr-CY`, `zh-Hant-TW`, `es-419`. Case-insensitive on input.").describe("With `review`").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Default 50").optional(),
-      cursor: z.string().regex(new RegExp("^[a-z0-9][a-z0-9._-]{0,127}$", 'u')).describe("`nextCursor` from the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"path":{"ns":"ns"},"query":{"q":"q","missing":"missing","review":"review","reviewLocale":"reviewLocale","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -60,7 +60,7 @@ export const TOOLS = [
     input: {
       ns: z.string().regex(new RegExp("^[a-z][a-z0-9-]{0,63}$", 'u')),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Default 20").optional(),
-      cursor: z.string().regex(new RegExp("^[0-9]{1,10}$", 'u')).describe("`nextCursor` from the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`.").optional(),
     },
     map: {"path":{"ns":"ns"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -87,14 +87,13 @@ export const TOOLS = [
   operationTool({
     service: "atc-content",
     operation: "atc-content.bundles.get",
-    description: "Published, fallback-resolved strings for an application. Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a `304`. `Last-Modified` is the release's creation time; `If-Modified-Since` answers `304` when the release is not newer (one-second resolution), and is ignored when `If-None-Match` is sent. `Cache-Control: public, max-age=60`. Requires a `…. Read-only.",
+    description: "Published, fallback-resolved strings for an application. Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag` (a hash of the body, which names the release, so every publish changes it); send it back in `If-None-Match` for a `304`. No `Last-Modified`; `If-Modified-Since` is ignored. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no `Authorization` header at all …. Read-only.",
     input: {
       ns: z.string().regex(new RegExp("^[a-z][a-z0-9-]{0,63}$", 'u')),
       locale: z.string().min(2).max(35).describe("BCP 47 language[-Script][-REGION], e.g. `en`, `tr-CY`, `zh-Hant-TW`, `es-419`. Case-insensitive on input."),
       ifNoneMatch: z.string().optional(),
-      ifModifiedSince: z.string().describe("HTTP-date; ignored when If-None-Match is present.").optional(),
     },
-    map: {"path":{"ns":"ns","locale":"locale"},"header":{"ifNoneMatch":"if-none-match","ifModifiedSince":"if-modified-since"},"body":"none"},
+    map: {"path":{"ns":"ns","locale":"locale"},"header":{"ifNoneMatch":"if-none-match"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({

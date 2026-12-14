@@ -31,7 +31,7 @@ export const TOOLS = [
       source: z.string().regex(new RegExp("^[a-z][a-z0-9-]{0,63}$", 'u')).optional(),
       status: z.enum(["running", "ok", "failed"]).optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("1-100, default 50.").optional(),
-      cursor: z.string().describe("`nextCursor` of the previous page.").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page.").optional(),
     },
     map: {"query":{"source":"source","status":"status","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

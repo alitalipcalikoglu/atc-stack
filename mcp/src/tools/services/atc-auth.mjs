@@ -13,7 +13,7 @@ export const TOOLS = [
       email: z.string().max(254).describe("Exact-match lookup; mutually exclusive in effect with pagination.").optional(),
       q: z.string().min(3).max(120).describe("Name or e-mail search (prefix or substring, case-insensitive). Ignored when `email` is given.").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 20.").optional(),
-      cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
+      cursor: z.string().max(512).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
     },
     map: {"query":{"email":"email","q":"q","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -45,7 +45,7 @@ export const TOOLS = [
     input: {
       id: z.string().regex(new RegExp("^usr_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')).describe("User id."),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 50.").optional(),
-      cursor: z.string().regex(new RegExp("^[0-9]{1,15}$", 'u')).describe("Opaque `nextCursor` from the previous page.").optional(),
+      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page.").optional(),
     },
     map: {"path":{"id":"id"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

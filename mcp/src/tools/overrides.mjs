@@ -27,7 +27,7 @@ export const OVERRIDES = {
   // PUT replaces the whole list; read the current one first (indexes.get) so it can be restored with another PUT.
   'atc-search.indexes.synonyms': { description: 'Replaces the whole synonym list of the index; read the current one with indexes.get first so it can be restored.' },
   'atc-search.indexes.stopwords': { description: 'Replaces the whole stop-word list of the index; read the current one with indexes.get first so it can be restored.' },
-  'atc-export.schedules.create': { description: 'Creates a recurring export (cron in UTC). Personal-data sources need an admin key. Pause it with schedules.update (enabled: false); deleting is not available here.' },
+  'atc-export.schedules.create': { description: 'Creates a recurring export: cron evaluated in the IANA `timezone` (required, e.g. Europe/Berlin or UTC) and `catchUp` (required: none skips runs missed while the service was down, one fires the missed schedule once, all fires every missed occurrence, newest 100). Personal-data sources need an admin key. Pause it with schedules.update (enabled: false); deleting is not available here.' },
   'atc-export.exports.download': { description: 'Returns a short-lived signed URL, not the file.' },
   // Off-session charging (customerId + paymentMethodId) and manual authorisation move or hold real
   // money with no browser step; they stay out of the tool like capture and refunds (tool-policy.mjs).

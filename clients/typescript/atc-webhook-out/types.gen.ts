@@ -227,7 +227,7 @@ export interface paths {
          *     duplicates a successful or in-progress delivery.
          *
          *     Paged by event `seq`: at most `limit` events (default 200, max 1000) are scanned per call,
-         *     `nextCursor` is the `seq` to pass as `cursor` for the next page, `null` once the window is
+         *     `nextCursor` is the opaque value to pass as `cursor` for the next page, `null` once the window is
          *     exhausted. `types` narrows the window to exact event types. `until` defaults to now.
          */
         post: operations["atc-webhook-out.subscriptions.redeliver"];
@@ -465,8 +465,6 @@ export interface components {
         EventId: string;
         /** @description The platform's one id format; also sent to receivers as `x-webhook-delivery`. */
         DeliveryId: string;
-        /** @description A delivery id or event sequence number, as a decimal string (path/query parameters are always strings). */
-        IntIdString: string;
         /** @description Page size, 1-200. Defaults to 50 when omitted. */
         Limit: string;
         /** Format: date-time */
@@ -672,7 +670,7 @@ export interface components {
         };
         DeliveryListResponse: {
             items: components["schemas"]["Delivery"][];
-            /** @description Keyset pagination cursor (a delivery id as a string) — pass as `before` to fetch the next page. `null` on the last page. */
+            /** @description Opaque cursor; pass it as `cursor` to fetch the next page. `null` on the last page. */
             nextCursor: string | null;
         };
         Stats: {
@@ -755,6 +753,23 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+        ListBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "INVALID_CURSOR",
+                 *         "message": "cursor is not valid"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description `VALIDATION_FAILED` — request failed JSON Schema validation (only reachable reason for a 400 at this route). */
         ValidationFailed: {
             headers: {
@@ -820,6 +835,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+        Cursor: string;
         /** @description Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the same key with another method, path or body is `409 IDEMPOTENCY_MISMATCH`, while the first still runs `409 IDEMPOTENCY_IN_PROGRESS`. */
         IdempotencyKeyHeader: string;
     };
@@ -1009,8 +1026,8 @@ export interface operations {
                 /** @description Only subscriptions whose `events` array contains exactly this pattern string. */
                 event?: string;
                 limit?: components["schemas"]["Limit"];
-                /** @description Opaque keyset cursor; pass back the previous page's `nextCursor` (a subscription name). */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1030,7 +1047,7 @@ export interface operations {
                     };
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
@@ -1277,8 +1294,8 @@ export interface operations {
                     types?: components["schemas"]["EventType"][];
                     /** @default 200 */
                     limit?: number;
-                    /** @description `nextCursor` of the previous page; 0 or absent starts at the beginning of the window. */
-                    cursor?: number;
+                    /** @description Opaque `nextCursor` of the previous page; absent starts at the beginning of the window. */
+                    cursor?: string;
                 };
             };
         };
@@ -1294,7 +1311,7 @@ export interface operations {
                      *       "scanned": 200,
                      *       "queued": 17,
                      *       "skipped": 183,
-                     *       "nextCursor": 4821
+                     *       "nextCursor": "eyJzZXEiOjQ4MjF9"
                      *     }
                      */
                     "application/json": {
@@ -1303,11 +1320,12 @@ export interface operations {
                         queued: number;
                         /** @description Wanted events that already have a succeeded or active delivery. */
                         skipped: number;
-                        nextCursor: number | null;
+                        /** @description Opaque; pass it back as `cursor`. `null` once the window is exhausted. */
+                        nextCursor: string | null;
                     };
                 };
             };
-            /** @description `VALIDATION_FAILED` (shape), `INVALID_RANGE` (`since`/`until` fails `Date.parse`, or `until` is not after `since`), `INVALID_EVENT_TYPE` (a `types` entry). */
+            /** @description `VALIDATION_FAILED` (shape), `INVALID_RANGE` (`since`/`until` fails `Date.parse`, or `until` is not after `since`), `INVALID_EVENT_TYPE` (a `types` entry), `INVALID_CURSOR` (a `cursor` this route did not issue). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1384,8 +1402,8 @@ export interface operations {
                 status?: components["schemas"]["DeliveryStatus"];
                 event?: components["schemas"]["EventId"];
                 limit?: components["schemas"]["Limit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["IntIdString"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
                 /**
                  * @description Accepted by the request schema but ignored: the `{id}` path segment always determines
                  *     the subscription filter on this route.
@@ -1409,7 +1427,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeliveryListResponse"];
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["SubscriptionNotFound"];
@@ -1421,8 +1439,8 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["EventType"];
                 limit?: components["schemas"]["Limit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["IntIdString"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1442,7 +1460,7 @@ export interface operations {
                     };
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
@@ -1616,8 +1634,8 @@ export interface operations {
                 subscription?: components["schemas"]["SubscriptionId"];
                 event?: components["schemas"]["EventId"];
                 limit?: components["schemas"]["Limit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["IntIdString"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1634,7 +1652,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeliveryListResponse"];
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];

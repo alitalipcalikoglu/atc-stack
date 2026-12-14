@@ -404,6 +404,11 @@ export interface components {
                 code?: string;
                 message?: string;
             } | null;
+            /**
+             * @description Completion event delivery: `pending` (events are configured and the job has not finished, or its announcement is under way), `sent` (every target accepted it), `failed` (a target refused it, the budget ran out, or a crash cut it off), `disabled` (no target was configured when the job was submitted; also jobs from before 1.42).
+             * @enum {string}
+             */
+            eventStatus: "pending" | "sent" | "failed" | "disabled";
             /** @description Succeeded only: `{ download }` (GET it with the same key) or, with store, `{ fileId, url, expiresAt }` (the URL expires after DOWNLOAD_TTL_SEC; `GET /v1/renders/{id}/url` signs a new one). A PDF over RENDER_INLINE_MAX_BYTES is stored in media even without store. */
             result: {
                 download?: string;
@@ -1289,8 +1294,8 @@ export interface operations {
                 status?: "queued" | "running" | "succeeded" | "failed" | "cancelled";
                 /** @description 1-200, default 50. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["JobId"];
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
             };
             header?: never;
             path?: never;

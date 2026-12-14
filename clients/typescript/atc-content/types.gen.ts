@@ -380,7 +380,7 @@ export interface paths {
         put?: never;
         /**
          * Approve or reject draft values
-         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the console's `X-Actor` names count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin), checked before the body is validated (`403 FORBIDDEN`); `reject` needs `write`.
+         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the console's `X-Actor` names count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin), checked before the body is validated (`403 FORBIDDEN`); the same holds for `reject`.
          */
         post: operations["atc-content.values.review"];
         delete?: never;
@@ -468,7 +468,7 @@ export interface paths {
         put?: never;
         /**
          * Publish an earlier release's content as a new release
-         * @description Creates release N+1 with the content of `release` (`rollbackOf` records which). The draft is untouched unless `restoreDraft: true`, which replaces the draft with that content and discards unpublished edits.
+         * @description Creates release N+1 with the content of `release` (`rollbackOf` records which). The draft is untouched unless `restoreDraft: true`, which replaces the draft with that content and discards unpublished edits. The restored values come back `approved`, so `restoreDraft: true` needs a key whose role is at least `REVIEWER_ROLE` (`403 FORBIDDEN`, checked before the body is validated); a plain rollback needs `write`.
          */
         post: operations["atc-content.releases.rollback"];
         delete?: never;
@@ -554,7 +554,7 @@ export interface paths {
         };
         /**
          * Published, fallback-resolved strings for an application
-         * @description Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a `304`. `Last-Modified` is the release's creation time; `If-Modified-Since` answers `304` when the release is not newer (one-second resolution), and is ignored when `If-None-Match` is sent. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
+         * @description Each key takes the first value along `chain` (the locale, its fallbacks, then the default); keys without any value are omitted. Strong `ETag` (a hash of the body, which names the release, so every publish changes it); send it back in `If-None-Match` for a `304`. No `Last-Modified`; `If-Modified-Since` is ignored. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
          */
         get: operations["atc-content.bundles.get"];
         put?: never;
@@ -1037,8 +1037,8 @@ export interface operations {
             query?: {
                 /** @description Default 200 */
                 limit?: string;
-                /** @description `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["NamespaceName"];
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
             path?: never;
@@ -1265,8 +1265,8 @@ export interface operations {
                 reviewLocale?: components["schemas"]["Locale"];
                 /** @description Default 50 */
                 limit?: string;
-                /** @description `nextCursor` from the previous page. */
-                cursor?: components["schemas"]["Key"];
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
             path: {
@@ -1839,8 +1839,8 @@ export interface operations {
             query?: {
                 /** @description Default 20 */
                 limit?: string;
-                /** @description `nextCursor` from the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
             path: {
@@ -1946,8 +1946,6 @@ export interface operations {
             query?: never;
             header?: {
                 "if-none-match"?: string;
-                /** @description HTTP-date; ignored when If-None-Match is present. */
-                "if-modified-since"?: string;
             };
             path: {
                 ns: components["parameters"]["NsParam"];
@@ -1961,8 +1959,6 @@ export interface operations {
             200: {
                 headers: {
                     etag?: string;
-                    /** @description HTTP-date of the release. */
-                    "last-modified"?: string;
                     "cache-control"?: "public, max-age=60";
                     [name: string]: unknown;
                 };

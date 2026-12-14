@@ -787,6 +787,23 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+        ListBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "INVALID_CURSOR",
+                 *         "message": "cursor is not valid"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description Request shape failed JSON-Schema validation (`VALIDATION_FAILED`). */
         ValidationFailed: {
             headers: {
@@ -945,8 +962,8 @@ export interface components {
         EnvParam: components["schemas"]["EnvName"];
         /** @description Default 50, max 100. */
         HistoryLimit: string;
-        /** @description Opaque `nextCursor` from the previous page. */
-        HistoryBefore: string;
+        /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+        Cursor: string;
     };
     requestBodies: never;
     headers: never;
@@ -1136,7 +1153,8 @@ export interface operations {
                 stale?: "true";
                 /** @description Default 50, max 200. */
                 limit?: string;
-                cursor?: components["schemas"]["FlagKey"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1152,11 +1170,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Flag"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
@@ -1325,7 +1344,8 @@ export interface operations {
                 q?: string;
                 /** @description Default 50, max 200. */
                 limit?: string;
-                cursor?: components["schemas"]["FlagKey"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1341,11 +1361,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Segment"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
@@ -1507,8 +1528,8 @@ export interface operations {
             query?: {
                 /** @description Default 50, max 100. */
                 limit?: components["parameters"]["HistoryLimit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["parameters"]["HistoryBefore"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path: {
@@ -1519,7 +1540,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HistoryPage"];
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["FlagNotFound"];
@@ -1532,8 +1553,8 @@ export interface operations {
                 status?: "pending" | "approved" | "rejected" | "expired";
                 key?: components["schemas"]["FlagKey"];
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1557,6 +1578,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
         };
@@ -1688,8 +1710,8 @@ export interface operations {
             query?: {
                 /** @description Default 50, max 100. */
                 limit?: components["parameters"]["HistoryLimit"];
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: components["parameters"]["HistoryBefore"];
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1698,7 +1720,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HistoryPage"];
-            400: components["responses"]["ValidationFailed"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];

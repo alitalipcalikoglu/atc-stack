@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-status's openapi.yaml (39 total).
+ * One operationId-keyed method per operation in atc-status's openapi.yaml (38 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -77,7 +77,6 @@ export function createClient(config: ClientConfig) {
     "atc-status.stats.get": (init: FetchOptions<operations["atc-status.stats.get"]>) => client.GET("/v1/stats", init),
     "atc-status.subscribers.delete": (init: FetchOptions<operations["atc-status.subscribers.delete"]>) => client.DELETE("/v1/subscribers/{id}", init),
     "atc-status.subscribers.list": (init: FetchOptions<operations["atc-status.subscribers.list"]>) => client.GET("/v1/subscribers", init),
-    "atc-status.subscribers.setPreferences": (init: FetchOptions<operations["atc-status.subscribers.setPreferences"]>) => client.PATCH("/v1/subscribers/{token}/preferences", init),
   } as const;
 }
 

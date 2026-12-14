@@ -762,6 +762,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+        ListBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT` or `IDEMPOTENCY_KEY_REQUIRED`. */
         BadRequest: {
             headers: {
@@ -848,6 +857,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+        Cursor: string;
         PaymentParam: string;
         DisputeParam: string;
         CustomerParam: string;
@@ -1072,8 +1083,8 @@ export interface operations {
                 metaValue?: string;
                 /** @description 1-100, default 50. */
                 limit?: string;
-                /** @description `nextCursor` of the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1089,11 +1100,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Payment"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1436,7 +1448,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: string;
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1453,11 +1466,12 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["LedgerEntry"][];
                         balance: components["schemas"]["Balance"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1466,8 +1480,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1497,7 +1511,7 @@ export interface operations {
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1509,8 +1523,8 @@ export interface operations {
                 email?: string;
                 /** @description 1-100, default 50. */
                 limit?: string;
-                /** @description `nextCursor` of the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1526,11 +1540,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Customer"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1675,7 +1690,7 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["PaymentMethod"][];
                         /** @description Always null; the provider returns at most 100 methods per customer. */
-                        nextCursor: string | null;
+                        nextCursor: null;
                     };
                 };
             };
@@ -1719,8 +1734,8 @@ export interface operations {
             query?: {
                 /** @description 1-100, default 50. */
                 limit?: string;
-                /** @description `nextCursor` of the previous page. */
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1738,11 +1753,12 @@ export interface operations {
                         items: components["schemas"]["Payout"][];
                         /** Format: date-time */
                         syncedAt: string | null;
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1778,7 +1794,8 @@ export interface operations {
                 open?: "true" | "false";
                 payment?: string;
                 limit?: string;
-                cursor?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;
@@ -1794,11 +1811,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Dispute"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["ListBadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

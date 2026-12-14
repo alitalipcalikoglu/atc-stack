@@ -413,34 +413,12 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/subscribers/{token}/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The link token from a subscriber mail (the credential; no API key). */
-                token: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * A subscriber chooses services and a digest (link token)
-         * @description `monitors`: public monitor ids to hear about (null or empty = all). `digest`: `none` = a mail per incident; `daily` / `weekly` = one summary per period at `DIGEST_HOUR_UTC` (weekly on Mondays) instead. Omitted fields keep their value. Rate limited per address (10 per minute).
-         */
-        patch: operations["atc-status.subscribers.setPreferences"];
-        trace?: never;
-    };
     "/status/preferences/{token}": {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The link token from a subscriber mail (`<subscriber id>.<HMAC>`; the credential, no API key). */
                 token: string;
             };
             cookie?: never;
@@ -448,7 +426,10 @@ export interface paths {
         /** The preferences link in every subscriber mail (a form; changes nothing) */
         get: operations["atc-status.page.preferencesPage"];
         put?: never;
-        /** Save the preferences form */
+        /**
+         * Save a subscriber's preferences (the page's form, or the same choices as JSON)
+         * @description `monitors`: public monitor ids to hear about (null or empty = all). `digest`: `none` = a mail per incident; `daily` / `weekly` = one summary per period at `DIGEST_HOUR_UTC` (weekly on Mondays) instead. A JSON body keeps omitted fields; the form sends both. A form post answers HTML, a JSON body answers JSON. Any other content type is 415. Rate limited per address (10 per minute).
+         */
         post: operations["atc-status.page.preferences"];
         delete?: never;
         options?: never;
@@ -1309,6 +1290,7 @@ export interface operations {
             query?: {
                 /** @description 1-200, default 50. */
                 limit?: string;
+                /** @description Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1343,6 +1325,7 @@ export interface operations {
                 monitor?: string;
                 state?: "open" | "closed";
                 limit?: string;
+                /** @description Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1476,7 +1459,7 @@ export interface operations {
                 state?: "current" | "upcoming" | "past";
                 /** @description 1-100, default 50. */
                 limit?: string;
-                /** @description `nextCursor` of the previous page (`<ms>~<id>`); anything else is `400 INVALID_CURSOR`. */
+                /** @description Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1614,7 +1597,7 @@ export interface operations {
             query?: {
                 /** @description 1-500, default 100. */
                 limit?: string;
-                /** @description Opaque `nextCursor` from the previous page. */
+                /** @description Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1680,56 +1663,12 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    "atc-status.subscribers.setPreferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The link token from a subscriber mail (the credential; no API key). */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    monitors?: string[] | null;
-                    /** @enum {string} */
-                    digest?: "none" | "daily" | "weekly";
-                };
-            };
-        };
-        responses: {
-            /** @description The saved preferences. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                        monitors: string[] | null;
-                        /** @enum {string} */
-                        digest: "none" | "daily" | "weekly";
-                    };
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            /** @description Rate limited. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     "atc-status.page.preferencesPage": {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The link token from a subscriber mail (`<subscriber id>.<HMAC>`; the credential, no API key). */
                 token: string;
             };
             cookie?: never;
@@ -1761,6 +1700,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The link token from a subscriber mail (`<subscriber id>.<HMAC>`; the credential, no API key). */
                 token: string;
             };
             cookie?: never;
@@ -1772,35 +1712,62 @@ export interface operations {
                     /** @enum {string} */
                     digest?: "none" | "daily" | "weekly";
                 };
+                "application/json": {
+                    monitors?: string[] | null;
+                    /** @enum {string} */
+                    digest?: "none" | "daily" | "weekly";
+                };
             };
         };
         responses: {
-            /** @description HTML page. */
+            /** @description HTML page (form post) or the saved preferences (JSON). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": {
+                        id: string;
+                        monitors: string[] | null;
+                        /** @enum {string} */
+                        digest: "none" | "daily" | "weekly";
+                    };
                 };
             };
-            /** @description HTML page; not a monitor of this page. */
+            /** @description HTML page (form post), or `VALIDATION_FAILED` / `INVALID_ARGUMENT` (JSON). */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description HTML page; not a valid link. */
+            /** @description HTML page (form post), or `SUBSCRIBER_NOT_FOUND` (JSON): not a valid link. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
+            };
+            /** @description Neither a form post nor JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2038,6 +2005,7 @@ export interface operations {
             query?: {
                 state?: "open" | "acked";
                 limit?: string;
+                /** @description Opaque `nextCursor` of the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;

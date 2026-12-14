@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (331 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (332 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -302,6 +302,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.atc-search.indexes.synonyms": (init: FetchOptions<operations["atc-console.atc-search.indexes.synonyms"]>) => client.PUT("/api/services/{sid}/atc-search/indexes/{id}/synonyms", init),
     "atc-console.atc-search.indexes.update": (init: FetchOptions<operations["atc-console.atc-search.indexes.update"]>) => client.PATCH("/api/services/{sid}/atc-search/indexes/{id}", init),
     "atc-console.atc-search.stats.get": (init: FetchOptions<operations["atc-console.atc-search.stats.get"]>) => client.GET("/api/services/{sid}/atc-search/stats", init),
+    "atc-console.atc-shortlink.info.get": (init: FetchOptions<operations["atc-console.atc-shortlink.info.get"]>) => client.GET("/api/services/{sid}/atc-shortlink/info", init),
     "atc-console.atc-shortlink.links.batch": (init: FetchOptions<operations["atc-console.atc-shortlink.links.batch"]>) => client.POST("/api/services/{sid}/atc-shortlink/links/batch", init),
     "atc-console.atc-shortlink.links.create": (init: FetchOptions<operations["atc-console.atc-shortlink.links.create"]>) => client.POST("/api/services/{sid}/atc-shortlink/links", init),
     "atc-console.atc-shortlink.links.delete": (init: FetchOptions<operations["atc-console.atc-shortlink.links.delete"]>) => client.DELETE("/api/services/{sid}/atc-shortlink/links/{id}", init),

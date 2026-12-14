@@ -993,6 +993,7 @@ export interface operations {
                 state?: "ready" | "delayed" | "leased" | "dead";
                 /** @description Default 50 */
                 limit?: string;
+                /** @description Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`. */
                 cursor?: string;
             };
             header?: never;
@@ -1011,11 +1012,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Message"][];
+                        /** @description Opaque cursor for the next page */
                         nextCursor: string | null;
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -67,13 +67,16 @@ export const TOOLS = [
   operationTool({
     service: "atc-search",
     operation: "atc-search.documents.browse",
-    description: "Browse documents (no query). Requires a `read`-role key scoped to this index (or unscoped). Keyset paging, newest first over `(updatedAt, id)`: a page never shifts when documents are written meanwhile, and there is no depth limit (unlike the ranked search, whose offset cursor stops at `MAX_OFFSET`). Items carry no `score`. Default `limit` is **50** here (search's default is 20), clamped to `maxPage` (default 100, `MAX_PAGE`). Pass `nextCursor` …. Read-only.",
+    description: "Browse documents (unranked, optional query and filters). Requires a `read`-role key scoped to this index (or unscoped). Takes the search querystring grammar (`q`, `facets`, `filter.<key>`, see this API) but never ranks: without `q` (or with a `q` that leaves no term after stop-words) the documents come newest first over `(updatedAt, id)`; with `q` the matching documents come by `id`, ascending. Filters and facets work as in search, over the same set. Keyset paging: a page…. Read-only.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("1-1000 as a plain decimal string, no leading zero.").describe("Page size. Default 50, clamped to `maxPage` (default 100).").optional(),
-      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page (up to 512 characters; it carries a document id).").optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else (an edited cursor, a cursor of another order or an earlier version) is `400 INVALID_CURSOR`.").describe("Opaque `nextCursor` from the previous page, sent with the same `q` and filters.").optional(),
+      q: z.string().max(500).describe("Search text, same syntax as search (words AND'd, phrases, exclusions, field queries, the index's synonyms, stop-words and typo default). Matching documents are…").optional(),
+      facets: z.string().max(1000).describe("Comma-separated attribute keys to count over the browsed set (up to 20).").optional(),
+      "filter.<key>": z.union([z.string().max(2000), z.array(z.string().max(2000)).max(50)]).describe("Dynamic pattern, as on search: `filter.color=red,blue&filter.price=between:100,500`; repeat it to pass whole values (up to 50).").optional(),
     },
-    map: {"path":{"name":"name"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    map: {"path":{"name":"name"},"query":{"limit":"limit","cursor":"cursor","q":"q","facets":"facets","filter.<key>":"filter.<key>"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({
