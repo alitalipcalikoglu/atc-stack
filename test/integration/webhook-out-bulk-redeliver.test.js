@@ -98,5 +98,8 @@ test('a redelivery window queues the events a paused subscription missed, skips 
   assert.equal(inverted.body.error.code, 'INVALID_RANGE');
 });
 
-/** The cursor of the next page as the API returned it (a number or a string, passed back unchanged). @param {any} page */
-function page2Cursor(page) { return page.nextCursor; }
+/** The cursor of the next page as the API returned it: an opaque string, passed back unchanged. @param {any} page */
+function page2Cursor(page) {
+  assert.equal(typeof page.nextCursor, 'string', 'the redeliver cursor is an opaque string, never a number');
+  return page.nextCursor;
+}
