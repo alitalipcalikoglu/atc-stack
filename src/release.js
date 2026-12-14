@@ -8,7 +8,7 @@ import { Stack } from './stack.js';
 
 /**
  * @typedef {(cwd: string, argv: string[], opts?: { stdio?: 'inherit'|'pipe', env?: Record<string, string> }) => Promise<{ code: number, out: string }>} Exec
- * @typedef {{ version: string, previous: string, tests: Record<string, number>, steps: Record<string, unknown> }} Record_
+ * @typedef {{ version: string, previous: string, tests: Record<string, number>, gated: Record<string, string>, steps: Record<string, unknown> }} Record_
  */
 
 export class ReleaseError extends Error {}
@@ -26,6 +26,16 @@ export class ReleaseError extends Error {}
  * `STACK_INTEGRATION=1`), and only then commits, tags and pushes service-core, which is the earliest
  * the tag can go out because every service pins it by that tag. A gate that fails after a bump
  * restores the repository's tracked files, so the step can be run again as the README promises.
+ *
+ * `prepare` is rerunnable after a late fix. `state.gated` maps each repository to the HEAD sha its
+ * gate passed at, so a rerun gates only the repositories whose HEAD moved. The post-bump gate is
+ * skipped when the gate already passed at the sha being bumped and the bump touched nothing but
+ * `package.json` and `package-lock.json` (the version and the service-core pin: the pinned tag
+ * carries the code of the gated service-core commit). A service whose `package.json` is already at
+ * the version but whose last commit is a fix gets a new `release: v<version>` commit, and a stack
+ * whose last commit is not the candidate (or whose manifest names an older repository commit)
+ * gets the candidate regenerated. The previous manifest and notes come from git history when the
+ * working tree no longer has them.
  */
 export class Release {
   static OWNER = 'alitalipcalikoglu';
@@ -67,16 +77,17 @@ export class Release {
     await this.#preflight([`releases/${this.tag}.md`, `installation-manifests/${this.tag}.json`]);
     this.#save(state);
 
-    // Every gate before the first irreversible step (the service-core tag push below).
-    if (!state.steps.pregate) {
-      this.log('gates: every repository as it stands, before anything is bumped, committed or tagged');
-      for (const { id } of REPOSITORIES) await this.#gate(id, this.#dir(id), state);
-      await this.#gate('atc-stack', this.stackDir, state, { env: { STACK_INTEGRATION: '1' } });
-      state.steps.pregate = true;
-      this.#save(state);
-    }
+    // Every gate before the first irreversible step (the service-core tag push below). A repository
+    // whose HEAD is the sha it last passed at is not gated again.
+    this.log('gates: every repository as it stands, before anything is bumped, committed or tagged');
+    for (const { id } of REPOSITORIES) await this.#gateOnce(id, this.#dir(id), state);
+    await this.#gateOnce('atc-stack', this.stackDir, state, { env: { STACK_INTEGRATION: '1' } });
 
     const core = this.#dir('atc-service-core');
+    const tagged = await this.#remoteTag(core);
+    if (tagged && tagged !== (await this.#git(core, ['rev-parse', 'HEAD']))) {
+      throw new ReleaseError(`atc-service-core ${this.tag} is already tagged on ${tagged} and HEAD has moved; tags are never moved, so a fix after the core tag needs the next version`);
+    }
     if (!(await this.#done(core))) {
       await this.#restoring(core, async () => {
         this.#bump(core);
@@ -85,9 +96,9 @@ export class Release {
           writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), `#v${state.previous}`, `#${this.tag}`));
         }
         await this.#run(core, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
-        await this.#gate('atc-service-core', core, state);
+        await this.#gateBumped('atc-service-core', core, state);
       });
-      await this.#commit(core, `release: ${this.tag}`);
+      await this.#commit(core, `release: ${this.tag}`, state);
     }
     if (!(await this.#remoteTag(core))) {
       await this.#run(core, ['git', 'tag', '-a', this.tag, '-m', `Release ${this.tag}`]);
@@ -105,19 +116,19 @@ export class Release {
         } else {
           await this.#run(dir, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
         }
-        await this.#gate(id, dir, state);
+        await this.#gateBumped(id, dir, state);
       });
-      await this.#commit(dir, `release: ${this.tag}`);
+      await this.#commit(dir, `release: ${this.tag}`, state);
     }
 
     const stack = this.stackDir;
-    if (!(await this.#done(stack, `release: ${this.tag} candidate`))) {
+    if (!(await this.#done(stack, `release: ${this.tag} candidate`)) || !(await this.#candidateCurrent())) {
       await this.#restoring(stack, async () => {
         this.#bump(stack);
         await this.#run(stack, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
         for (const path of this.#stackDocs()) writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), state.previous, this.version));
         const manifests = join(stack, 'installation-manifests');
-        const previous = JSON.parse(readFileSync(join(manifests, `v${state.previous}.json`), 'utf8'));
+        const previous = JSON.parse(await this.#fromHistory(`installation-manifests/v${state.previous}.json`));
         /** @type {Record<string, string>} */
         const commits = {};
         for (const { id } of REPOSITORIES) commits[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
@@ -128,7 +139,7 @@ export class Release {
         }
         await this.#gate('atc-stack', stack, state, { audit: false });
       });
-      await this.#commit(stack, `release: ${this.tag} candidate`);
+      await this.#commit(stack, `release: ${this.tag} candidate`, state);
     }
     state.steps.prepared = true;
     this.#save(state);
@@ -322,9 +333,9 @@ export class Release {
 
   /** @returns {Record_} */
   #state() {
-    if (existsSync(this.statePath)) return JSON.parse(readFileSync(this.statePath, 'utf8'));
+    if (existsSync(this.statePath)) return { gated: {}, ...JSON.parse(readFileSync(this.statePath, 'utf8')) };
     const previous = JSON.parse(readFileSync(join(this.stackDir, 'installation-manifests', 'supported.json'), 'utf8')).release;
-    return { version: this.version, previous, tests: {}, steps: {} };
+    return { version: this.version, previous, tests: {}, gated: {}, steps: {} };
   }
 
   /** @param {Record_} state */
@@ -401,11 +412,73 @@ export class Release {
     }
   }
 
-  /** @param {string} dir @param {string} message */
-  async #commit(dir, message) {
+  /**
+   * Commit everything and push. `--allow-empty`: a rerun after a late fix has nothing new to bump
+   * but still needs its own `release: v<version>` commit on top of the fix. The gate passed on this
+   * tree, so the new HEAD is recorded as gated.
+   * @param {string} dir @param {string} message @param {Record_} state
+   */
+  async #commit(dir, message, state) {
     await this.#run(dir, ['git', 'add', '-A']);
-    await this.#run(dir, ['git', 'commit', '-q', '-m', message]);
+    await this.#run(dir, ['git', 'commit', '-q', '--allow-empty', '-m', message]);
     await this.#run(dir, ['git', 'push', '-q', 'origin', 'main']);
+    state.gated[this.#id(dir)] = await this.#git(dir, ['rev-parse', 'HEAD']);
+    this.#save(state);
+  }
+
+  /** @param {string} dir */
+  #id(dir) {
+    return dir === this.stackDir ? 'atc-stack' : dir.split('/').pop() ?? dir;
+  }
+
+  /** Gate unless HEAD is the sha the gate already passed at. @param {string} id @param {string} dir @param {Record_} state @param {{ audit?: boolean, env?: Record<string, string> }} [o] */
+  async #gateOnce(id, dir, state, o) {
+    const head = await this.#git(dir, ['rev-parse', 'HEAD']);
+    if (state.gated[id] === head) { this.log(`  ${id}: already gated at ${head.slice(0, 8)}`); return; }
+    await this.#gate(id, dir, state, o);
+    state.gated[id] = head;
+    this.#save(state);
+  }
+
+  /**
+   * The gate after a bump. Skipped when the gate passed at the sha being bumped and the bump touched
+   * nothing but `package.json` and `package-lock.json`; anything else is gated again.
+   * @param {string} id @param {string} dir @param {Record_} state
+   */
+  async #gateBumped(id, dir, state) {
+    const head = await this.#git(dir, ['rev-parse', 'HEAD']);
+    const changed = (await this.#git(dir, ['diff', '--name-only', 'HEAD'])).split('\n').filter(Boolean);
+    if (state.gated[id] === head && changed.every((f) => f === 'package.json' || f === 'package-lock.json')) {
+      this.log(`  ${id}: bump touched only ${changed.join(', ') || 'nothing'}, gate from ${head.slice(0, 8)} stands`);
+      return;
+    }
+    await this.#gate(id, dir, state);
+  }
+
+  /** True when the committed candidate manifest names the current HEAD of every repository. */
+  async #candidateCurrent() {
+    const path = join(this.stackDir, 'installation-manifests', `${this.tag}.json`);
+    if (!existsSync(path)) return false;
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    for (const { id } of REPOSITORIES) {
+      if (manifest.repositories?.[id]?.commit !== (await this.#git(this.#dir(id), ['rev-parse', 'HEAD']))) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A stack file as it was before the candidate commit removed it: the working tree if it is still
+   * there, otherwise the last commit that had it.
+   * @param {string} rel
+   */
+  async #fromHistory(rel) {
+    const path = join(this.stackDir, rel);
+    if (existsSync(path)) return readFileSync(path, 'utf8');
+    const last = await this.#git(this.stackDir, ['rev-list', '-n', '1', 'HEAD', '--', rel]);
+    if (!last) throw new ReleaseError(`${rel} is neither in the working tree nor in the history of atc-stack`);
+    const here = await this.exec(this.stackDir, ['git', 'show', `${last}:${rel}`], { stdio: 'pipe' });
+    if (here.code === 0) return here.out;
+    return (await this.#run(this.stackDir, ['git', 'show', `${last}^:${rel}`])).out;
   }
 
   /** The commit the remote tag peels to, or null. @param {string} dir */

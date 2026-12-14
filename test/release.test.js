@@ -118,9 +118,12 @@ test('busyPorts names every listening service port, not just the console', async
  * A fake workspace for `prepare`: every catalog repository plus the stack with a package.json at
  * 1.0.0, the docs `prepare` retags, the 1.0.0 manifest and the 1.1.0 release notes. `exec` answers
  * git and npm from a table; `failTests` names repositories whose n-th `npm test` fails.
- * @param {{ failTests?: Record<string, number> }} [o]
+ * `diffs`: what `git diff --name-only HEAD` prints per repository after the bump (default: the two
+ * files the bump writes); `subjects`/`heads`: last commit subject and HEAD sha per repository;
+ * `history`: the previous manifest is gone from the working tree and only `git show` has it.
+ * @param {{ failTests?: Record<string, number>, diffs?: Record<string, string>, subjects?: Record<string, string>, heads?: Record<string, string>, history?: boolean, remoteTag?: string }} [o]
  */
-function prepareHarness({ failTests = {} } = {}) {
+function prepareHarness({ failTests = {}, diffs = {}, subjects = {}, heads = {}, history = false, remoteTag = '' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'atc-release-prepare-'));
   const stackDir = join(root, 'atc-stack');
   mkdirSync(join(stackDir, 'installation-manifests'), { recursive: true });
@@ -130,7 +133,8 @@ function prepareHarness({ failTests = {} } = {}) {
   writeFileSync(join(stackDir, 'README.md'), 'supported release 1.0.0\n');
   writeFileSync(join(stackDir, 'installation-manifests', 'supported.json'), JSON.stringify({ schemaVersion: 1, release: '1.0.0' }));
   const previous = { schemaVersion: 1, channel: 'release', release: '1.0.0', repositories: Object.fromEntries(REPOSITORIES.map((r) => [r.id, { repository: r.remote, tag: 'v1.0.0', commit: 'c'.repeat(40) }])) };
-  writeFileSync(join(stackDir, 'installation-manifests', 'v1.0.0.json'), `${JSON.stringify(previous, null, 2)}\n`);
+  const previousText = `${JSON.stringify(previous, null, 2)}\n`;
+  if (!history) writeFileSync(join(stackDir, 'installation-manifests', 'v1.0.0.json'), previousText);
   writeFileSync(join(stackDir, 'releases', 'v1.1.0.md'), '# notes\n');
   for (const { id } of REPOSITORIES) {
     mkdirSync(join(root, id));
@@ -148,9 +152,13 @@ function prepareHarness({ failTests = {} } = {}) {
     if (a === 'git rev-parse --abbrev-ref HEAD') return { code: 0, out: 'main\n' };
     if (a === 'git rev-list --count HEAD...origin/main') return { code: 0, out: '0\n' };
     if (a === 'git status --porcelain') return { code: 0, out: '' };
-    if (a === 'git log -1 --format=%s') return { code: 0, out: 'something else\n' };
-    if (a === 'git rev-parse HEAD') return { code: 0, out: `${'d'.repeat(40)}\n` };
-    if (argv[1] === 'ls-remote') return { code: 0, out: '' };
+    if (a === 'git log -1 --format=%s') return { code: 0, out: `${subjects[id] ?? 'something else'}\n` };
+    if (a === 'git rev-parse HEAD') return { code: 0, out: `${heads[id] ?? 'd'.repeat(40)}\n` };
+    if (a === 'git diff --name-only HEAD') return { code: 0, out: diffs[id] ?? 'package.json\npackage-lock.json\n' };
+    if (a === 'git rev-list -n 1 HEAD -- installation-manifests/v1.0.0.json') return { code: 0, out: 'abc123\n' };
+    if (a === 'git show abc123:installation-manifests/v1.0.0.json') return { code: 128, out: 'fatal: path does not exist' };
+    if (a === 'git show abc123^:installation-manifests/v1.0.0.json') return { code: 0, out: previousText };
+    if (argv[1] === 'ls-remote') return { code: 0, out: remoteTag && id === 'atc-service-core' ? `${remoteTag}\trefs/tags/v1.1.0^{}\n` : '' };
     if (a === 'npm test') {
       testRuns[id] = (testRuns[id] ?? 0) + 1;
       if (failTests[id] === testRuns[id]) return { code: 1, out: '# pass 3\n# fail 1\n' };
@@ -192,7 +200,7 @@ test('prepare: with every gate green, the core tag is the first irreversible ste
   const h = prepareHarness();
   try {
     const state = await h.release.prepare();
-    assert.equal(state.steps.pregate, true);
+    assert.deepEqual(Object.keys(state.gated).sort(), [...REPOSITORIES.map((r) => r.id), 'atc-stack'].sort(), 'every repository has a recorded gate sha');
     assert.equal(state.steps.prepared, true);
     const firstIrreversible = h.calls.findIndex((c) => c.argv[0] === 'git' && ['push', 'tag', 'commit'].includes(c.argv[1]));
     assert.ok(firstIrreversible > 0);
@@ -212,7 +220,7 @@ test('prepare: with every gate green, the core tag is the first irreversible ste
 });
 
 test('prepare: a gate that fails after the bump resets that repository so the step can be run again', async () => {
-  const h = prepareHarness({ failTests: { 'atc-geo': 2 } });
+  const h = prepareHarness({ failTests: { 'atc-geo': 2 }, diffs: { 'atc-geo': 'package.json\nsrc/changed-by-bump.js\n' } });
   try {
     await assert.rejects(h.release.prepare(), /npm test failed in .*atc-geo/);
     const geo = join(h.root, 'atc-geo');
@@ -220,6 +228,86 @@ test('prepare: a gate that fails after the bump resets that repository so the st
     assert.equal(resets.length, 1, 'the failed repository is reset to HEAD');
     assert.equal(h.calls.some((c) => c.cwd === geo && c.argv[1] === 'commit'), false, 'the failed repository is not committed');
     assert.ok(h.calls.some((c) => c.cwd.endsWith('atc-service-core') && c.argv[1] === 'tag'), 'the core tag is already out: that is the one step the service pins force before the service gates');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: the post-bump gate is skipped when the bump touched only package.json and the lockfile, and runs when anything else changed', async () => {
+  const h = prepareHarness({ diffs: { 'atc-geo': 'package.json\nsrc/x.js\n' } });
+  try {
+    await h.release.prepare();
+    const tests = (id) => h.calls.filter((c) => c.cwd.endsWith(`/${id}`) && c.argv.join(' ') === 'npm test').length;
+    assert.equal(tests('atc-geo'), 2, 'pre-gate plus the post-bump gate for the repository the bump changed beyond the two files');
+    assert.equal(tests('atc-notify'), 1, 'one gate per repository when only the version and pin changed');
+    assert.equal(tests('atc-service-core'), 1);
+    assert.equal(tests('atc-stack'), 2, 'the stack gates again after the candidate files are written');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: a rerun gates only the repositories whose HEAD moved since their recorded gate', async () => {
+  const h = prepareHarness();
+  try {
+    const first = await h.release.prepare();
+    h.calls.length = 0;
+    // atc-geo got a fix commit after the first run; everything else is still at its gated sha.
+    const fixed = 'e'.repeat(40);
+    const again = new Release({ root: h.root, stackDir: h.stackDir, version: '1.1.0', exec: async (cwd, argv) => {
+      h.calls.push({ cwd, argv });
+      const a = argv.join(' ');
+      if (a === 'git rev-parse HEAD') return { code: 0, out: `${cwd.endsWith('/atc-geo') ? fixed : 'd'.repeat(40)}\n` };
+      if (a === 'git log -1 --format=%s') return { code: 0, out: `${cwd.endsWith('/atc-geo') ? 'fix: late' : cwd === h.stackDir ? 'release: v1.1.0 candidate' : 'release: v1.1.0'}\n` };
+      if (a === 'git rev-parse --abbrev-ref HEAD') return { code: 0, out: 'main\n' };
+      if (a === 'git rev-list --count HEAD...origin/main') return { code: 0, out: '0\n' };
+      if (a === 'npm test') return { code: 0, out: '# pass 1\n# fail 0\n' };
+      return { code: 0, out: '' };
+    }, log: () => {} });
+    // The first run bumped the fake package.json files; the first state file says everything is gated.
+    const state = JSON.parse(readFileSync(join(h.stackDir, '.release', 'v1.1.0.json'), 'utf8'));
+    assert.deepEqual(Object.keys(state.gated).length, REPOSITORIES.length + 1);
+    await again.prepare().catch(() => null);
+    const tested = h.calls.filter((c) => c.argv.join(' ') === 'npm test').map((c) => c.cwd.split('/').pop());
+    assert.deepEqual(tested.filter((id) => id !== 'atc-geo' && id !== 'atc-stack'), [], 'unchanged repositories are not gated again');
+    assert.ok(tested.includes('atc-geo'), 'the repository with a fix is gated again');
+    assert.equal(first.steps.prepared, true);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: a service already at the version whose last commit is a fix gets a new release commit, empty if need be', async () => {
+  const h = prepareHarness({ subjects: { 'atc-geo': 'fix: late' } });
+  try {
+    for (const { id } of REPOSITORIES) writeFileSync(join(h.root, id, 'package.json'), readFileSync(join(h.root, id, 'package.json'), 'utf8').replace('1.0.0"', '1.1.0"'));
+    await h.release.prepare();
+    const commits = h.calls.filter((c) => c.cwd.endsWith('/atc-geo') && c.argv[1] === 'commit');
+    assert.equal(commits.length, 1);
+    assert.deepEqual(commits[0].argv, ['git', 'commit', '-q', '--allow-empty', '-m', 'release: v1.1.0']);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: the previous manifest is read from git history when the working tree no longer has it', async () => {
+  const h = prepareHarness({ history: true });
+  try {
+    await h.release.prepare();
+    const next = JSON.parse(readFileSync(join(h.stackDir, 'installation-manifests', 'v1.1.0.json'), 'utf8'));
+    assert.equal(next.release, '1.1.0');
+    assert.equal(next.channel, 'release', 'the shape comes from the manifest recovered out of history');
+    assert.ok(h.calls.some((c) => c.argv.join(' ') === 'git show abc123^:installation-manifests/v1.0.0.json'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('prepare: a fix on service-core after its tag is refused because tags never move', async () => {
+  const h = prepareHarness({ remoteTag: 'a'.repeat(40) });
+  try {
+    await assert.rejects(h.release.prepare(), /already tagged on a{40} and HEAD has moved/);
+    assert.deepEqual(h.irreversible(), []);
   } finally {
     h.cleanup();
   }
