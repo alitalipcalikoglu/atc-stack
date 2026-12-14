@@ -353,7 +353,7 @@ kept in `.release/v<version>.json` (untracked), so a failed step can simply be r
    candidate is regenerated when the stack's last commit is not the candidate or its manifest names an
    older commit of any repository; the previous manifest is read from git history, so the working
    tree does not need it. A fix on `atc-service-core` after its tag was pushed is refused: tags never
-   move, so that needs the next version. `release:verify` then matches 22/22 manifest commits.
+   move, so that needs the next version. `release:verify` then matches 21/21 manifest commits.
 3. `npm run release:verify -- <version>`: integration suite, contracts, client pilots, MCP E2E,
    every Console smoke, all 20 Docker images (healthy as `node`, exit 0 on SIGTERM), and a fresh
    `install:all --ref main` from GitHub whose commits must match the candidate manifest. Stop the
