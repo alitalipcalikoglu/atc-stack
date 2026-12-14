@@ -7350,6 +7350,24 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+            /** @description `TOTP_SECRET_CORRUPT` — the stored secret does not open with the configured keys (not a sealed value, unknown key, or tampered). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `TOTP_UNAVAILABLE` — `SECRETS_KEY` is not configured, so the sealed secret cannot be opened. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-console.session.get": {
@@ -7595,6 +7613,24 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description `TOTP_SECRET_CORRUPT` — the stored secret does not open with the configured keys (not a sealed value, unknown key, or tampered). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `TOTP_UNAVAILABLE` — `SECRETS_KEY` is not configured, so the sealed secret cannot be opened. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-console.me.totp.disable": {
@@ -7645,8 +7681,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `TOTP_SECRET_CORRUPT` — the stored secret could not be unsealed with the configured keys. */
+            /** @description `TOTP_SECRET_CORRUPT` — the stored secret does not open with the configured keys (not a sealed value, unknown key, or tampered). */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `TOTP_UNAVAILABLE` — `SECRETS_KEY` is not configured, so the sealed secret cannot be opened. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
