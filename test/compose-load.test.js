@@ -156,7 +156,9 @@ test('deps: audit and outdated are read per service, high findings fail, the SBO
 test('load: write-profile setup retries a 429 as Retry-After says and gives up with a clear message', async () => {
   const root = mkdtempSync(join(tmpdir(), 'atc-load-root-'));
   try {
-    for (const [id, lines] of [['atc-console', ['RATELIMIT_API_KEY=k1', 'QUEUE_API_KEY=k2', 'SHORTLINK_API_KEY=k3']], ['atc-ratelimit', ['PORT=3101']], ['atc-queue', ['PORT=3102']], ['atc-shortlink', ['PORT=3103', 'PUBLIC_BASE_URL=http://127.0.0.1:3103']]]) {
+    /** @type {[string, string[]][]} */
+    const envs = [['atc-console', ['RATELIMIT_API_KEY=k1', 'QUEUE_API_KEY=k2', 'SHORTLINK_API_KEY=k3']], ['atc-ratelimit', ['PORT=3101']], ['atc-queue', ['PORT=3102']], ['atc-shortlink', ['PORT=3103', 'PUBLIC_BASE_URL=http://127.0.0.1:3103']]];
+    for (const [id, lines] of envs) {
       mkdirSync(join(root, id), { recursive: true });
       writeFileSync(join(root, id, '.env'), `${lines.join('\n')}\n`);
     }
