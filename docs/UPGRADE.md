@@ -12,6 +12,69 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.42
+
+No service has users yet, so 1.42 replaces contracts outright and carries no compatibility paths. Every break is listed as old, then new. Stored data is migrated forward on start (migrations run once, in place); `stack upgrade` takes the snapshot first.
+
+Run `npm run setup` after the pull: it adds `REQUEST_BUDGET_MS` to the gateway `.env` and keeps every other value. Delete `MAX_BACKDATE_SEC` from `atc-audit/.env` and `BACKUP_ENCRYPTION_KEY` from `atc-backup/.env` if an older setup left them (both are ignored or refused now).
+
+**All list endpoints (every service)**
+- Cursors are opaque (core `Cursor`, base64url JSON, 1 to 512 characters). Raw ids, names, sequence numbers, `<ms>~<id>` joins and base64 `ms:id` strings are refused with `400 INVALID_CURSOR` (was `400 VALIDATION_FAILED` or accepted). Always send `nextCursor` back unchanged; a stored cursor (for example a nightly audit export) must restart once.
+- Lists affected: auth (users, user events), notify (messages, suppressions), media (files, quarantine), flags (flags, segments, changes, history), scheduler (jobs, runs), webhook-out (subscriptions, events, deliveries), queue (messages), geo (place search, collection places), payments (payments, customers, payouts, disputes, provider events, ledger), backup, status, ratelimit, content, export, render, audit, search.
+
+**atc-service-core**
+- `CursorError.httpStatus` is now `statusCode` (400). `NetGuardError`, `CallError` and `ServiceClientError` carry `statusCode` too.
+- `Signer` signs and verifies `v2` only and requires a scope; `acceptUnscoped` and `v1` tags are gone. `parseApiKeys` lost `roleErrorMessage`. `SecretBox.isSealed()` is removed.
+
+**atc-gateway**
+- New `REQUEST_BUDGET_MS` (default 150000, 1000 to 900000): the longest one proxied exchange, retries included. A route whose worst case is above it fails startup, and a reload with such a route is refused (the previous table stays).
+- Shutdown: forced exit is `REQUEST_BUDGET_MS + AUDIT_DRAIN_MS + 5000` (160 s by default, was 70 s). PM2 `kill_timeout` 75 s to 165 s; the Docker stop budget follows it (compose `stop_grace_period` is derived from the ecosystem file, so `npm run compose` regenerates 165s). Raise both together if you raise the budget.
+
+**atc-backup**
+- `BACKUP_ENCRYPTION_KEY` is removed. Use `BACKUP_KEYS=<id:hex,...>` and `BACKUP_ACTIVE_KEY` (see [BACKUP.md](BACKUP.md)); backups written under the old single key need `BACKUP_KEYS=default:<hex>`. `npm run decrypt` and `npm run standby` read `BACKUP_KEYS` only.
+- New `CHECK_TIMEOUT_MS` (default 600000) bounds integrity checks and drills.
+
+**atc-status**
+- `PATCH /v1/subscribers/:token/preferences` is gone; use `POST /status/preferences/:token` with `Content-Type: application/json` (same body and answer). The route lives under the public `/status` prefix the gateway already forwards.
+- Subscriber links mailed before the HMAC link scheme (random tokens) stop working; the schema migration drops `subscribers.unsub_hash`.
+
+**atc-ratelimit**
+- `GET /v1/policies` is paged (default 50, max 200); `GET /v1/policies/:name/top` limit default 20, max 1000 becomes default 50, max 200, with a real `nextCursor`.
+
+**atc-shortlink**
+- Click webhooks use a durable SQLite queue: events carry `seq`, delivery is at least once, 5 attempts with exponential backoff (was 3 immediate attempts, in memory).
+- Clicks are attributed to the domain stored with each click (history is backfilled once from the link's current domain). `GET /v1/info` gains `hosts`.
+
+**atc-export**
+- `POST /v1/schedules` requires `timezone` (IANA) and `catchUp` (`none`, `one` or `all`); existing schedules migrate to `UTC` and `none`. Missed runs are no longer always fired once.
+- `LEASE_MS` default 60000 becomes 15000 and `HEARTBEAT_MS` 15000 becomes 5000.
+
+**atc-content**
+- `review` with `decision: reject`, and `rollback` with `restoreDraft: true`, need `REVIEWER_ROLE` (was `write`).
+- Bundles answer conditional GETs on `ETag` and `If-None-Match` only; `Last-Modified` and `If-Modified-Since` are removed.
+
+**atc-render**
+- Explicit bidi controls (U+202A to U+202E, U+2066 to U+2069) are honoured per UAX #9 (were stripped); `align: justify` justifies RTL and CJK text (was start-aligned). Job views gain `eventStatus` (`pending`, `sent`, `failed`, `disabled`).
+
+**atc-audit**
+- `MAX_BACKDATE_SEC` is removed; only `AT_SKEW_PAST_MS` is read.
+- `/metrics` `*_total` counters persist across restarts (they count since the database was created); new counter lines were added. An empty chain gets no anchor.
+
+**atc-search**
+- Browse (`GET /v1/indexes/:name/documents`) takes `q`, `facets` and `filter.<key>` and answers `query`, `corrected`, `facets`; with `q` it is ordered by id. The search GET refuses unknown query parameters (`400`, was ignored) and more than 20 `filter.*`.
+
+**atc-webhook-out**
+- Bulk redeliver: body `cursor` and answer `nextCursor` are opaque strings (were integers). The local signer wrapper is gone; deliveries are signed through core `Signer`.
+
+**atc-geo**
+- Place `id` is also capped at 200 bytes (JSON-escaped UTF-8), `400 INVALID_PLACE` above it.
+
+**atc-console**
+- Relay schemas accept any cursor string up to 512 characters; export schedule create requires `timezone` and `catchUp`; redeliver `cursor` is a string; the policies list is paged; shortlink batch items take the full create shape; new relay `GET /api/services/{sid}/atc-shortlink/info`.
+
+**MCP server and typed clients**
+- Regenerated (`npm run clients:generate`, `npm run mcp:catalog`): 814 operations, 193 tools. `atc-status.subscribers.setPreferences` no longer exists (the public preferences pages stay excluded); `atc-export.schedules.create` takes the required `timezone` and `catchUp`.
+
 ## Preflight
 
 - Read the target version's changelog/diff for every service you're upgrading, specifically for a

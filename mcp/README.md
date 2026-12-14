@@ -428,7 +428,7 @@ Not exposed:
 - `links.delete`: Irreversible.
 - `links.getQr`, `qr.getForText`, `qr.getPublic`: Binary images.
 - `redirect.follow`, `redirect.head`, `redirect.unlock`, `robots.get`: Public browser endpoints (redirect, password form, robots); follow counts clicks and unlock takes a link password.
-- `links.batch`: Each item carries the fields links.create and links.patch hide (password, domain, webhookUrl); bulk creation stays a console job.
+- `links.batch`: Each item takes the full create shape, including the fields links.create hides (password, domain, webhookUrl), and omit works on top-level inputs only; bulk creation stays a console job.
 - `links.exportClicks`: Bulk click download with visitor data; read links.getStats instead, like the audit and translation exports.
 
 ### atc-status
@@ -450,7 +450,7 @@ Not exposed:
 - `incidents.addUpdate`, `incidents.setPostmortem`: Publishes text on the public status page and mails subscribers; a human writes it.
 - `maintenance.delete`, `subscribers.delete`: Irreversible.
 - `maintenance.update`: Edits a window that may belong to a recurring series (changes every later occurrence); the console does it.
-- `subscribers.setPreferences`, `page.preferences`, `page.preferencesPage`: Subscriber preferences are authenticated by the link token the subscriber holds; personal data.
+- `page.preferences`, `page.preferencesPage`: Public subscriber pages (HTML form and its JSON POST) under /status/preferences/:token; the link token the subscriber holds is the credential and the data is personal.
 - `page.feed`, `page.feedStatus`: Public RSS pages; page.summary has the same data.
 - `subscribers.list`: Lists subscriber e-mail addresses (personal data).
 - `page.subscribe`, `page.subscribeConfirmPage`, `page.subscribeConfirm`, `page.unsubscribePage`, `page.unsubscribe`: Public pages for people subscribing by e-mail; the tokens in the links are the credential.
