@@ -23,7 +23,7 @@ future edit that reintroduces one of these is a failing test, not a design doc n
 
 ## One server, explicit tool list, default deny
 
-This is **not** an API mirror. Of the platform's 788 canonical operations, **191 tools** are exposed (see "Available tools"). The scope, decided for the `1.40.0` suite:
+This is **not** an API mirror. Of the platform's 814 canonical operations, **193 tools** are exposed (see "Available tools"). The scope, decided for the `1.40.0` suite:
 
 - **Every service gets read tools plus safe writes**: create and update, enqueue, publish, start an export, render a stored document, create a monitor, create a payment intent, and similar calls that either can be undone by another safe call or only queue/start work.
 - **Nothing destructive or irreversible**: no delete, purge, clear, refund, cancel, restore, revoke, rotate, reset, key or role changes, dead-letter purge, and nothing that re-sends mail or deliveries. Every tool declares `destructiveHint: false`.
@@ -36,7 +36,7 @@ How a tool comes to exist:
 - `tool-policy.mjs` names, per service, the operations that are tools and gives a one-line reason for every class of write operation that is not.
 - `tools.generate.mjs` turns those operations into explicit, committed definitions under `src/tools/services/<service>.mjs`: each tool is named after its `operationId`, and its input schema copies the operation's own path, query, header and body contract from its `openapi.yaml`. Nothing reads a spec at runtime.
 - `src/tools/hand-written.mjs` keeps `atc-stack.status` and the first ten tools as they were; `src/tools/overrides.mjs` holds the few deliberate tweaks (secret filtering, render always stored, extra descriptions).
-- `tool-catalog.json` classifies all 788 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
+- `tool-catalog.json` classifies all 814 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
 
 ## Install / build / configure / run
 
@@ -114,10 +114,13 @@ Not exposed:
 | `atc-audit.chain.getHead` | read |
 | `atc-audit.chain.verify` | read |
 | `atc-audit.anchors.list` | read |
+| `atc-audit.holds.list` | read |
 
 Not exposed:
 - `events.create`, `events.createBatch`: The audit log is append-only security history; an agent must not author entries that can never be withdrawn.
 - `events.export`: Bulk NDJSON download; use events.list pages instead.
+- `holds.create`: A hold is legal state (it keeps rows past retention) and an admin route; a human decides what is held.
+- `holds.delete`: Releasing a hold lets retention delete the protected rows; irreversible.
 
 ### atc-auth
 
@@ -144,10 +147,14 @@ Not exposed:
 | `atc-backup.backups.get` | read |
 | `atc-backup.stats.get` | read |
 | `atc-backup.backups.verify` | safe write, idempotent |
+| `atc-backup.sources.wal` | read |
 
 Not exposed:
 - `sources.backup`: A new backup runs retention, which can delete the oldest kept backup.
 - `backups.restore`, `backups.delete`: Restore overwrites files (or a live database); delete is irreversible.
+- `keys.rekey`: Rewrites every backup under the active key and deletes the old media copies; irreversible without the old key.
+- `copies.reconcile`: Admin operation over stored data: re-queues missing media copies and reports orphans; run from the console.
+- `backups.copy`: Admin retry of the media copy: uploads a whole backup to atc-media; run from the console.
 - `backups.download`: Streams a whole database (secrets included) as binary.
 
 ### atc-content
@@ -440,8 +447,11 @@ Not exposed:
 | `atc-status.maintenance.create` | safe write |
 
 Not exposed:
-- `incidents.addUpdate`: Publishes text on the public status page and mails subscribers; a human writes it.
+- `incidents.addUpdate`, `incidents.setPostmortem`: Publishes text on the public status page and mails subscribers; a human writes it.
 - `maintenance.delete`, `subscribers.delete`: Irreversible.
+- `maintenance.update`: Edits a window that may belong to a recurring series (changes every later occurrence); the console does it.
+- `subscribers.setPreferences`, `page.preferences`, `page.preferencesPage`: Subscriber preferences are authenticated by the link token the subscriber holds; personal data.
+- `page.feed`, `page.feedStatus`: Public RSS pages; page.summary has the same data.
 - `subscribers.list`: Lists subscriber e-mail addresses (personal data).
 - `page.subscribe`, `page.subscribeConfirmPage`, `page.subscribeConfirm`, `page.unsubscribePage`, `page.unsubscribe`: Public pages for people subscribing by e-mail; the tokens in the links are the credential.
 - `monitors.delete`: Irreversible (checks and incidents go with it).

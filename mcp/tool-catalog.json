@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13",
-  "totalOperations": 788,
+  "generatedAt": "2026-12-14",
+  "totalOperations": 814,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -112,6 +112,36 @@
       "flags": [
         "READ_SAFE",
         "OPERATOR"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-audit",
+      "operationId": "atc-audit.holds.create",
+      "method": "POST",
+      "path": "/v1/holds",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-audit",
+      "operationId": "atc-audit.holds.delete",
+      "method": "DELETE",
+      "path": "/v1/holds/{id}",
+      "flags": [
+        "DESTRUCTIVE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-audit",
+      "operationId": "atc-audit.holds.list",
+      "method": "GET",
+      "path": "/v1/holds",
+      "flags": [
+        "READ_SAFE"
       ],
       "exposed": true
     },
@@ -654,6 +684,16 @@
     },
     {
       "service": "atc-backup",
+      "operationId": "atc-backup.backups.copy",
+      "method": "POST",
+      "path": "/v1/backups/{id}/copy",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-backup",
       "operationId": "atc-backup.backups.delete",
       "method": "DELETE",
       "path": "/v1/backups/{id}",
@@ -724,6 +764,16 @@
     },
     {
       "service": "atc-backup",
+      "operationId": "atc-backup.copies.reconcile",
+      "method": "POST",
+      "path": "/v1/reconcile",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-backup",
       "operationId": "atc-backup.health.get",
       "method": "GET",
       "path": "/health",
@@ -743,6 +793,16 @@
         "OPERATOR"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-backup",
+      "operationId": "atc-backup.keys.rekey",
+      "method": "POST",
+      "path": "/v1/rekey",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-backup",
@@ -801,6 +861,16 @@
       "operationId": "atc-backup.sources.list",
       "method": "GET",
       "path": "/v1/sources",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-backup",
+      "operationId": "atc-backup.sources.wal",
+      "method": "GET",
+      "path": "/v1/sources/{id}/wal",
       "flags": [
         "READ_SAFE"
       ],
@@ -903,6 +973,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-audit.chain.anchors",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-audit/chain/anchors",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-audit.chain.head",
       "method": "GET",
       "path": "/api/services/{sid}/atc-audit/chain/head",
@@ -954,6 +1036,42 @@
       "operationId": "atc-console.atc-audit.events.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-audit/events",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-audit.holds.create",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-audit/holds",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-audit.holds.delete",
+      "method": "DELETE",
+      "path": "/api/services/{sid}/atc-audit/holds/{id}",
+      "flags": [
+        "DESTRUCTIVE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-audit.holds.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-audit/holds",
       "flags": [
         "READ_SAFE",
         "OPERATOR",
@@ -1194,6 +1312,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-backup.backups.copy",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-backup/backups/{id}/copy",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-backup.backups.delete",
       "method": "DELETE",
       "path": "/api/services/{sid}/atc-backup/backups/{id}",
@@ -1278,6 +1408,30 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-backup.reconcile",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-backup/reconcile",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-backup.rekey",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-backup/rekey",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-backup.sources.backup",
       "method": "POST",
       "path": "/api/services/{sid}/atc-backup/sources/{id}/backups",
@@ -1293,6 +1447,18 @@
       "operationId": "atc-console.atc-backup.sources.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-backup/sources",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-backup.sources.wal",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-backup/sources/{id}/wal",
       "flags": [
         "READ_SAFE",
         "OPERATOR",
@@ -4061,6 +4227,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-status.incidents.postmortem",
+      "method": "PATCH",
+      "path": "/api/services/{sid}/atc-status/incidents/{id}",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-status.maintenance.create",
       "method": "POST",
       "path": "/api/services/{sid}/atc-status/maintenance",
@@ -4090,6 +4268,18 @@
       "path": "/api/services/{sid}/atc-status/maintenance",
       "flags": [
         "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-status.maintenance.update",
+      "method": "PATCH",
+      "path": "/api/services/{sid}/atc-status/maintenance/{id}",
+      "flags": [
+        "MUTATION",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
@@ -4446,6 +4636,17 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.health.get",
+      "method": "GET",
+      "path": "/api/health",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.info.get",
       "method": "GET",
       "path": "/v1/info",
@@ -4454,6 +4655,18 @@
         "OPERATOR"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.maintenance.checkpoint",
+      "method": "POST",
+      "path": "/api/maintenance/checkpoint",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-console",
@@ -8189,6 +8402,16 @@
     },
     {
       "service": "atc-status",
+      "operationId": "atc-status.incidents.setPostmortem",
+      "method": "PATCH",
+      "path": "/v1/incidents/{id}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
       "operationId": "atc-status.info.get",
       "method": "GET",
       "path": "/v1/info",
@@ -8227,6 +8450,16 @@
         "READ_SAFE"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-status",
+      "operationId": "atc-status.maintenance.update",
+      "method": "PATCH",
+      "path": "/v1/maintenance/{id}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-status",
@@ -8311,9 +8544,49 @@
     },
     {
       "service": "atc-status",
+      "operationId": "atc-status.page.feed",
+      "method": "GET",
+      "path": "/feed.xml",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
+      "operationId": "atc-status.page.feedStatus",
+      "method": "GET",
+      "path": "/status/feed.xml",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
       "operationId": "atc-status.page.get",
       "method": "GET",
       "path": "/status",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
+      "operationId": "atc-status.page.preferences",
+      "method": "POST",
+      "path": "/status/preferences/{token}",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
+      "operationId": "atc-status.page.preferencesPage",
+      "method": "GET",
+      "path": "/status/preferences/{token}",
       "flags": [
         "READ_SAFE"
       ],
@@ -8437,6 +8710,16 @@
       "path": "/v1/subscribers",
       "flags": [
         "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-status",
+      "operationId": "atc-status.subscribers.setPreferences",
+      "method": "PATCH",
+      "path": "/v1/subscribers/{token}/preferences",
+      "flags": [
+        "MUTATION"
       ],
       "exposed": false
     },
@@ -8717,7 +9000,8 @@
         "atc-audit.stats.get",
         "atc-audit.chain.getHead",
         "atc-audit.chain.verify",
-        "atc-audit.anchors.list"
+        "atc-audit.anchors.list",
+        "atc-audit.holds.list"
       ],
       "excluded": [
         {
@@ -8732,6 +9016,18 @@
             "atc-audit.events.export"
           ],
           "reason": "Bulk NDJSON download; use events.list pages instead."
+        },
+        {
+          "ops": [
+            "atc-audit.holds.create"
+          ],
+          "reason": "A hold is legal state (it keeps rows past retention) and an admin route; a human decides what is held."
+        },
+        {
+          "ops": [
+            "atc-audit.holds.delete"
+          ],
+          "reason": "Releasing a hold lets retention delete the protected rows; irreversible."
         }
       ]
     },
@@ -8834,7 +9130,8 @@
         "atc-backup.backups.list",
         "atc-backup.backups.get",
         "atc-backup.stats.get",
-        "atc-backup.backups.verify"
+        "atc-backup.backups.verify",
+        "atc-backup.sources.wal"
       ],
       "excluded": [
         {
@@ -8855,6 +9152,24 @@
             "atc-backup.backups.drill"
           ],
           "reason": "Unpacks the whole backup to a scratch place; heavy file work, run from the console or the schedule."
+        },
+        {
+          "ops": [
+            "atc-backup.keys.rekey"
+          ],
+          "reason": "Rewrites every backup under the active key and deletes the old media copies; irreversible without the old key."
+        },
+        {
+          "ops": [
+            "atc-backup.copies.reconcile"
+          ],
+          "reason": "Admin operation over stored data: re-queues missing media copies and reports orphans; run from the console."
+        },
+        {
+          "ops": [
+            "atc-backup.backups.copy"
+          ],
+          "reason": "Admin retry of the media copy: uploads a whole backup to atc-media; run from the console."
         },
         {
           "ops": [
@@ -9529,9 +9844,31 @@
         },
         {
           "ops": [
-            "atc-status.incidents.addUpdate"
+            "atc-status.incidents.addUpdate",
+            "atc-status.incidents.setPostmortem"
           ],
           "reason": "Publishes text on the public status page and mails subscribers; a human writes it."
+        },
+        {
+          "ops": [
+            "atc-status.maintenance.update"
+          ],
+          "reason": "Edits a window that may belong to a recurring series (changes every later occurrence); the console does it."
+        },
+        {
+          "ops": [
+            "atc-status.subscribers.setPreferences",
+            "atc-status.page.preferences",
+            "atc-status.page.preferencesPage"
+          ],
+          "reason": "Subscriber preferences are authenticated by the link token the subscriber holds; personal data."
+        },
+        {
+          "ops": [
+            "atc-status.page.feed",
+            "atc-status.page.feedStatus"
+          ],
+          "reason": "Public RSS pages; page.summary has the same data."
         },
         {
           "ops": [

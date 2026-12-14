@@ -27,10 +27,12 @@ export const POLICY = {
     excluded: [{ ops: ['*'], reason: 'The console is a human admin UI with its own session auth; agents use the services directly.' }],
   },
   'atc-audit': {
-    tools: ['atc-audit.events.list', 'atc-audit.events.get', 'atc-audit.stats.get', 'atc-audit.chain.getHead', 'atc-audit.chain.verify', 'atc-audit.anchors.list'],
+    tools: ['atc-audit.events.list', 'atc-audit.events.get', 'atc-audit.stats.get', 'atc-audit.chain.getHead', 'atc-audit.chain.verify', 'atc-audit.anchors.list', 'atc-audit.holds.list'],
     excluded: [
       { ops: ['atc-audit.events.create', 'atc-audit.events.createBatch'], reason: 'The audit log is append-only security history; an agent must not author entries that can never be withdrawn.' },
       { ops: ['atc-audit.events.export'], reason: 'Bulk NDJSON download; use events.list pages instead.' },
+      { ops: ['atc-audit.holds.create'], reason: 'A hold is legal state (it keeps rows past retention) and an admin route; a human decides what is held.' },
+      { ops: ['atc-audit.holds.delete'], reason: 'Releasing a hold lets retention delete the protected rows; irreversible.' },
     ],
   },
   'atc-auth': {
@@ -49,11 +51,14 @@ export const POLICY = {
     ],
   },
   'atc-backup': {
-    tools: ['atc-backup.sources.list', 'atc-backup.sources.get', 'atc-backup.backups.list', 'atc-backup.backups.get', 'atc-backup.stats.get', 'atc-backup.backups.verify'],
+    tools: ['atc-backup.sources.list', 'atc-backup.sources.get', 'atc-backup.backups.list', 'atc-backup.backups.get', 'atc-backup.stats.get', 'atc-backup.backups.verify', 'atc-backup.sources.wal'],
     excluded: [
       { ops: ['atc-backup.sources.backup'], reason: 'A new backup runs retention, which can delete the oldest kept backup.' },
       { ops: ['atc-backup.backups.restore', 'atc-backup.backups.delete'], reason: 'Restore overwrites files (or a live database); delete is irreversible.' },
       { ops: ['atc-backup.backups.drill'], reason: 'Unpacks the whole backup to a scratch place; heavy file work, run from the console or the schedule.' },
+      { ops: ['atc-backup.keys.rekey'], reason: 'Rewrites every backup under the active key and deletes the old media copies; irreversible without the old key.' },
+      { ops: ['atc-backup.copies.reconcile'], reason: 'Admin operation over stored data: re-queues missing media copies and reports orphans; run from the console.' },
+      { ops: ['atc-backup.backups.copy'], reason: 'Admin retry of the media copy: uploads a whole backup to atc-media; run from the console.' },
       { ops: ['atc-backup.backups.download'], reason: 'Streams a whole database (secrets included) as binary.' },
     ],
   },
@@ -186,7 +191,10 @@ export const POLICY = {
       { ops: ['atc-status.page.subscribe', 'atc-status.page.subscribeConfirmPage', 'atc-status.page.subscribeConfirm', 'atc-status.page.unsubscribePage', 'atc-status.page.unsubscribe'], reason: 'Public pages for people subscribing by e-mail; the tokens in the links are the credential.' },
       { ops: ['atc-status.subscribers.list'], reason: 'Lists subscriber e-mail addresses (personal data).' },
       { ops: ['atc-status.maintenance.delete', 'atc-status.subscribers.delete'], reason: 'Irreversible.' },
-      { ops: ['atc-status.incidents.addUpdate'], reason: 'Publishes text on the public status page and mails subscribers; a human writes it.' },
+      { ops: ['atc-status.incidents.addUpdate', 'atc-status.incidents.setPostmortem'], reason: 'Publishes text on the public status page and mails subscribers; a human writes it.' },
+      { ops: ['atc-status.maintenance.update'], reason: 'Edits a window that may belong to a recurring series (changes every later occurrence); the console does it.' },
+      { ops: ['atc-status.subscribers.setPreferences', 'atc-status.page.preferences', 'atc-status.page.preferencesPage'], reason: 'Subscriber preferences are authenticated by the link token the subscriber holds; personal data.' },
+      { ops: ['atc-status.page.feed', 'atc-status.page.feedStatus'], reason: 'Public RSS pages; page.summary has the same data.' },
       { ops: ['atc-status.hooks.webhook-out'], reason: 'Signed machine endpoint for atc-webhook-out deliveries.' },
       { ops: ['atc-status.ping.post', 'atc-status.ping.get'], reason: 'Heartbeat from a monitored job; the path token is the credential.' },
       { ops: ['atc-status.monitors.delete'], reason: 'Irreversible (checks and incidents go with it).' },

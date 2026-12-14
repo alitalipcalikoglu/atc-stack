@@ -136,6 +136,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sources/{id}/wal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["SourceParam"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Shipped WAL segments of a source, newest first
+         * @description Needs `WAL_SHIP_DIR` (and the source in `WAL_SHIP_SOURCES` when that is set). Each segment is a whole-frame copy of the source's `-wal` file taken after `PRAGMA wal_checkpoint(PASSIVE)`, stored as `WAL_SHIP_DIR/<source>/<seq>.wal` with `manifest.json` beside it; the newest `WAL_SHIP_KEEP` are kept. Not point-in-time recovery: nothing replays the segments.
+         */
+        get: operations["atc-backup.sources.wal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sources/{id}/backups": {
         parameters: {
             query?: never;
@@ -209,7 +231,7 @@ export interface paths {
         };
         /**
          * Download the backup file (admin)
-         * @description A complete SQLite database. `X-Checksum-SHA256` carries the recorded checksum; compare it after the download.
+         * @description The stored file (a database, a tar.gz, or an encrypted `.enc`). `X-Checksum-SHA256` carries the recorded checksum of the whole file; compare it after the download. One `Range: bytes=` range is honoured (`start-end`, `start-`, `-suffix`) so an interrupted download resumes; several ranges or another unit get the whole file.
          */
         get: operations["atc-backup.backups.download"];
         put?: never;
@@ -277,9 +299,71 @@ export interface paths {
         put?: never;
         /**
          * Write a backup out (admin)
-         * @description The checksum is checked first; a mismatch restores nothing. With `target`, the file is written as `RESTORE_DIR/<target>` (a plain file name; an existing file needs `overwrite: true`). With `live: true` the source's live database is replaced: needs `ALLOW_LIVE_RESTORE=true` and `confirm` equal to the source id, takes a `pre-restore` safety backup of the current file and removes its stale `-wal`/`-shm` files. Stop the owning service before a live restore and start it afterwards.
+         * @description The checksum is checked first; a mismatch restores nothing. With `target`, the file is written as `RESTORE_DIR/<target>` (a plain file name; an existing file needs `overwrite: true`). With `live: true` the source's live database is replaced: needs `ALLOW_LIVE_RESTORE=true` and `confirm` equal to the source id, takes a `pre-restore` safety backup of the current file and removes its stale `-wal`/`-shm` files. Stop the owning service before a live restore and start it afterwards: while its `/health` (`BACKUP_OWNER_URLS`) answers, or another connection holds the database write lock (a `BEGIN IMMEDIATE` probe that never keeps the lock), the restore is `409 OWNER_RUNNING` unless `force: true`. `from: media` restores the atc-media copy instead of the local file: it is downloaded to a temporary file, checked against the recorded size and SHA-256 and written out the same way (`404 COPY_NOT_FOUND` when there is no stored copy).
          */
         post: operations["atc-backup.backups.restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/backups/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["BackupParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a backup to atc-media now (admin)
+         * @description Uploads a backup whose copy is `pending` or `failed` (or was never made) right away, with a fresh retry budget; the answer carries the new `copy` state (a failed upload stays `pending` with its `lastError`). Failed copies are otherwise retried by a worker with doubling delays (60 s up to 1 h) until `COPY_RETRY_MAX` retries have failed.
+         */
+        post: operations["atc-backup.backups.copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare the records with atc-media (admin, unscoped key)
+         * @description Lists every file of this service's atc-media key. A stored copy atc-media no longer has (or has with another size) and a copy that gave up are queued again; files no record names are reported as orphans. Nothing is deleted on either side. Id lists are cut at 100; the counts are complete.
+         */
+        post: operations["atc-backup.copies.reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rekey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-encrypt every backup with the active key (admin, unscoped key)
+         * @description Every successful encrypted backup written with a key other than `BACKUP_ACTIVE_KEY` is decrypted with its own key and encrypted with the active one, one backup at a time between other work. Crash-safe: the new file gets a new name (`….k-<keyId>.enc`), is read back with the new key and compared with the plaintext hash, renamed into place, the record is pointed at it, and only then the old file goes. With media on, a new copy replaces the old one. Plain backups and those already on the active key count as `skipped`. A key id no configured key matches refuses the whole run up front (`400 KEY_UNKNOWN`, nothing changed).
+         */
+        post: operations["atc-backup.keys.rekey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -309,7 +393,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT` (400); `UNAUTHORIZED` (401); `FORBIDDEN`, `LIVE_RESTORE_DISABLED` (403); `SOURCE_NOT_FOUND`, `BACKUP_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `BUSY` (the source is being backed up or restored), `SOURCE_MISSING`, `INVALID_STATE`, `TARGET_EXISTS`, `CHECKSUM_MISMATCH`, `INTEGRITY_FAILED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MEDIA_ERROR` (502). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `KEY_UNKNOWN` (400); `UNAUTHORIZED` (401); `FORBIDDEN`, `LIVE_RESTORE_DISABLED` (403); `SOURCE_NOT_FOUND`, `BACKUP_NOT_FOUND`, `COPY_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `BUSY` (the source is being backed up or restored), `SOURCE_MISSING`, `INVALID_STATE`, `TARGET_EXISTS`, `CHECKSUM_MISMATCH`, `INTEGRITY_FAILED`, `OWNER_RUNNING`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RANGE_NOT_SATISFIABLE` (416); `RATE_LIMITED` (429); `MEDIA_ERROR` (502); `SHUTTING_DOWN` (503). */
                 code: string;
                 message: string;
                 details?: unknown;
@@ -356,6 +440,36 @@ export interface components {
                 fileId?: string | null;
                 error?: string | null;
             } | null;
+            /** @description The copy in atc-media; null when none was attempted (media off, or a backup older than the media setting). */
+            copy?: {
+                /**
+                 * @description `pending`: queued or waiting for its next retry; `failed`: COPY_RETRY_MAX retries failed.
+                 * @enum {string}
+                 */
+                status?: "pending" | "stored" | "failed";
+                attempts?: number;
+                lastError?: string | null;
+                mediaId?: string | null;
+                /** Format: date-time */
+                nextAttemptAt?: string | null;
+            } | null;
+            /** @description Key id of an encrypted file (`default` = BACKUP_ENCRYPTION_KEY); null when not encrypted. */
+            keyId?: string | null;
+        };
+        WalSegment: {
+            seq: number;
+            /** @description `<seq, 12 digits>.wal` in `WAL_SHIP_DIR/<source>/`. */
+            file: string;
+            size: number;
+            frames: number;
+            pageSize: number;
+            /** @description From the WAL header; with the salts it names the WAL generation. */
+            checkpointSeq: number;
+            salt1: number;
+            salt2: number;
+            sha256: string;
+            /** Format: date-time */
+            shippedAt: string;
         };
         Source: {
             id?: string;
@@ -421,8 +535,26 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `BUSY`, `INVALID_STATE`, `TARGET_EXISTS`, `CHECKSUM_MISMATCH`. */
+        /** @description `BUSY`, `INVALID_STATE`, `TARGET_EXISTS`, `CHECKSUM_MISMATCH`, `OWNER_RUNNING`. */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `MEDIA_ERROR`: atc-media failed or did not answer. */
+        MediaError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `SHUTTING_DOWN`: the service is stopping; the operation was not started or was cut off. */
+        ShuttingDown: {
             headers: {
                 [name: string]: unknown;
             };
@@ -645,6 +777,63 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    "atc-backup.sources.wal": {
+        parameters: {
+            query?: {
+                /** @description 1-100, default 50. */
+                limit?: string;
+                /** @description `nextCursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["SourceParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WalSegment"][];
+                        nextCursor: string | null;
+                        /** Format: date-time */
+                        lastShippedAt: string | null;
+                        /** Format: date-time */
+                        lastCheckedAt: string | null;
+                        /** @description Why the last round failed for this source */
+                        lastError: string | null;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED` or `INVALID_CURSOR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `INVALID_STATE`: WAL shipping is not enabled for this source. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     "atc-backup.sources.backup": {
         parameters: {
             query?: never;
@@ -743,7 +932,9 @@ export interface operations {
     "atc-backup.backups.download": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                Range?: string;
+            };
             path: {
                 id: components["parameters"]["BackupParam"];
             };
@@ -755,16 +946,42 @@ export interface operations {
             200: {
                 headers: {
                     "x-checksum-sha256"?: string;
+                    "accept-ranges"?: "bytes";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/vnd.sqlite3": string;
+                    "application/gzip": string;
+                    "application/vnd.atc-backup": string;
+                };
+            };
+            /** @description The requested range. */
+            206: {
+                headers: {
+                    "content-range"?: string;
+                    "accept-ranges"?: "bytes";
+                    /** @description Checksum of the whole file. */
+                    "x-checksum-sha256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description `RANGE_NOT_SATISFIABLE`: the range starts past the end; `Content-Range: bytes *\/<size>`. */
+            416: {
+                headers: {
+                    "content-range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-backup.backups.drill": {
@@ -853,6 +1070,13 @@ export interface operations {
                     overwrite?: boolean;
                     live?: boolean;
                     confirm?: string;
+                    /** @description Live restores only: skip the running-owner check. */
+                    force?: boolean;
+                    /**
+                     * @description `local` (default) or the atc-media copy.
+                     * @enum {string}
+                     */
+                    from?: "local" | "media";
                 };
             };
         };
@@ -868,13 +1092,24 @@ export interface operations {
                         live: boolean;
                         /** @description The file name in RESTORE_DIR */
                         target: string;
+                        /** @description Bytes of the restored database file */
                         size: number;
                         sha256: string;
                         safetyBackupId: string | null;
+                        /** @enum {string} */
+                        from: "local" | "media";
                     };
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT` or `KEY_UNKNOWN` (the backup's key id is not configured). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             /** @description `FORBIDDEN` or `LIVE_RESTORE_DISABLED`. */
             403: {
@@ -885,8 +1120,159 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            404: components["responses"]["NotFound"];
+            /** @description `BACKUP_NOT_FOUND` or `COPY_NOT_FOUND`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             409: components["responses"]["Conflict"];
+            502: components["responses"]["MediaError"];
+            503: components["responses"]["ShuttingDown"];
+        };
+    };
+    "atc-backup.backups.copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["BackupParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["OneBackup"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `INVALID_STATE`: media is off, the backup is not `ok`, or its copy is already stored. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["ShuttingDown"];
+        };
+    };
+    "atc-backup.copies.reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Successful backups compared. */
+                        checked: number;
+                        mediaFiles: number;
+                        /** @description Backups whose copy is present. */
+                        stored: number;
+                        requeued: number;
+                        requeuedIds: components["schemas"]["BackupId"][];
+                        orphans: number;
+                        orphanFiles: {
+                            id: string;
+                            name: string;
+                            size: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN`: role, or a source-scoped key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `INVALID_STATE`: media is off. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            502: components["responses"]["MediaError"];
+            503: components["responses"]["ShuttingDown"];
+        };
+    };
+    "atc-backup.keys.rekey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The active key. */
+                        keyId: string;
+                        reencrypted: number;
+                        skipped: number;
+                        failed: {
+                            id: components["schemas"]["BackupId"];
+                            error: string;
+                        }[];
+                        /** @description Shutdown stopped the run between two backups. */
+                        interrupted: boolean;
+                    };
+                };
+            };
+            /** @description `KEY_UNKNOWN`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN`: role, or a source-scoped key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `INVALID_STATE` (no active key) or `BUSY` (a re-encryption is running). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-backup.stats.get": {
@@ -919,7 +1305,7 @@ export interface operations {
                         retentionDays: number;
                         media: boolean;
                         liveRestore: boolean;
-                        /** @description Backups are encrypted at rest (BACKUP_ENCRYPTION_KEY). */
+                        /** @description New backups are encrypted at rest (BACKUP_KEYS / BACKUP_ENCRYPTION_KEY). */
                         encrypted: boolean;
                         drillIntervalHours: number;
                         /** @description Sources whose newest restore drill failed. */

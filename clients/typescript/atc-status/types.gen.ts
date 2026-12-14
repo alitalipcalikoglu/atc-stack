@@ -140,6 +140,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feed.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public RSS 2.0 feed of incidents and maintenance
+         * @description Incidents of public monitors (resolution and post-mortem once closed) and maintenance windows touching them, newest first, names only (no URLs, ids of monitors or error texts). Every value is XML-escaped. Rendered at most once a minute and cached by clients for 60 s.
+         */
+        get: operations["atc-status.page.feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/status/feed.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The RSS feed under `/status` (same content as `/feed.xml`; served by the gateway's `/status` route)
+         * @description Incidents of public monitors (resolution and post-mortem once closed) and maintenance windows touching them, newest first, names only (no URLs, ids of monitors or error texts). Every value is XML-escaped. Rendered at most once a minute and cached by clients for 60 s.
+         */
+        get: operations["atc-status.page.feedStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/monitors": {
         parameters: {
             query?: never;
@@ -166,7 +206,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** One monitor with uptime over 24 h, 7 d and 30 d */
+        /** One monitor with uptime over 24 h, 7 d and 30 d (maintenance left out) */
         get: operations["atc-status.monitors.get"];
         /**
          * Create a monitor or change it (write)
@@ -258,7 +298,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Set or clear the post-mortem of an incident (write)
+         * @description Plain text up to 20 000 characters: control characters are dropped, line breaks kept, and it is escaped wherever it is shown (markdown is shown as typed, never rendered). The public page, its JSON and the RSS feed show it once the incident is resolved. `null` or an empty text clears it. This route accepts bodies up to 128 KiB (above `BODY_LIMIT`).
+         */
+        patch: operations["atc-status.incidents.setPostmortem"];
         trace?: never;
     };
     "/v1/incidents/{id}/updates": {
@@ -290,12 +334,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Maintenance windows: `{ current, past }` (active and planned; past 30 days), a documented exception to `{ items, nextCursor }` */
+        /**
+         * Maintenance windows, one page
+         * @description `state=current` (active now, by start), `upcoming` (not started, soonest first), `past` (ended, newest end first); without `state` every window, newest start first. Since 1.41 this is `{ items, nextCursor }`; the old `{ current, past }` shape is gone.
+         */
         get: operations["atc-status.maintenance.list"];
         put?: never;
         /**
          * Plan a maintenance window (write)
-         * @description While active, failures of the listed monitors (all when `monitors` is empty or null) open no incident and send no alert; the public page shows the window and those monitors as in maintenance. At most 30 days long.
+         * @description While active, failures of the listed monitors (all when `monitors` is empty or null) open no incident and send no alert, and uptime leaves that time out; the public page shows the window and those monitors as in maintenance. At most 30 days long. With `recurrence` the next occurrence (same length, title, monitors) is created when this one ends; missed occurrences are skipped; months keep the day, clamped to the month's last day.
          */
         post: operations["atc-status.maintenance.create"];
         delete?: never;
@@ -316,11 +363,18 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** End or cancel a window (admin) */
+        /**
+         * Cancel a window and, if it repeats, its series (admin)
+         * @description The window is deleted (its time counts toward uptime again). To end an active window early and keep it as history, PATCH `endsAt`.
+         */
         delete: operations["atc-status.maintenance.delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change a window that has not ended (write)
+         * @description Omitted fields keep their value. `endsAt` at or before now on an active window ends it now and keeps it as history. An active window cannot be moved into the future; ended windows are `409 INVALID_STATE`. A changed `recurrence` applies to the occurrences created from this window on; `null` makes it the last one. The free text is `message` (the note shown on the public page).
+         */
+        patch: operations["atc-status.maintenance.update"];
         trace?: never;
     };
     "/v1/subscribers": {
@@ -354,6 +408,49 @@ export interface paths {
         post?: never;
         /** Remove a subscriber (admin) */
         delete: operations["atc-status.subscribers.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/subscribers/{token}/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link token from a subscriber mail (the credential; no API key). */
+                token: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * A subscriber chooses services and a digest (link token)
+         * @description `monitors`: public monitor ids to hear about (null or empty = all). `digest`: `none` = a mail per incident; `daily` / `weekly` = one summary per period at `DIGEST_HOUR_UTC` (weekly on Mondays) instead. Omitted fields keep their value. Rate limited per address (10 per minute).
+         */
+        patch: operations["atc-status.subscribers.setPreferences"];
+        trace?: never;
+    };
+    "/status/preferences/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** The preferences link in every subscriber mail (a form; changes nothing) */
+        get: operations["atc-status.page.preferencesPage"];
+        put?: never;
+        /** Save the preferences form */
+        post: operations["atc-status.page.preferences"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -519,17 +616,32 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `TARGET_NOT_ALLOWED` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `MONITOR_NOT_FOUND`, `INCIDENT_NOT_FOUND`, `ALERT_NOT_FOUND`, `MAINTENANCE_NOT_FOUND`, `SUBSCRIBER_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `HOOK_DISABLED` (no `ALERT_HOOK_SECRET`), `SUBSCRIPTIONS_DISABLED` (503). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `TARGET_NOT_ALLOWED` (400); `UNAUTHORIZED`, `INVALID_SIGNATURE` (401); `FORBIDDEN` (403); `MONITOR_NOT_FOUND`, `INCIDENT_NOT_FOUND`, `ALERT_NOT_FOUND`, `MAINTENANCE_NOT_FOUND`, `SUBSCRIBER_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_STATE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `HOOK_DISABLED` (no `ALERT_HOOK_SECRET`), `SUBSCRIPTIONS_DISABLED` (503). */
                 code: string;
                 message: string;
                 details?: unknown;
             };
         };
         /**
-         * @description `down` = open incident; `degraded` = last check failed, below the threshold; `maintenance` = inside an active maintenance window.
+         * @description `down` = open incident; `degraded` = last check failed, below the threshold, or passed with a warning (a TLS certificate expiring within its warning days); `maintenance` = inside an active maintenance window.
          * @enum {string}
          */
         State: "up" | "down" | "degraded" | "unknown" | "paused" | "maintenance";
+        /** @description Repeat the window every day, week or month. `count`: total occurrences, the first included; `until`: no occurrence starts after it. A window may not last longer than its period (1, 7 or 28 days). */
+        Recurrence: {
+            /** @enum {string} */
+            every: "day" | "week" | "month";
+            count?: number;
+            /** Format: date-time */
+            until?: string;
+        } | null;
+        /** @description Where this monitor's alerts go; null = ALERT_EMAILS. `emails` (empty = ALERT_EMAILS, at most 10); `webhookUrl`: a signed POST per alert (needs ALERT_WEBHOOK_SECRET; host on ALERT_WEBHOOK_ALLOWED_HOSTS; https unless ALLOW_INSECURE_URLS); `severity: down_only` sends only the "down" alert (no recovery, no certificate warning). */
+        AlertRoute: {
+            emails?: string[];
+            webhookUrl?: string | null;
+            /** @enum {string} */
+            severity?: "all" | "down_only";
+        } | null;
         MonitorSettings: {
             name?: string;
             description?: string;
@@ -549,8 +661,8 @@ export interface components {
             method?: "GET" | "HEAD";
             /** @description http with GET: text the first KiB of the body must contain; dns: text one of the records must contain (e.g. the expected address). */
             expectText?: string | null;
-            /** @description tls only, default 14: fail when the certificate expires within this many days. */
-            warnDays?: number;
+            /** @description tls only: a certificate expiring within this many days makes the monitor `degraded` and raises one `tls_expiring` alert per certificate (no incident; an expired one fails). Null or omitted: TLS_WARN_DAYS (14). */
+            warnDays?: number | null;
             /** @description heartbeat only, default 60: how late a ping may be. */
             graceSec?: number;
             /** @description heartbeat only: issue a new ping token (shown once in the response); the old one stops working. */
@@ -564,6 +676,7 @@ export interface components {
             /** @description Shown on the public status page (by name only). */
             public?: boolean;
             paused?: boolean;
+            alerts?: components["schemas"]["AlertRoute"];
         };
         Monitor: {
             id?: string;
@@ -603,6 +716,14 @@ export interface components {
             nextCheckAt?: string | null;
             uptime24h?: number | null;
             avgLatency24hMs?: number | null;
+            /** @description tls: why the last passing check warns (e.g. `certificate expires in 9 days`). */
+            warning?: string | null;
+            /**
+             * Format: date-time
+             * @description tls: expiry of the certificate the last check saw.
+             */
+            certExpiresAt?: string | null;
+            alerts?: components["schemas"]["AlertRoute"];
             createdBy?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -650,9 +771,18 @@ export interface components {
             endsAt?: string;
             /** @enum {string} */
             state?: "planned" | "active" | "ended";
+            recurrence?: components["schemas"]["Recurrence"];
+            /** @description Id of the first window of the series (its own id for a one-off window). */
+            series?: string;
+            /** @description 1 for the first window of a series. */
+            occurrence?: number;
+            /** @description The next occurrence once it exists. */
+            nextId?: string | null;
             createdBy?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
         };
         IncidentUpdate: {
             /** Format: date-time */
@@ -675,11 +805,15 @@ export interface components {
             cause?: string;
             lastError?: string | null;
             failures?: number;
+            /** @description What failed when alerting (`opened: email: …; webhook: …`). */
             notifyError?: string | null;
+            postmortem?: string | null;
+            /** Format: date-time */
+            postmortemAt?: string | null;
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT` or `TARGET_NOT_ALLOWED`. */
+        /** @description `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR` or `TARGET_NOT_ALLOWED`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -707,7 +841,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `MONITOR_NOT_FOUND` or `INCIDENT_NOT_FOUND`. */
+        /** @description `MONITOR_NOT_FOUND`, `INCIDENT_NOT_FOUND`, `MAINTENANCE_NOT_FOUND` or `SUBSCRIBER_NOT_FOUND`. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -949,6 +1083,11 @@ export interface operations {
                         monitors: {
                             name?: string;
                             state?: components["schemas"]["State"];
+                            /**
+                             * @description `tls_expiring`: the certificate expires within its warning days (state `degraded`).
+                             * @enum {string|null}
+                             */
+                            warning?: "tls_expiring" | null;
                             uptime24h?: number | null;
                             uptime7d?: number | null;
                             latencyMs?: number | null;
@@ -963,6 +1102,8 @@ export interface operations {
                             /** Format: date-time */
                             closedAt?: string | null;
                             durationSec?: number;
+                            /** @description Plain text; only once the incident is resolved. */
+                            postmortem?: string | null;
                             updates?: {
                                 status?: string;
                                 message?: string;
@@ -971,6 +1112,48 @@ export interface operations {
                             }[];
                         }[];
                     };
+                };
+            };
+        };
+    };
+    "atc-status.page.feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The feed. */
+            200: {
+                headers: {
+                    "cache-control"?: "public, max-age=60";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/rss+xml": string;
+                };
+            };
+        };
+    };
+    "atc-status.page.feedStatus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The feed. */
+            200: {
+                headers: {
+                    "cache-control"?: "public, max-age=60";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/rss+xml": string;
                 };
             };
         };
@@ -1026,7 +1209,7 @@ export interface operations {
                                 uptime?: number | null;
                                 avgMs?: number | null;
                                 /**
-                                 * @description `checks` for a window within CHECK_RETENTION_DAYS; a longer window (30d by default) is measured from incident durations, so brief failures below failThreshold do not count
+                                 * @description `checks`: share of passing checks (24h, 7d); `incidents`: 30d is measured from incident durations (kept INCIDENT_RETENTION_DAYS), so brief failures below failThreshold do not count. Both leave out the time the monitor spent inside its maintenance windows.
                                  * @enum {string}
                                  */
                                 basis?: "checks" | "incidents";
@@ -1213,6 +1396,40 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    "atc-status.incidents.setPostmortem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    postmortem: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The incident. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        incident: components["schemas"]["Incident"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     "atc-status.incidents.addUpdate": {
         parameters: {
             query?: never;
@@ -1255,25 +1472,32 @@ export interface operations {
     };
     "atc-status.maintenance.list": {
         parameters: {
-            query?: never;
+            query?: {
+                state?: "current" | "upcoming" | "past";
+                /** @description 1-100, default 50. */
+                limit?: string;
+                /** @description `nextCursor` of the previous page (`<ms>~<id>`); anything else is `400 INVALID_CURSOR`. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Windows. */
+            /** @description One page. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        current: components["schemas"]["Maintenance"][];
-                        past: components["schemas"]["Maintenance"][];
+                        items: components["schemas"]["Maintenance"][];
+                        nextCursor: string | null;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -1298,6 +1522,7 @@ export interface operations {
                     startsAt: string;
                     /** Format: date-time */
                     endsAt: string;
+                    recurrence?: components["schemas"]["Recurrence"];
                 };
             };
         };
@@ -1342,6 +1567,48 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    "atc-status.maintenance.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    message?: string;
+                    monitors?: string[] | null;
+                    /** Format: date-time */
+                    startsAt?: string;
+                    /** Format: date-time */
+                    endsAt?: string;
+                    recurrence?: components["schemas"]["Recurrence"];
+                };
+            };
+        };
+        responses: {
+            /** @description Changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        maintenance: components["schemas"]["Maintenance"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     "atc-status.subscribers.list": {
         parameters: {
             query?: {
@@ -1378,6 +1645,10 @@ export interface operations {
                             confirmedAt?: string | null;
                             /** Format: date-time */
                             createdAt?: string;
+                            /** @description Public monitor ids the subscriber follows; null = all. */
+                            monitors?: string[] | null;
+                            /** @enum {string} */
+                            digest?: "none" | "daily" | "weekly";
                         }[];
                     };
                 };
@@ -1407,6 +1678,130 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-status.subscribers.setPreferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link token from a subscriber mail (the credential; no API key). */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    monitors?: string[] | null;
+                    /** @enum {string} */
+                    digest?: "none" | "daily" | "weekly";
+                };
+            };
+        };
+        responses: {
+            /** @description The saved preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        monitors: string[] | null;
+                        /** @enum {string} */
+                        digest: "none" | "daily" | "weekly";
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description Rate limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "atc-status.page.preferencesPage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HTML page with the form (public monitors by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description HTML page; not a valid link. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    "atc-status.page.preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    monitor?: string[];
+                    /** @enum {string} */
+                    digest?: "none" | "daily" | "weekly";
+                };
+            };
+        };
+        responses: {
+            /** @description HTML page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description HTML page; not a monitor of this page. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description HTML page; not a valid link. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
         };
     };
     "atc-status.page.subscribe": {

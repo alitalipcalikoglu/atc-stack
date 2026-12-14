@@ -58,7 +58,7 @@ export interface paths {
         };
         /**
          * Readiness probe.
-         * @description Runs `db.ping()`, cached for 10 seconds. `503` when the database is unreachable.
+         * @description Runs `db.ping()`, cached for 10 seconds. `503` when the database is unreachable. Once the scheduled chain self-check (`CHAIN_CHECK_HOURS`) has run, `chain` carries its last result; a failed check answers `200` with `status: degraded` until a later check passes.
          */
         get: operations["atc-audit.ready.get"];
         put?: never;
@@ -138,7 +138,7 @@ export interface paths {
         };
         /**
          * List events, newest first.
-         * @description Keyset pagination via `cursor`/`nextCursor` (opaque, base64url `at:seq`).
+         * @description Newest first by `seq` (ingestion order, the default) or by event time with `order=at`. Keyset pagination via `cursor`/`nextCursor` (opaque).
          */
         get: operations["atc-audit.events.list"];
         put?: never;
@@ -182,7 +182,7 @@ export interface paths {
         };
         /**
          * Stream matching events as NDJSON or CSV.
-         * @description Oldest first, streamed without buffering the full result server-side, capped at `EXPORT_MAX_ROWS` rows (reported via the `X-Export-Max-Rows` response header). Same filters as `GET /v1/events`, minus pagination (`limit`/`cursor` do not apply here).
+         * @description Oldest first (by `seq` unless `order=at`), streamed without buffering the full result server-side, capped at `EXPORT_MAX_ROWS` rows (reported via the `X-Export-Max-Rows` response header). Same filters as `GET /v1/events`. After the last row the `X-Next-Cursor` HTTP trailer carries the continuation cursor (the last row streamed, or the `cursor` sent when no row followed it); pass it back as `cursor` with the same filters to continue. A page with fewer rows than `X-Export-Max-Rows` reached the end at the time it ran. With `limit` the page is capped at that many rows and `X-Next-Cursor` is also sent as a plain response header before the body (looked up first; exact by `seq`), for clients that cannot read trailers.
          */
         get: operations["atc-audit.events.export"];
         put?: never;
@@ -287,6 +287,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List legal holds, newest first. */
+        get: operations["atc-audit.holds.list"];
+        put?: never;
+        /**
+         * Place a legal hold.
+         * @description Events whose `at` falls in `[from, to)` (of `source`, or of every source when it is omitted) are never deleted by retention. Retention removes only a prefix of the chain, so a hold also keeps every later event. Recorded in the chain itself as `atc-audit.hold.create` (source `atc-audit`, actor the key id; the reason is not copied into the event). At most 100 holds.
+         */
+        post: operations["atc-audit.holds.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release a legal hold.
+         * @description Irreversible for the events it protected: the next retention run may delete them. Recorded in the chain as `atc-audit.hold.delete`.
+         */
+        delete: operations["atc-audit.holds.delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stats": {
         parameters: {
             query?: never;
@@ -294,7 +335,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Aggregate counters over a trailing time window. */
+        /** Aggregate counters over a trailing time window, plus what retention is keeping. */
         get: operations["atc-audit.stats.get"];
         put?: never;
         post?: never;
@@ -310,7 +351,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_EVENT`, `TIMESTAMP_INVALID`, `INVALID_CURSOR`, `RANGE_TOO_LARGE` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EVENT_NOT_FOUND`, `NOT_FOUND` (unmatched route or a resource with no dedicated domain code, e.g. "no anchor has been written yet", 404); `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `META_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `RATE_LIMITED` (429); `INTERNAL_ERROR` (500). */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_EVENT`, `TIMESTAMP_INVALID`, `INVALID_CURSOR`, `RANGE_TOO_LARGE`, `INVALID_HOLD` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EVENT_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unmatched route or a resource with no dedicated domain code, e.g. "no anchor has been written yet", 404); `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `META_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `QUOTA_EXCEEDED`, `RATE_LIMITED` (429); `INTERNAL_ERROR` (500). */
                 code: string;
                 message: string;
                 /** @description Present on some 400s (Ajv validation) and domain errors with structured context. */
@@ -320,6 +361,17 @@ export interface components {
         Health: {
             /** @enum {string} */
             status: "ok";
+        };
+        Ready: {
+            /** @enum {string} */
+            status: "ok" | "degraded";
+            chain?: {
+                ok: boolean;
+                /** Format: date-time */
+                at: string;
+                /** @description The head verified (ok) or the first broken seq (failed). */
+                seq: number | null;
+            };
         };
         ReadyUnavailable: {
             /** @enum {string} */
@@ -480,6 +532,17 @@ export interface components {
             nextCursor: string | null;
         };
         Stats: {
+            /** @description Whole-store counts (not windowed): `held` events inside any legal hold; `retainedLonger` events past `RETENTION_DAYS` kept by a longer `RETENTION_DAYS_BY_SOURCE`; `expiredKept` events past their own retention still stored (held, or behind an event that must stay). */
+            retention?: {
+                days: number;
+                bySource: {
+                    [key: string]: number;
+                };
+                holds: number;
+                held: number;
+                retainedLonger: number;
+                expiredKept: number;
+            };
             windowHours: number;
             /** Format: date-time */
             since: string;
@@ -505,6 +568,39 @@ export interface components {
                 action: string;
                 count: number;
             }[];
+        };
+        HoldId: string;
+        HoldCreate: {
+            /** @description Omit to hold every source. */
+            source?: string;
+            /**
+             * Format: date-time
+             * @description Inclusive
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Exclusive; must be after `from`.
+             */
+            to: string;
+            reason: string;
+        };
+        Hold: {
+            id: components["schemas"]["HoldId"];
+            source: string | null;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            reason: string;
+            /** @description Id of the API key that placed it. */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        HoldList: {
+            items: components["schemas"]["Hold"][];
+            nextCursor: string | null;
         };
     };
     responses: {
@@ -561,12 +657,17 @@ export interface components {
         ReceivedFromFilter: string;
         /** @description Exclusive upper bound on `receivedAt`. */
         ReceivedToFilter: string;
-        /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+        /** @description `seq` (default): ingestion order, which a backdated `at` cannot influence; `at`: event time. */
         OrderParam: "at" | "seq";
         /** @description Page size, 1-200. Default 50. */
         LimitParam: string;
         /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
         CursorParam: string;
+        /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer. */
+        ExportCursorParam: string;
+        /** @description Page size, 1-200. Default 50. */
+        HoldsLimitParam: string;
+        HoldIdParam: components["schemas"]["HoldId"];
         /** @description Export format. Default `ndjson`. */
         FormatParam: "ndjson" | "csv";
         IdParam: components["schemas"]["EventId"];
@@ -636,13 +737,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Dependencies are healthy. */
+            /** @description Dependencies are healthy (`ok`), or the database answers but the chain self-check failed (`degraded`). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Health"];
+                    "application/json": components["schemas"]["Ready"];
                 };
             };
             /** @description A dependency check failed. */
@@ -750,7 +851,7 @@ export interface operations {
                 receivedFrom?: components["parameters"]["ReceivedFromFilter"];
                 /** @description Exclusive upper bound on `receivedAt`. */
                 receivedTo?: components["parameters"]["ReceivedToFilter"];
-                /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+                /** @description `seq` (default): ingestion order, which a backdated `at` cannot influence; `at`: event time. */
                 order?: components["parameters"]["OrderParam"];
                 /** @description Page size, 1-200. Default 50. */
                 limit?: components["parameters"]["LimitParam"];
@@ -920,10 +1021,14 @@ export interface operations {
                 receivedFrom?: components["parameters"]["ReceivedFromFilter"];
                 /** @description Exclusive upper bound on `receivedAt`. */
                 receivedTo?: components["parameters"]["ReceivedToFilter"];
-                /** @description `at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export. */
+                /** @description `seq` (default): ingestion order, which a backdated `at` cannot influence; `at`: event time. */
                 order?: components["parameters"]["OrderParam"];
                 /** @description Export format. Default `ndjson`. */
                 format?: components["parameters"]["FormatParam"];
+                /** @description Continue after the row named by a previous export's `X-Next-Cursor` trailer. */
+                cursor?: components["parameters"]["ExportCursorParam"];
+                /** @description Page size, 1 to `EXPORT_MAX_ROWS` (larger values are capped). When sent, `X-Next-Cursor` is also a plain response header. */
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -938,6 +1043,10 @@ export interface operations {
                     "Content-Disposition"?: string;
                     /** @description The configured `EXPORT_MAX_ROWS` cap applied to this export. */
                     "X-Export-Max-Rows"?: string;
+                    /** @description Always `x-next-cursor`; the value follows the body as an HTTP/1.1 chunked trailer. */
+                    Trailer?: string;
+                    /** @description Sent as a trailer after the body (and as a plain header too when `limit` is sent): opaque continuation cursor. Empty when no row was streamed and no `cursor` was sent. */
+                    "X-Next-Cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -945,7 +1054,7 @@ export interface operations {
                     "text/csv": string;
                 };
             };
-            /** @description A query parameter failed validation. */
+            /** @description A query parameter failed validation, or `cursor` is not a valid cursor (`INVALID_CURSOR`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1106,6 +1215,135 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description No anchor has been written yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-audit.holds.list": {
+        parameters: {
+            query?: {
+                /** @description Page size, 1-200. Default 50. */
+                limit?: components["parameters"]["HoldsLimitParam"];
+                /** @description Opaque keyset cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of holds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldList"];
+                };
+            };
+            /** @description A query parameter failed validation, or `cursor` is not valid (`INVALID_CURSOR`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-audit.holds.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldCreate"];
+            };
+        };
+        responses: {
+            /** @description The hold. */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hold: components["schemas"]["Hold"];
+                    };
+                };
+            };
+            /** @description The body failed validation, or `to` is not after `from` (`INVALID_HOLD`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `QUOTA_EXCEEDED` (the hold limit is reached) or `RATE_LIMITED`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-audit.holds.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["HoldIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The released hold. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hold: components["schemas"]["Hold"];
+                    };
+                };
+            };
+            /** @description `id` is not a hold id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `HOLD_NOT_FOUND`. */
             404: {
                 headers: {
                     [name: string]: unknown;

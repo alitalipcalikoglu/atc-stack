@@ -8,7 +8,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-audit",
     operation: "atc-audit.events.list",
-    description: "List events, newest first. Keyset pagination via `cursor`/`nextCursor` (opaque, base64url `at:seq`). Read-only.",
+    description: "List events, newest first. Newest first by `seq` (ingestion order, the default) or by event time with `order=at`. Keyset pagination via `cursor`/`nextCursor` (opaque). Read-only.",
     input: {
       source: z.string().regex(new RegExp("^[A-Za-z0-9_-]{1,64}$", 'u')).optional(),
       action: z.string().max(120).regex(new RegExp("^[a-z0-9][a-z0-9-]*(\\.[a-z0-9_-]+){1,5}$", 'u')).describe("Dotted, lower-case: `atc-auth.login`, `order.item.remove`.").optional(),
@@ -24,7 +24,7 @@ export const TOOLS = [
       to: z.string().describe("Exclusive upper bound on event `at`.").optional(),
       receivedFrom: z.string().describe("Inclusive lower bound on `receivedAt` (the server clock, which a writer cannot choose).").optional(),
       receivedTo: z.string().describe("Exclusive upper bound on `receivedAt`.").optional(),
-      order: z.enum(["at", "seq"]).describe("`at`: event time; `seq`: ingestion order, which a backdated `at` cannot influence. Default `at` for the list, `seq` for the export.").optional(),
+      order: z.enum(["at", "seq"]).describe("`seq` (default): ingestion order, which a backdated `at` cannot influence; `at`: event time.").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
       cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
     },
@@ -44,7 +44,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-audit",
     operation: "atc-audit.stats.get",
-    description: "Aggregate counters over a trailing time window. Read-only.",
+    description: "Aggregate counters over a trailing time window, plus what retention is keeping. Read-only.",
     input: {
       hours: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-6][0-9][0-9]|7[01][0-9]|720)$", 'u')).describe("Trailing window size in hours, 1-720. Default 24.").optional(),
     },
@@ -77,6 +77,17 @@ export const TOOLS = [
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
       cursor: z.string().regex(new RegExp("^[1-9][0-9]{0,15}$", 'u')).describe("Opaque `nextCursor` from the previous page.").optional(),
+    },
+    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }),
+  operationTool({
+    service: "atc-audit",
+    operation: "atc-audit.holds.list",
+    description: "List legal holds, newest first. Read-only.",
+    input: {
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
+      cursor: z.string().max(128).describe("Opaque keyset cursor from a previous page's `nextCursor`.").optional(),
     },
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

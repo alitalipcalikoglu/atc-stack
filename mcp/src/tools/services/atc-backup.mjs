@@ -65,4 +65,16 @@ export const TOOLS = [
     map: {"path":{"id":"id"},"header":{"IdempotencyKey":"Idempotency-Key"},"body":"none"},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
+  operationTool({
+    service: "atc-backup",
+    operation: "atc-backup.sources.wal",
+    description: "Shipped WAL segments of a source, newest first. Needs `WAL_SHIP_DIR` (and the source in `WAL_SHIP_SOURCES` when that is set). Each segment is a whole-frame copy of the source's `-wal` file taken after `PRAGMA wal_checkpoint(PASSIVE)`, stored as `WAL_SHIP_DIR/<source>/<seq>.wal` with `manifest.json` beside it; the newest `WAL_SHIP_KEEP` are kept. Not point-in-time recovery: nothing replays the segments. Read-only.",
+    input: {
+      id: z.string().regex(new RegExp("^[a-z][a-z0-9-]{0,63}$", 'u')),
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("1-100, default 50.").optional(),
+      cursor: z.string().max(512).describe("`nextCursor` of the previous page.").optional(),
+    },
+    map: {"path":{"id":"id"},"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }),
 ];

@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-audit's openapi.yaml (16 total).
+ * One operationId-keyed method per operation in atc-audit's openapi.yaml (19 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -50,6 +50,9 @@ export function createClient(config: ClientConfig) {
     "atc-audit.events.get": (init: FetchOptions<operations["atc-audit.events.get"]>) => client.GET("/v1/events/{id}", init),
     "atc-audit.events.list": (init: FetchOptions<operations["atc-audit.events.list"]>) => client.GET("/v1/events", init),
     "atc-audit.health.get": (init: FetchOptions<operations["atc-audit.health.get"]>) => client.GET("/health", init),
+    "atc-audit.holds.create": (init: FetchOptions<operations["atc-audit.holds.create"]>) => client.POST("/v1/holds", init),
+    "atc-audit.holds.delete": (init: FetchOptions<operations["atc-audit.holds.delete"]>) => client.DELETE("/v1/holds/{id}", init),
+    "atc-audit.holds.list": (init: FetchOptions<operations["atc-audit.holds.list"]>) => client.GET("/v1/holds", init),
     "atc-audit.info.get": (init: FetchOptions<operations["atc-audit.info.get"]>) => client.GET("/v1/info", init),
     "atc-audit.metrics.get": (init: FetchOptions<operations["atc-audit.metrics.get"]>) => client.GET("/metrics", init),
     "atc-audit.openapi": (init: FetchOptions<operations["atc-audit.openapi"]>) => client.GET("/openapi.yaml", init),

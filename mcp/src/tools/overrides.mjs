@@ -36,4 +36,7 @@ export const OVERRIDES = {
   'atc-ratelimit.policies.patch': { omit: ['algorithm'], description: 'The algorithm cannot be changed here (it drops counters and overrides); limits, capacity, refill, drain and dryRun can.' },
   // A new domain makes the old short URL stop working and password: null removes the protection; a password is a secret that must not pass through a tool call.
   'atc-shortlink.links.patch': { omit: ['domain', 'password'], description: 'The domain and the password cannot be changed here (a new domain stops the old short URL working; a password is a secret, and null would remove the protection); do that in the console.' },
+  // alerts.webhookUrl sends every alert to a URL the agent names (a URL can carry a credential); recurrence creates windows that only delete (not a tool) can stop.
+  'atc-status.monitors.upsert': { omit: ['alerts'], description: 'Alert routing (alerts) cannot be set here; do that in the console.' },
+  'atc-status.maintenance.create': { omit: ['recurrence'], description: 'Recurring windows (recurrence) cannot be created here, because ending a series means deleting it; do that in the console.' },
 };
