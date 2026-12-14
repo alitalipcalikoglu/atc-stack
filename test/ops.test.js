@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -136,4 +136,33 @@ test('backup --keep prunes only the oldest timestamped snapshots under <root>/ba
   const explicit = await stack.backup({ dir: join(base, 'named'), keep: 1 });
   assert.deepEqual(explicit.pruned, [], 'an explicit --dir disables pruning');
   await assert.rejects(stack.backup({ keep: 0 }), /--keep must be a whole number/);
+});
+
+test('up: a key the .env.example lists and the .env lacks is written before PM2 starts, nothing else in any .env changes', async () => {
+  const ws = mkdtempSync(join(tmpdir(), 'atc-stack-sync-'));
+  try {
+    for (const s of SERVICES) {
+      mkdirSync(join(ws, s.id), { recursive: true });
+      writeFileSync(join(ws, s.id, '.env'), `PORT=${s.port}\nHOST=0.0.0.0\n`);
+      writeFileSync(join(ws, s.id, 'ecosystem.config.cjs'), `module.exports = { apps: [{ name: '${s.id}' }] };\n`);
+    }
+    writeFileSync(join(ws, 'atc-console', 'server.mjs'), '');
+    writeFileSync(join(ws, 'atc-geo', '.env.example'), '# comment\nPORT=3012\nHOST=0.0.0.0\nNEW_KNOB=42\n# COMMENTED=1\n');
+    writeFileSync(join(ws, 'atc-geo', '.env'), 'PORT=3012\nHOST=0.0.0.0\nCUSTOM=mine\n');
+    /** @type {string[][]} */ const calls = [];
+    /** @type {string[]} */ const lines = [];
+    const stack = new Stack({ root: ws, log: (l) => lines.push(l), exec: async (_cwd, argv) => { calls.push(argv); return { code: 0, out: argv[1] === 'jlist' ? '[]' : '' }; },
+      fetch: /** @type {typeof fetch} */ (/** @type {unknown} */ (async () => new Response(null, { status: 200 }))), probePort: async () => false });
+    assert.deepEqual([...stack.missingEnvKeys()], [['atc-geo', ['NEW_KNOB']]]);
+    await stack.up({ readyTimeoutMs: 0 });
+    const env = readFileSync(join(ws, 'atc-geo', '.env'), 'utf8');
+    assert.match(env, /^CUSTOM=mine$/m, 'an existing key is untouched');
+    assert.match(env, /^NEW_KNOB=42$/m, 'the missing key arrives with the .env.example value');
+    assert.doesNotMatch(env, /COMMENTED/);
+    assert.ok(lines.some((l) => l.includes('atc-geo: .env gained NEW_KNOB')));
+    assert.deepEqual([...stack.missingEnvKeys()], [], 'a second up has nothing to write');
+    assert.ok(calls.some((a) => a[1] === 'startOrRestart'), 'PM2 still starts the services');
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
 });

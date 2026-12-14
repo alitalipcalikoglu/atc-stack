@@ -140,6 +140,8 @@ export class Stack {
 
   /**
    * Start everything under PM2 (installed globally) in manifest order, then wait for `/ready`.
+   * First, every service whose `.env` lacks a key its `.env.example` lists gets that key written
+   * (see {@link Stack#syncEnv}), so a service updated to a release with a new knob starts with it.
    * Never stops at the first failure: every service is attempted, and the result names what did
    * not start and what did not become ready, so `stack up` can exit non-zero with a summary.
    * Before starting, the other topology's PM2 apps of every split-capable service are deleted
@@ -158,6 +160,7 @@ export class Stack {
    */
   async up({ splitWorkers = false, readyTimeoutMs = Stack.READY_TIMEOUT_MS } = {}) {
     await this.#requirePm2();
+    await this.#syncEnv();
     for (const s of SERVICES) {
       if (!s.splitWorkers) continue;
       for (const name of splitWorkers ? [s.id] : [`${s.id}-api`, `${s.id}-worker`]) await this.#run(this.root, ['pm2', 'delete', name, '--silent']).catch(() => {});
@@ -188,11 +191,61 @@ export class Stack {
     return { rows, failed, ok: failed.length === 0 && rows.every((r) => r.ok) };
   }
 
-  /** @param {{ splitWorkers?: boolean }} [o] */
-  async down({ splitWorkers = false } = {}) {
+  /**
+   * Keys a service's `.env.example` lists that its `.env` lacks, by service id. A service without
+   * `.env` is not listed: `setup` creates it.
+   * @returns {Map<string, string[]>}
+   */
+  missingEnvKeys() {
+    /** @type {Map<string, string[]>} */
+    const out = new Map();
+    for (const s of SERVICES) {
+      const own = join(this.root, s.id, '.env');
+      const example = join(this.root, s.id, '.env.example');
+      if (!existsSync(own) || !existsSync(example)) continue;
+      const have = EnvFile.load(own);
+      const missing = EnvFile.load(example).keys().filter((k) => !have.has(k));
+      if (missing.length) out.set(s.id, missing);
+    }
+    return out;
+  }
+
+  /**
+   * The setup write step, limited to what `up` needs and without an interview or a host change:
+   * the manifest is computed in memory like `setup` does, then only the missing keys are written to
+   * the `.env` of the services that lack them (the manifest value when it sets one, the
+   * `.env.example` value otherwise), plus the key list of any issuer whose list gained an entry.
+   * Everything else in every `.env` stays byte for byte.
+   * @returns {Promise<string[]>} the services whose `.env` changed
+   */
+  async #syncEnv() {
+    const missing = this.missingEnvKeys();
+    if (!missing.size) return [];
+    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    const disk = new Map(SERVICES.filter((s) => existsSync(join(this.root, s.id, '.env'))).map((s) => [s.id, EnvFile.load(join(this.root, s.id, '.env'))]));
+    await ctx.compute();
+    /** @type {string[]} */ const changed = [];
+    for (const s of SERVICES) {
+      const own = disk.get(s.id);
+      if (!own) continue;
+      const before = own.toString();
+      const keys = missing.get(s.id) ?? [];
+      const example = keys.length ? EnvFile.load(join(this.root, s.id, '.env.example')) : null;
+      for (const k of keys) own.set(k, ctx.env(s.id).get(k) ?? example?.get(k) ?? '');
+      if (s.keysVar && ctx.env(s.id).get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, ctx.env(s.id).get(s.keysVar) ?? '');
+      if (own.toString() === before) continue;
+      own.save(join(this.root, s.id, '.env'));
+      changed.push(s.id);
+      if (keys.length) this.log(`${s.id}: .env gained ${keys.join(', ')}`);
+    }
+    return changed;
+  }
+
+  /** Delete every PM2 app of every service, whichever topology (`<id>`, or `<id>-api` and `<id>-worker`) was started. */
+  async down() {
     await this.#requirePm2();
     for (const s of [...SERVICES].reverse()) {
-      const names = splitWorkers && s.splitWorkers ? [`${s.id}-api`, `${s.id}-worker`] : [s.id];
+      const names = s.splitWorkers ? [s.id, `${s.id}-api`, `${s.id}-worker`] : [s.id];
       for (const name of names) await this.#run(this.root, ['pm2', 'delete', name, '--silent']).catch(() => {});
     }
     await this.#run(this.root, ['pm2', 'save', '--silent', '--force']).catch(() => {});

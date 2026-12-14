@@ -24,6 +24,8 @@ export class Doctor {
   static DISK_WARN_BYTES = 5 * 1024 ** 3;
   /** Keys expiring within this many days are a warning. */
   static EXPIRY_WARN_DAYS = 30;
+  /** A running service whose HTTP `Date` header differs from the local clock by more than this warns (ms). */
+  static CLOCK_SKEW_MS = 2_000;
 
   /**
    * @param {object} o
@@ -35,8 +37,10 @@ export class Doctor {
    * @param {string} [o.nodeVersion] Running Node version; `process.versions.node` by default.
    * @param {(path: string) => number} [o.freeBytes] Free bytes on the file system holding `path`.
    * @param {readonly { id: string }[]} [o.repositories]
+   * @param {typeof fetch} [o.fetch] Used for the clock-skew probe only.
    */
-  constructor({ root, stackDir, exec = Stack.exec, probePort = Stack.portOpen, now = Date.now, nodeVersion = process.versions.node, freeBytes = Doctor.freeBytes, repositories = REPOSITORIES }) {
+  constructor({ root, stackDir, exec = Stack.exec, probePort = Stack.portOpen, now = Date.now, nodeVersion = process.versions.node, freeBytes = Doctor.freeBytes, repositories = REPOSITORIES, fetch: f = fetch }) {
+    this.fetch = f;
     this.root = root;
     this.stackDir = stackDir;
     this.exec = exec;
@@ -52,6 +56,7 @@ export class Doctor {
     /** @type {Check[]} */
     const checks = [];
     checks.push(this.#node());
+    checks.push(this.#stackVersion());
     checks.push(await this.#tool('pm2', ['pm2', '--version'], 'warn', '"npm i -g pm2"; "up", "down", "restore" and "upgrade" need it, "dev" does not'));
     checks.push(await this.#tool('docker', ['docker', '--version'], 'warn', 'optional: "compose" and "release:verify" need it'));
     checks.push(this.#repositories());
@@ -61,6 +66,7 @@ export class Doctor {
     checks.push(this.#signingKeys());
     checks.push(...this.#apiKeys());
     checks.push(this.#versions());
+    checks.push(await this.#clock());
     return { checks, ok: checks.every((c) => c.status !== 'fail') };
   }
 
@@ -98,6 +104,44 @@ export class Doctor {
     const r = await this.exec(this.root, argv, { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
     if (r.code !== 0) return { name, status: missing, detail: `not found: ${hint}` };
     return { name, status: 'ok', detail: r.out.trim().split('\n')[0] };
+  }
+
+  /** The release `installation-manifests/supported.json` names, next to the stack checkout's own version. @returns {Check} */
+  #stackVersion() {
+    const supported = JSON.parse(readFileSync(join(this.stackDir, 'installation-manifests', 'supported.json'), 'utf8')).release;
+    const own = String(JSON.parse(readFileSync(join(this.stackDir, 'package.json'), 'utf8')).version ?? '?');
+    return { name: 'stack', status: 'ok', detail: own === supported ? `release ${supported} (supported.json)` : `checkout ${own}, supported.json names ${supported}` };
+  }
+
+  /**
+   * Clock skew between this host and every running service, from the HTTP `Date` header of its
+   * `/health` answer (one-second resolution, so the threshold is {@link Doctor.CLOCK_SKEW_MS}). On a
+   * single host this catches a container or VM whose clock drifted: token expiry, key expiry, schedules
+   * and TLS checks all trust it. Services that are not listening are skipped.
+   * @returns {Promise<Check>}
+   */
+  async #clock() {
+    const skewed = [];
+    let probed = 0;
+    for (const s of SERVICES) {
+      const env = existsSync(join(this.root, s.id, '.env')) ? EnvFile.load(join(this.root, s.id, '.env')) : new EnvFile([]);
+      const host = env.get('HOST');
+      const port = Number(env.get('PORT') || s.port);
+      const target = !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+      if (!(await this.probePort(target, port))) continue;
+      try {
+        const before = this.now();
+        const res = await this.fetch(`http://${target}:${port}/health`, { signal: AbortSignal.timeout(3_000) });
+        const header = res.headers.get('date');
+        const remote = header ? Date.parse(header) : Number.NaN;
+        if (Number.isNaN(remote)) continue;
+        probed += 1;
+        const skew = remote - before;
+        if (Math.abs(skew) > Doctor.CLOCK_SKEW_MS) skewed.push(`${s.id} ${skew > 0 ? '+' : '-'}${(Math.abs(skew) / 1000).toFixed(1)} s`);
+      } catch { /* not answering: the ports and status checks report that */ }
+    }
+    if (skewed.length) return { name: 'clock', status: 'warn', detail: `differs from this host by more than ${Doctor.CLOCK_SKEW_MS / 1000} s: ${skewed.join(', ')}; fix the host, VM or container clock (NTP)` };
+    return { name: 'clock', status: 'ok', detail: probed ? `${probed} running service(s) within ${Doctor.CLOCK_SKEW_MS / 1000} s of this host` : 'no service running, nothing to compare' };
   }
 
   /** @returns {Check} */

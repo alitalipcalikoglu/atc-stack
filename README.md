@@ -101,7 +101,7 @@ npm run up         # pm2 startOrRestart in every folder, then wait for every /re
 npm run status     # /health and /ready of every service
 npm run status -- --matrix  # version/API/schema/service-core/capabilities matrix, from each service's own /v1/info
 npm run status -- --json    # the same rows as JSON (also with --matrix), for scripts
-npm run down       # pm2 delete every app
+npm run down       # pm2 delete every app of every service, combined and split topology
 ```
 
 Preparing the host itself (PM2 `startup`, reverse proxy and TLS, firewall, log rotation, the backup
@@ -111,7 +111,11 @@ cron line) is [docs/HOST_BOOTSTRAP.md](docs/HOST_BOOTSTRAP.md).
 60 s (`Stack.READY_TIMEOUT_MS`); `status` exits 1 when any service is down. Before starting, `up`
 deletes the other topology's apps of notify, scheduler and webhook-out (`<id>` when starting
 `--split-workers`, `<id>-api`/`<id>-worker` when starting combined) and refuses to hand PM2 a
-service whose port is held by a process PM2 does not manage; `dev` refuses to start at all while
+service whose port is held by a process PM2 does not manage. It also compares each service's `.env`
+with its `.env.example`: a key the example lists and the `.env` lacks (a new knob after an update) is
+written to the `.env` first, with the manifest value or the example's default, and the service's
+other lines stay untouched (no interview, no host change; use `setup` to change those). `down` deletes
+`<id>`, `<id>-api` and `<id>-worker` of every service, so it works after either topology. `dev` refuses to start at all while
 any service port is in use, naming the ports.
 
 See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for the exact `/v1/info` contract every service
@@ -140,13 +144,14 @@ rollback after a bad upgrade.
 Host checks and upgrades:
 
 ```bash
-npm run doctor                                   # node, pm2, docker, repositories, .env files, ports, disk, keys, versions; exit 1 on a failing check
+npm run doctor                                   # node, pm2, docker, repositories, .env files, ports, disk, keys, versions, stack release, clock skew of the running services; exit 1 on a failing check
 npm run upgrade -- --dry-run                     # the plan: which repository moves from which commit to which
 npm run upgrade                                  # snapshot, fast-forward every repository to the supported release, setup, up, matrix
 npm run upgrade -- --ref main                    # the same against the current main heads (development workspaces)
 ```
 
-`doctor` is read-only. `upgrade` refuses before taking the snapshot when any repository is dirty,
+`doctor` is read-only; its clock check reads the HTTP `Date` header of every running service and warns
+above 2 s of difference from this host (on one host that is a wrong container or VM clock). `upgrade` refuses before taking the snapshot when any repository is dirty,
 off `main`, on another remote, or ahead of the target (fast-forward only; nothing is ever reset or
 stashed). It runs in two phases because the stack checkout is one of the repositories it moves:
 the old code verifies, backs up and fast-forwards its own checkout, then re-executes

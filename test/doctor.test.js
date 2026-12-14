@@ -116,3 +116,29 @@ test('the real stack checkout passes the node check and the table has one line p
   assert.equal(r.checks.find((c) => c.name === 'node')?.status, 'ok');
   assert.equal(Doctor.table(r.checks).split('\n').length, r.checks.length);
 });
+
+test('stack check names the release supported.json carries', async () => {
+  const r = await doctor(workspace('stack-version')).run();
+  assert.equal(r.checks.find((c) => c.name === 'stack')?.detail, 'release 1.0.0 (supported.json)');
+});
+
+test('clock: a running service more than 2 s off warns and is named; within 2 s is fine; stopped services are skipped', async () => {
+  const w = workspace('clock');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const geo = SERVICES.find((s) => s.id === 'atc-geo')?.port;
+  const notify = SERVICES.find((s) => s.id === 'atc-notify')?.port;
+  /** @param {Record<number, number>} offsets */
+  const fetchWith = (offsets) => /** @type {typeof fetch} */ (/** @type {unknown} */ (async (/** @type {string} */ url) => new Response(null, { headers: { date: new Date(now + (offsets[Number(new URL(url).port)] ?? 0)).toUTCString() } })));
+  const probePort = async (/** @type {string} */ _h, /** @type {number} */ port) => port === geo || port === notify;
+  const skewed = await doctor(w, { probePort, fetch: fetchWith({ [/** @type {number} */ (geo)]: 7_000 }) }).run();
+  const clock = skewed.checks.find((c) => c.name === 'clock');
+  assert.equal(clock?.status, 'warn');
+  assert.match(clock?.detail ?? '', /atc-geo \+7\.0 s/);
+  assert.doesNotMatch(clock?.detail ?? '', /atc-notify/);
+  const behind = await doctor(w, { probePort, fetch: fetchWith({ [/** @type {number} */ (notify)]: -3_000 }) }).run();
+  assert.match(behind.checks.find((c) => c.name === 'clock')?.detail ?? '', /atc-notify -3\.0 s/);
+  const fine = await doctor(w, { probePort, fetch: fetchWith({ [/** @type {number} */ (geo)]: 1_000 }) }).run();
+  assert.match(fine.checks.find((c) => c.name === 'clock')?.detail ?? '', /^2 running service\(s\) within 2 s/);
+  const none = await doctor(w).run();
+  assert.equal(none.checks.find((c) => c.name === 'clock')?.detail, 'no service running, nothing to compare');
+});

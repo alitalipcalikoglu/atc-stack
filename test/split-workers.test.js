@@ -200,19 +200,11 @@ test('up({ splitWorkers: true }): split-capable services start the generated spl
   assert.equal(generated.apps.length, 2);
 });
 
-test('down({ splitWorkers: true }): deletes <id>-api and <id>-worker for split-capable services, plain <id> for everyone else', async () => {
-  /** @type {string[][]} */ const calls = [];
-  const stack = new Stack({ root, exec: async (cwd, argv) => { calls.push(argv); return { code: 0, out: '' }; } });
-  await stack.down({ splitWorkers: true });
-  const deletes = calls.filter((a) => a[0] === 'pm2' && a[1] === 'delete').map((a) => a[2]);
-  for (const id of SPLIT_IDS) { assert.ok(deletes.includes(`${id}-api`), `${id}-api deleted`); assert.ok(deletes.includes(`${id}-worker`), `${id}-worker deleted`); assert.ok(!deletes.includes(id), `${id}: plain name NOT targeted in split mode`); }
-  for (const id of NON_SPLIT_IDS) assert.ok(deletes.includes(id), `${id}: plain name deleted (no split template exists for it)`);
-});
-
-test('down({}) (no --split-workers): deletes every service by its plain manifest id, including split-capable ones', async () => {
+test('down(): deletes both topologies of every service: <id>, plus <id>-api and <id>-worker for the split-capable ones', async () => {
   /** @type {string[][]} */ const calls = [];
   const stack = new Stack({ root, exec: async (cwd, argv) => { calls.push(argv); return { code: 0, out: '' }; } });
   await stack.down();
   const deletes = calls.filter((a) => a[0] === 'pm2' && a[1] === 'delete').map((a) => a[2]);
-  assert.deepEqual(deletes, [...SERVICES].reverse().map((s) => s.id));
+  for (const id of SPLIT_IDS) for (const name of [id, `${id}-api`, `${id}-worker`]) assert.ok(deletes.includes(name), `${name} deleted`);
+  for (const id of NON_SPLIT_IDS) { assert.ok(deletes.includes(id), `${id} deleted`); assert.ok(!deletes.includes(`${id}-api`), `${id} has no split apps`); }
 });

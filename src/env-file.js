@@ -32,6 +32,11 @@ export class EnvFile {
     return undefined;
   }
 
+  /** Names of every variable set in the file, in order (comments excluded). */
+  keys() {
+    return this.lines.flatMap((line) => { const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)=/.exec(line); return m ? [m[1]] : []; });
+  }
+
   /** @param {string} name */
   has(name) {
     return this.get(name) !== undefined;

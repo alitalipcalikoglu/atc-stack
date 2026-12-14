@@ -21,10 +21,10 @@ export const COMMANDS = [
   ['install:all [--ref main] [--no-start] [--split-workers] [--dry-run] [--admin-password <pw>]', 'clone, verify, install, configure and start the supported release (or main)'],
   ['setup [--host <host>] [--public] [--install] [--admin-username <name>] [--admin-password <pw>]', 'dependencies, secrets, keys, .env files, routes, console build, first admin'],
   ['up [--split-workers]', 'pm2 startOrRestart every service, wait for /ready; exit 1 when one is not ready'],
-  ['down [--split-workers]', 'pm2 delete every app'],
+  ['down', 'pm2 delete every app of every service (combined and split topology)'],
   ['dev', 'every service in this terminal with prefixed logs; Ctrl-C stops all'],
   ['status [--matrix] [--json]', '/health and /ready of every service; --matrix adds each /v1/info; exit 1 when one is down'],
-  ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions'],
+  ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions, clock skew'],
   ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
   ['backup [--dir <snapshot dir>] [--keep <n>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>); --keep prunes older timestamped snapshots'],
   ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore, start, wait for /ready'],
@@ -102,7 +102,7 @@ export class Cli {
         }
         return r.ok ? 0 : 1;
       }
-      case 'down': await stack.down({ splitWorkers: flags['split-workers'] === true }); return 0;
+      case 'down': await stack.down(); return 0;
       case 'status': {
         const rows = flags.matrix ? await stack.matrix() : await stack.status();
         if (flags.json) console.log(JSON.stringify(rows, null, 2));
