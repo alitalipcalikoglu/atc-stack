@@ -62,7 +62,7 @@ state update is necessarily newer.
 | atc-search | HTTP service: SQLite FTS search | `625f554155980ae0dc4f8404875ae8150eeee2fe` | `v1.44.0` → `fbc4eda02e0de1c70571bb3f73aca5d3fb90f217` | Unreleased changes on main |
 | atc-service-core | Shared runtime package | `99f8d8eeeb94d9c059ced2e6731d49080a8a41da` | `v1.44.0` → `d3fa03a3bbec40c14a0db8e68e41e3c30e733a70` | Unreleased changes on main |
 | atc-shortlink | HTTP service: short links and QR | `549d34e082279e8b66dda313050a2fcfd8811a1c` | `v1.44.0` → `4471427ee40bb3eb3e1798a939a8e06506263b99` | Unreleased changes on main |
-| atc-stack | Installer/orchestrator/release management | `ba67b7da25abdcc92cfb94a5ccec4b247aaaccb3` | `v1.44.0` → `ad7802d6173d1f17d111adc418f912a3f1b47af4` | v1.44.0 published and verified |
+| atc-stack | Installer/orchestrator/release management | `b7a07f8146928b88fb9fa407bcb63bf20a493f47` | `v1.44.0` → `ad7802d6173d1f17d111adc418f912a3f1b47af4` | v1.44.0 published and verified |
 | atc-status | HTTP service: uptime checks, incidents and status page | `ee4cb2bc7f82cd89c8bc931c39e906d592876e16` | `v1.44.0` → `fe98fe417861b3f9c54401ab8365cb83a568b973` | Unreleased changes on main |
 | atc-webhook-out | HTTP service: durable outbound webhooks | `aeb5e59c2ebb583e6345cf72b64d2695030cb8eb` | `v1.44.0` → `0b353136b9b15e700d253a54d9f49619c8a86791` | Unreleased changes on main |
 
