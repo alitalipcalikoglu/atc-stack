@@ -322,6 +322,7 @@ export class Release {
       const commit = tags[id]?.commit;
       return commit ? `| ${id} | ${role} | \`${commit}\` | \`v${version}\` → \`${commit}\` |` : row;
     });
+    next = next.replace(/\| Unreleased changes on main \|/g, '| HEAD at release |');
     next = next.replace(/\| v[\d.]+ published and verified \|/, `| v${version} published and verified |`);
     next = next.replace(/- Supported release: all (\d+) repositories at `v[\d.]+`\./, (_m, n) => `- Supported release: all ${n} repositories at \`v${version}\`.`);
     next = next.replace(/- `atc-stack` `v[\d.]+` peels to `[0-9a-f]+`; `atc-service-core`\n  `v[\d.]+` peels to `[0-9a-f]+`\./,

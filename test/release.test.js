@@ -58,6 +58,7 @@ test('projectState rewrite is idempotent and moves every release reference', () 
   assert.equal(Object.keys(tags).length, 22);
   const once = Release.projectState(text, recorded, tags, date);
   assert.equal(Release.projectState(once, recorded, tags, date), once);
+  assert.doesNotMatch(once, /Unreleased changes on main/, 'a release leaves no row claiming unreleased changes');
   const moved = Release.projectState(text, '9.9.9', tags, '2030-01-01');
   assert.equal((moved.match(/`v9\.9\.9`/g) ?? []).length, 22 + 3);
   assert.match(moved, /Last source verification: 2030-01-01 \(v9\.9\.9\)\./);
