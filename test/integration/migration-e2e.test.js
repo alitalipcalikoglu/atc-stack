@@ -336,6 +336,8 @@ test('auth: real old-schema (v1) fixture with an existing user migrates through 
         AUTH_API_KEYS: `harness:${apiKey}`,
         JWT_PRIVATE_KEY_PATH: authKeys(scratch), JWT_ISSUER: 'https://auth.test.local', JWT_AUDIENCE: 'test-app',
         NOTIFY_URL: stubNotify.url, NOTIFY_API_KEY: randomSecret(),
+        // auth queues audit rows only with an audit target; nothing listens here, so the row stays.
+        AUDIT_URL: 'http://127.0.0.1:1', AUDIT_API_KEY: randomSecret(),
         APP_NAME: 'Harness', VERIFY_URL_TEMPLATE: 'https://harness.test/verify?token={token}', RESET_URL_TEMPLATE: 'https://harness.test/reset?token={token}',
       }),
       verify: async ({ proc, dbPath }) => {
