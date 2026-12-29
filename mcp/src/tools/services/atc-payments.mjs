@@ -118,4 +118,15 @@ export const TOOLS = [
     map: {"path":{"id":"id"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
+  operationTool({
+    service: "atc-payments",
+    operation: "atc-payments.outbox.listDead",
+    description: "Events for atc-webhook-out that used up their attempts. Kept for `EVENT_RETENTION_DAYS` after the last attempt. Read-only.",
+    input: {
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).optional(),
+      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`.").optional(),
+    },
+    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }),
 ];

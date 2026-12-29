@@ -23,7 +23,7 @@ future edit that reintroduces one of these is a failing test, not a design doc n
 
 ## One server, explicit tool list, default deny
 
-This is **not** an API mirror. Of the platform's 815 canonical operations, **193 tools** are exposed (see "Available tools"). The scope, decided for the `1.44.0` suite:
+This is **not** an API mirror. Of the platform's 823 canonical operations, **196 tools** are exposed (see "Available tools"). The scope, decided for the `1.44.0` suite:
 
 - **Every service gets read tools plus safe writes**: create and update, enqueue, publish, start an export, render a stored document, create a monitor, create a payment intent, and similar calls that either can be undone by another safe call or only queue/start work.
 - **Nothing destructive or irreversible**: no delete, purge, clear, refund, cancel, restore, revoke, rotate, reset, key or role changes, dead-letter purge, and nothing that re-sends mail or deliveries. Every tool declares `destructiveHint: false`.
@@ -36,7 +36,7 @@ How a tool comes to exist:
 - `tool-policy.mjs` names, per service, the operations that are tools and gives a one-line reason for every class of write operation that is not.
 - `tools.generate.mjs` turns those operations into explicit, committed definitions under `src/tools/services/<service>.mjs`: each tool is named after its `operationId`, and its input schema copies the operation's own path, query, header and body contract from its `openapi.yaml`. Nothing reads a spec at runtime.
 - `src/tools/hand-written.mjs` keeps `atc-stack.status` and the first ten tools as they were; `src/tools/overrides.mjs` holds the few deliberate tweaks (secret filtering, render always stored, extra descriptions).
-- `tool-catalog.json` classifies all 815 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
+- `tool-catalog.json` classifies all 823 operations (`READ_SAFE`/`MUTATION`/`DESTRUCTIVE`/`HIGH_RISK`/`OPERATOR`/`INTERNAL`/`BINARY`/`ASYNC`/`POOR_MCP_FIT`), marks the ones a tool calls as `exposed`, and carries the policy. `tool-catalog.reconcile.mjs` fails when policy, tools and catalog disagree, or when a write operation is neither a tool nor excluded with a reason.
 
 ## Install / build / configure / run
 
@@ -156,6 +156,7 @@ Not exposed:
 - `copies.reconcile`: Admin operation over stored data: re-queues missing media copies and reports orphans; run from the console.
 - `backups.copy`: Admin retry of the media copy: uploads a whole backup to atc-media; run from the console.
 - `backups.download`: Streams a whole database (secrets included) as binary.
+- `backups.import`: Registers files on disk as backups after the service lost its records, later subject to retention and restore; an admin recovery step for a human.
 
 ### atc-content
 
@@ -267,9 +268,13 @@ Not exposed:
 | `atc-media.files.get` | read |
 | `atc-media.files.list` | read |
 | `atc-media.files.signUrls` | read |
-| `atc-media.quarantine.list` | read |
+| `atc-media.quarantine.list` | read (admin key) |
+| `atc-media.outbox.listDead` | read (admin key) |
+
+The stack does not list `atc-mcp` in media's `ADMIN_KEYS`, so the two admin reads answer 403 until the operator adds it.
 
 Not exposed:
+- `outbox.requeueDead`: Delivers dead file events again to their subscribers; a repeat of delivery is not undoable.
 - `quarantine.delete`: Deletes the only copy of a rejected upload; irreversible.
 - `files.delete`, `files.restore`: Delete is irreversible; restore is its operator counterpart.
 - `files.patch`: Can switch a private file to public, which exposes it.
@@ -285,8 +290,10 @@ Not exposed:
 | `atc-notify.templates.list` | read |
 | `atc-notify.suppressions.list` | read (admin key) |
 | `atc-notify.suppressions.get` | read (admin key) |
+| `atc-notify.outbox.listDead` | read (admin key) |
 
 Not exposed:
+- `outbox.requeueDead`: Delivers dead delivery events again to their subscribers; a repeat of delivery is not undoable.
 - `messages.retry`: Sends an e-mail again to a real recipient.
 
 ### atc-payments
@@ -302,8 +309,11 @@ Not exposed:
 | `atc-payments.payments.sync` | safe write, idempotent, external |
 | `atc-payments.disputes.list` | read |
 | `atc-payments.disputes.get` | read |
+| `atc-payments.outbox.listDead` | read |
 
 Not exposed:
+- `payments.anonymize`, `customers.anonymize`: Erases customer data here and at Stripe; irreversible.
+- `outbox.requeueDead`: Delivers dead payment events again to their subscribers; a repeat of delivery is not undoable.
 - `disputes.evidence`, `disputes.accept`: Evidence goes to the card issuer and accepting concedes the money; both are final.
 - `refunds.create`, `payments.cancel`: Moves or stops real money; irreversible.
 - `webhooks.stripe`: Stripe-only endpoint authenticated by its signature.

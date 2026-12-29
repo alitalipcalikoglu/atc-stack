@@ -1,4 +1,4 @@
-// stack-mcp: a single MCP server foundation over the platform's 13 generated typed clients.
+// stack-mcp: a single MCP server foundation over the platform's 20 generated typed clients.
 //
 // Hard boundary (see README.md): this file, and everything it imports from ./, never talks to a
 // service's database, never imports a service's own src/, never hand-rolls an HTTP call to a

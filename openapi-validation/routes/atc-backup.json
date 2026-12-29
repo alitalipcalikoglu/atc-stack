@@ -20,6 +20,7 @@
     { "method": "GET", "path": "/v1/sources/{id}/wal" },
     { "method": "POST", "path": "/v1/backups/{id}/copy" },
     { "method": "POST", "path": "/v1/reconcile" },
-    { "method": "POST", "path": "/v1/rekey" }
+    { "method": "POST", "path": "/v1/rekey" },
+    { "method": "POST", "path": "/v1/import" }
   ]
 }

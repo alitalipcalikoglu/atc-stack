@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14",
-  "totalOperations": 815,
+  "generatedAt": "2026-12-29",
+  "totalOperations": 823,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -731,6 +731,16 @@
         "READ_SAFE"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-backup",
+      "operationId": "atc-backup.backups.import",
+      "method": "POST",
+      "path": "/v1/import",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-backup",
@@ -6288,6 +6298,26 @@
     },
     {
       "service": "atc-media",
+      "operationId": "atc-media.outbox.listDead",
+      "method": "GET",
+      "path": "/v1/outbox/dead",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-media",
+      "operationId": "atc-media.outbox.requeueDead",
+      "method": "POST",
+      "path": "/v1/outbox/dead/requeue",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-media",
       "operationId": "atc-media.quarantine.delete",
       "method": "DELETE",
       "path": "/v1/quarantine/{id}",
@@ -6487,6 +6517,26 @@
     },
     {
       "service": "atc-notify",
+      "operationId": "atc-notify.outbox.listDead",
+      "method": "GET",
+      "path": "/v1/outbox/dead",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-notify",
+      "operationId": "atc-notify.outbox.requeueDead",
+      "method": "POST",
+      "path": "/v1/outbox/dead/requeue",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-notify",
       "operationId": "atc-notify.ready.get",
       "method": "GET",
       "path": "/ready",
@@ -6628,6 +6678,16 @@
     },
     {
       "service": "atc-payments",
+      "operationId": "atc-payments.customers.anonymize",
+      "method": "POST",
+      "path": "/v1/customers/{id}/anonymize",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
       "operationId": "atc-payments.customers.create",
       "method": "POST",
       "path": "/v1/customers",
@@ -6756,6 +6816,26 @@
       "path": "/openapi.yaml",
       "flags": [
         "READ_SAFE"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.outbox.listDead",
+      "method": "GET",
+      "path": "/v1/outbox/dead",
+      "flags": [
+        "READ_SAFE"
+      ],
+      "exposed": true
+    },
+    {
+      "service": "atc-payments",
+      "operationId": "atc-payments.outbox.requeueDead",
+      "method": "POST",
+      "path": "/v1/outbox/dead/requeue",
+      "flags": [
+        "MUTATION"
       ],
       "exposed": false
     },
@@ -9189,6 +9269,12 @@
             "atc-backup.backups.download"
           ],
           "reason": "Streams a whole database (secrets included) as binary."
+        },
+        {
+          "ops": [
+            "atc-backup.backups.import"
+          ],
+          "reason": "Registers files on disk as backups after the service lost its records, later subject to retention and restore; an admin recovery step for a human."
         }
       ]
     },
@@ -9394,9 +9480,16 @@
         "atc-media.files.list",
         "atc-media.files.get",
         "atc-media.files.signUrls",
-        "atc-media.quarantine.list"
+        "atc-media.quarantine.list",
+        "atc-media.outbox.listDead"
       ],
       "excluded": [
+        {
+          "ops": [
+            "atc-media.outbox.requeueDead"
+          ],
+          "reason": "Delivers dead file events again to their subscribers; a repeat of delivery is not undoable, like the webhook-out redeliver."
+        },
         {
           "ops": [
             "atc-media.quarantine.delete"
@@ -9443,7 +9536,8 @@
         "atc-notify.templates.list",
         "atc-notify.templates.get",
         "atc-notify.suppressions.list",
-        "atc-notify.suppressions.get"
+        "atc-notify.suppressions.get",
+        "atc-notify.outbox.listDead"
       ],
       "excluded": [
         {
@@ -9452,6 +9546,12 @@
             "atc-notify.messages.retryMany"
           ],
           "reason": "Sends an e-mail again to a real recipient; the bulk form to up to 500 of them."
+        },
+        {
+          "ops": [
+            "atc-notify.outbox.requeueDead"
+          ],
+          "reason": "Delivers dead delivery events again to their subscribers; a repeat of delivery is not undoable."
         },
         {
           "ops": [
@@ -9495,7 +9595,8 @@
         "atc-payments.payments.create",
         "atc-payments.payments.sync",
         "atc-payments.disputes.list",
-        "atc-payments.disputes.get"
+        "atc-payments.disputes.get",
+        "atc-payments.outbox.listDead"
       ],
       "excluded": [
         {
@@ -9523,9 +9624,16 @@
         },
         {
           "ops": [
-            "atc-payments.payments.anonymize"
+            "atc-payments.payments.anonymize",
+            "atc-payments.customers.anonymize"
           ],
           "reason": "Erases customer data here and at Stripe; irreversible."
+        },
+        {
+          "ops": [
+            "atc-payments.outbox.requeueDead"
+          ],
+          "reason": "Delivers dead payment events again to their subscribers; a repeat of delivery is not undoable."
         },
         {
           "ops": [

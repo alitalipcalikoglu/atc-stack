@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-media's openapi.yaml (23 total).
+ * One operationId-keyed method per operation in atc-media's openapi.yaml (25 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -54,6 +54,8 @@ export function createClient(config: ClientConfig) {
     "atc-media.ops.info": (init: FetchOptions<operations["atc-media.ops.info"]>) => client.GET("/v1/info", init),
     "atc-media.ops.metrics": (init: FetchOptions<operations["atc-media.ops.metrics"]>) => client.GET("/metrics", init),
     "atc-media.ops.ready": (init: FetchOptions<operations["atc-media.ops.ready"]>) => client.GET("/ready", init),
+    "atc-media.outbox.listDead": (init: FetchOptions<operations["atc-media.outbox.listDead"]>) => client.GET("/v1/outbox/dead", init),
+    "atc-media.outbox.requeueDead": (init: FetchOptions<operations["atc-media.outbox.requeueDead"]>) => client.POST("/v1/outbox/dead/requeue", init),
     "atc-media.quarantine.delete": (init: FetchOptions<operations["atc-media.quarantine.delete"]>) => client.DELETE("/v1/quarantine/{id}", init),
     "atc-media.quarantine.list": (init: FetchOptions<operations["atc-media.quarantine.list"]>) => client.GET("/v1/quarantine", init),
     "atc-media.tickets.create": (init: FetchOptions<operations["atc-media.tickets.create"]>) => client.POST("/v1/uploads", init),

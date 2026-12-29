@@ -24,7 +24,9 @@
     { "method": "POST", "path": "/v1/templates" },
     { "method": "GET", "path": "/v1/templates/{name}" },
     { "method": "PATCH", "path": "/v1/templates/{name}" },
-    { "method": "DELETE", "path": "/v1/templates/{name}" }
+    { "method": "DELETE", "path": "/v1/templates/{name}" },
+    { "method": "GET", "path": "/v1/outbox/dead" },
+    { "method": "POST", "path": "/v1/outbox/dead/requeue" }
   ],
   "exclusions": []
 }

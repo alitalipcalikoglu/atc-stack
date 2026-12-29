@@ -173,7 +173,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a pending or processing payment (write)
-         * @description A canceled payment is returned as it is; succeeded or refunded ones answer `409 INVALID_STATE`.
+         * @description A canceled payment is returned as it is, also when only Stripe knew it was canceled. Succeeded or refunded ones answer `409 INVALID_STATE`; when Stripe is further than this service, its state is applied first.
          */
         post: operations["atc-payments.payments.cancel"];
         delete?: never;
@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Remove the person from a payment (write; irreversible)
-         * @description Clears customer e-mail, description and metadata here and at Stripe (receipt e-mail, description, metadata keys). Amounts, status and the ledger stay. Stripe is called first; a provider failure changes nothing.
+         * @description Clears customer e-mail, description and metadata here and at Stripe (receipt e-mail, description, metadata keys), and the local copies: dispute evidence, stored idempotency answers, metadata in outbox events. Amounts, status and the ledger stay; evidence sent to Stripe stays there, and evidence sent later is not copied here. Stripe is called first; a provider failure changes nothing. Sets `anonymizedAt`.
          */
         post: operations["atc-payments.payments.anonymize"];
         delete?: never;
@@ -214,8 +214,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Compare payments created in a window with Stripe (write)
-         * @description Reads each payment (at most 200, oldest first) from Stripe and lists those whose status or refunded amount differ. With `repair`, every differing payment is synced. With `payouts`, the provider's payouts are mirrored and the balance compared with the ledger in the same call.
+         * Compare payments created in a window with Stripe, both ways (write)
+         * @description Lists the PaymentIntents Stripe has in the window (at most 2000) and reports orphans: intents of this service that hold or moved money, are older than five minutes and have no payment here. Then reads each payment (at most 200, oldest first) from Stripe and lists those whose status or refunded amount differ. `repair` adopts orphans and syncs each differing payment as it is found. `payouts` mirrors the provider's payouts and compares the balance with the ledger. Everything together ends within 25 s. A step that fails is listed in `errors` and does not lose the rest; `502` only when nothing worked.
          */
         post: operations["atc-payments.reconciliation.run"];
         delete?: never;
@@ -326,6 +326,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/outbox/dead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Events for atc-webhook-out that used up their attempts
+         * @description Kept for `EVENT_RETENTION_DAYS` after the last attempt.
+         */
+        get: operations["atc-payments.outbox.listDead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/outbox/dead/requeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give dead events a new set of attempts (write)
+         * @description Send either `seqs` or `all: true`. The idempotency key towards atc-webhook-out stays the same, so an event it did get is not fanned out twice. A `seq` that is not dead is skipped.
+         */
+        post: operations["atc-payments.outbox.requeueDead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/customers": {
         parameters: {
             query?: never;
@@ -360,6 +400,28 @@ export interface paths {
         get: operations["atc-payments.customers.get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/customers/{id}/anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the person from a customer and all its payments (write; irreversible)
+         * @description Clears e-mail, name and metadata here and at Stripe, detaches the saved payment methods and anonymizes every payment of the customer, including intents at Stripe that have no payment here. Ends within 25 s: when `remaining` is above 0, or after a `502`, call it again and it goes on where it stopped. The customer cannot be charged or given payment methods afterwards (`409 INVALID_STATE`).
+         */
+        post: operations["atc-payments.customers.anonymize"];
         delete?: never;
         options?: never;
         head?: never;
@@ -614,6 +676,11 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the personal data was removed.
+             */
+            anonymizedAt?: string | null;
         };
         Refund: {
             id?: string;
@@ -694,6 +761,21 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: date-time */
+            anonymizedAt: string | null;
+        };
+        DeadEvent: {
+            seq: number;
+            type: string;
+            /** @description The payment the event is about; its events are delivered in order. */
+            subject: string | null;
+            data: Record<string, never>;
+            attempts: number;
+            lastError: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deadAt: string;
         };
         PaymentMethod: {
             /** @description `pm_…` */
@@ -817,7 +899,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `PROVIDER_ERROR`: Stripe unreachable, timed out, 429 or 5xx; retry with the same Idempotency-Key. */
+        /** @description `PROVIDER_ERROR`: Stripe unreachable, timed out, refusing this service's key (401, 403), busy (409, 429) or 5xx. Never stored; retry with the same Idempotency-Key. */
         ProviderError: {
             headers: {
                 [name: string]: unknown;
@@ -1289,8 +1371,9 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Payments compared with Stripe. */
                         checked: number;
-                        /** @description The window was cut */
+                        /** @description The window was cut: by the 200-payment cap, the 25 s budget, or Stripe not answering three times in a row. Continue from `nextFrom`. */
                         truncated: boolean;
                         /** @description Epoch milliseconds to pass as from in the next call when truncated. */
                         nextFrom: number | null;
@@ -1300,8 +1383,36 @@ export interface operations {
                             provider?: Record<string, never>;
                         }[];
                         repaired: number;
-                        /** @description Only with `payouts: true`. */
-                        payouts?: null | {
+                        orphans: {
+                            /** @description Stripe PaymentIntent id. */
+                            providerId: string;
+                            /** @description The payment id its metadata names; the id of the new payment once adopted. */
+                            paymentId: string;
+                            /** @enum {string} */
+                            status: "processing" | "requires_capture" | "succeeded";
+                            amount: number;
+                            currency: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** @description `repair` created the payment (`createdBy: stripe`). */
+                            adopted: boolean;
+                        }[];
+                        provider: {
+                            /** @description Intents Stripe listed in the window. */
+                            listed: number;
+                            /** @description Not all of them were read (newest first); use a smaller window. */
+                            truncated: boolean;
+                        };
+                        errors: {
+                            /** @enum {string} */
+                            step: "provider" | "adopt" | "check" | "repair" | "payouts";
+                            /** @description Payment id, or the intent id for `adopt`. */
+                            id: string | null;
+                            code: string;
+                            message: string;
+                        }[];
+                        /** @description Null without `payouts: true`, or when that step failed. */
+                        payouts: null | {
                             /** @description Payout rows written. */
                             synced: number;
                             balance: components["schemas"]["BalanceReport"];
@@ -1516,6 +1627,69 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    "atc-payments.outbox.listDead": {
+        parameters: {
+            query?: {
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nextCursor: string | null;
+                        items: components["schemas"]["DeadEvent"][];
+                    };
+                };
+            };
+            400: components["responses"]["ListBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    "atc-payments.outbox.requeueDead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    seqs?: number[];
+                    /** @constant */
+                    all?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description How many dead events were queued again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requeued: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     "atc-payments.customers.list": {
         parameters: {
             query?: {
@@ -1628,6 +1802,39 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    "atc-payments.customers.anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CustomerParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was done in this call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        customer: components["schemas"]["Customer"];
+                        paymentMethodsDetached: number;
+                        paymentsAnonymized: number;
+                        /** @description Payments that still carry personal data (at least this many); 0 = done. */
+                        remaining: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["ProviderError"];
+            503: components["responses"]["Disabled"];
         };
     };
     "atc-payments.setupIntents.create": {
@@ -1955,6 +2162,8 @@ export interface operations {
                             syncedAt?: number | null;
                         };
                         alerts?: {
+                            /** @description Stripe intents of this service with money on them and no payment here. */
+                            orphanIntents?: number;
                             disputesDueSoon?: number;
                             webhookLastReceivedAt?: number | null;
                             webhookLastReceivedSeconds?: number | null;

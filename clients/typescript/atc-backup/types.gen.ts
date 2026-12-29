@@ -341,9 +341,29 @@ export interface paths {
         put?: never;
         /**
          * Compare the records with atc-media (admin, unscoped key)
-         * @description Lists every file of this service's atc-media key. A stored copy atc-media no longer has (or has with another size) and a copy that gave up are queued again; files no record names are reported as orphans. Nothing is deleted on either side. Id lists are cut at 100; the counts are complete.
+         * @description Lists every file of this service's atc-media key. A backup without a stored copy adopts a file with its name, size and SHA-256 that no record names; otherwise a stored copy atc-media no longer has (or has with another size) and a copy that gave up are queued again. Backups of sources that are not copied are left alone. Files no record names are reported as orphans; those listed in `deleteOrphans` are deleted, unless the file is not named like a backup, a record names it by then, or its backup lies unregistered in BACKUP_DIR. Nothing is deleted without being named. Id lists are cut at 100; the counts are complete.
          */
         post: operations["atc-backup.copies.reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register backup files that have no record (admin, unscoped key)
+         * @description The way back after this service lost its own database: every backup file in the folders of the configured sources that no record names is registered again, under its old id, from the manifest beside it (`<file>.json`). Nothing on disk is trusted: the file must be a regular one, the manifest valid in every field and in agreement with the file name and folder, size and SHA-256 must match. Existing records are never changed and no file is moved or deleted. With BACKUP_KEYS the manifest must be signed with a key of the ring; one that is not signed, or whose key is not configured, is taken only with `allowUnauthenticated`. A signature that does not hold is always refused. Without keys nothing can be proven and every import is marked `authenticated: false`. Encrypted files are opened. Files are hashed one at a time in the backup queue, so the call can take minutes. Lists are cut at 100; the counts are complete.
+         */
+        post: operations["atc-backup.backups.import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -361,7 +381,7 @@ export interface paths {
         put?: never;
         /**
          * Re-encrypt every backup with the active key (admin, unscoped key)
-         * @description Every successful encrypted backup written with a key other than `BACKUP_ACTIVE_KEY` is decrypted with its own key and encrypted with the active one, one backup at a time between other work. Crash-safe: the new file gets a new name (`….k-<keyId>.enc`), is read back with the new key and compared with the plaintext hash, renamed into place, the record is pointed at it, and only then the old file goes. With media on, a new copy replaces the old one. Plain backups and those already on the active key count as `skipped`. A key id no configured key matches refuses the whole run up front (`400 KEY_UNKNOWN`, nothing changed).
+         * @description Every successful encrypted backup written with a key other than `BACKUP_ACTIVE_KEY` is decrypted with its own key and encrypted with the active one, one backup at a time between other work. Crash-safe: the new file gets a new name (`….k-<keyId>.enc`), is read back with the new key and compared with the plaintext hash, renamed into place, the record is pointed at it, and only then the old file goes. The atc-media copy is replaced, or deleted when the source is not copied any more; when the old copy stays, the backup is listed in `failed` with its local file already re-encrypted. Plain backups and those already on the active key count as `skipped`. A key id no configured key matches refuses the whole run up front (`400 KEY_UNKNOWN`, nothing changed).
          */
         post: operations["atc-backup.keys.rekey"];
         delete?: never;
@@ -414,6 +434,8 @@ export interface components {
             format?: "sqlite" | "tar.gz";
             /** @description The stored file is AES-256-GCM encrypted (`.enc`); `npm run decrypt` opens it. */
             encrypted?: boolean;
+            /** @description False when the record was imported from a manifest without a valid signature: nobody vouches for the file. */
+            authenticated?: boolean;
             file?: string | null;
             size?: number | null;
             sha256?: string | null;
@@ -440,7 +462,7 @@ export interface components {
                 fileId?: string | null;
                 error?: string | null;
             } | null;
-            /** @description The copy in atc-media; null when none was attempted (media off, or a backup older than the media setting). */
+            /** @description The copy in atc-media; null when there is none (media off, a source that is not copied, or a backup older than the media setting); a refused copy says why in `media.error`. */
             copy?: {
                 /**
                  * @description `pending`: queued or waiting for its next retry; `failed`: COPY_RETRY_MAX retries failed.
@@ -493,8 +515,16 @@ export interface components {
             lastOkAt?: string | null;
             backups?: number;
             bytes?: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description One interval after the newest attempt, or, when that failed, 5 min after it ended, doubling with each further failure up to the interval. Null when manual only.
+             */
             nextDueAt?: string | null;
+            /**
+             * @description Whether backups are copied to atc-media: `off` (no MEDIA_URL), `on`, `excluded` (MEDIA_COPY_EXCLUDE) or `self-containing` (refused: the tree holds the receiving atc-media's own storage).
+             * @enum {string}
+             */
+            mediaCopy?: "off" | "on" | "excluded" | "self-containing";
         };
     };
     responses: {
@@ -860,6 +890,10 @@ export interface operations {
             query?: {
                 source?: string;
                 status?: "running" | "ok" | "failed";
+                /** @description `true`: only the `pre-restore` safety copies; `false`: everything but them (what a standby pulls from). */
+                safety?: "true" | "false";
+                /** @description `false`: only backups imported without a valid signature; `true`: everything but them. */
+                authenticated?: "true" | "false";
                 /** @description 1-100, default 50. */
                 limit?: string;
                 /** @description Opaque `nextCursor` of the previous page. */
@@ -1158,7 +1192,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description `INVALID_STATE`: media is off, the backup is not `ok`, or its copy is already stored. */
+            /** @description `INVALID_STATE`: media is off, the source is in `MEDIA_COPY_EXCLUDE`, the tree holds the receiving atc-media's own storage, the backup is not `ok`, or its copy is already stored. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1177,7 +1211,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description File ids from `orphanFiles` of an earlier answer. */
+                    deleteOrphans?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Result. */
             200: {
@@ -1189,19 +1230,29 @@ export interface operations {
                         /** @description Successful backups compared. */
                         checked: number;
                         mediaFiles: number;
-                        /** @description Backups whose copy is present. */
+                        /** @description Backups whose copy is present, adopted ones included. */
                         stored: number;
+                        /** @description Records pointed at a matching file no record named. */
+                        adopted: number;
                         requeued: number;
                         requeuedIds: components["schemas"]["BackupId"][];
+                        /** @description Left after the deletions. */
                         orphans: number;
                         orphanFiles: {
                             id: string;
                             name: string;
                             size: number;
                         }[];
+                        orphansDeleted: string[];
+                        /** @description Named files that were not deleted. */
+                        orphansKept: {
+                            id: string;
+                            reason: string;
+                        }[];
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             /** @description `FORBIDDEN`: role, or a source-scoped key. */
             403: {
@@ -1222,6 +1273,74 @@ export interface operations {
                 };
             };
             502: components["responses"]["MediaError"];
+            503: components["responses"]["ShuttingDown"];
+        };
+    };
+    "atc-backup.backups.import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Also take files without a usable signature; they stay marked.
+                     * @default false
+                     */
+                    allowUnauthenticated?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Backup files looked at. */
+                        files: number;
+                        /** @description Files a record names already. */
+                        registered: number;
+                        imported: number;
+                        importedIds: components["schemas"]["BackupId"][];
+                        /** @description Imported ones without a valid signature. */
+                        unauthenticated: number;
+                        skipped: number;
+                        skippedFiles: {
+                            source: string;
+                            file: string;
+                            reason: string;
+                        }[];
+                        /** @description Shutdown stopped the run between two files. */
+                        interrupted: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `FORBIDDEN`: role, or a source-scoped key. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `BUSY`: an import is running. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             503: components["responses"]["ShuttingDown"];
         };
     };
@@ -1317,6 +1436,8 @@ export interface operations {
                         /** @description New backups are encrypted at rest (BACKUP_KEYS). */
                         encrypted: boolean;
                         drillIntervalHours: number;
+                        /** @description Trees whose copies are refused because they hold the receiving atc-media's own storage (see `MEDIA_COPY_EXCLUDE`). */
+                        mediaCopyRefused: string[];
                         /** @description Sources whose newest restore drill failed. */
                         drillFailing: string[];
                     };

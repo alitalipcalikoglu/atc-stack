@@ -60,6 +60,7 @@ export const POLICY = {
       { ops: ['atc-backup.copies.reconcile'], reason: 'Admin operation over stored data: re-queues missing media copies and reports orphans; run from the console.' },
       { ops: ['atc-backup.backups.copy'], reason: 'Admin retry of the media copy: uploads a whole backup to atc-media; run from the console.' },
       { ops: ['atc-backup.backups.download'], reason: 'Streams a whole database (secrets included) as binary.' },
+      { ops: ['atc-backup.backups.import'], reason: 'Registers files on disk as backups after the service lost its records, later subject to retention and restore; an admin recovery step for a human.' },
     ],
   },
   'atc-content': {
@@ -99,8 +100,9 @@ export const POLICY = {
     ],
   },
   'atc-media': {
-    tools: ['atc-media.files.list', 'atc-media.files.get', 'atc-media.files.signUrls', 'atc-media.quarantine.list'],
+    tools: ['atc-media.files.list', 'atc-media.files.get', 'atc-media.files.signUrls', 'atc-media.quarantine.list', 'atc-media.outbox.listDead'],
     excluded: [
+      { ops: ['atc-media.outbox.requeueDead'], reason: 'Delivers dead file events again to their subscribers; a repeat of delivery is not undoable, like the webhook-out redeliver.' },
       { ops: ['atc-media.quarantine.delete'], reason: 'Deletes the only copy of a rejected upload; irreversible.' },
       { ops: ['atc-media.files.delete', 'atc-media.files.restore'], reason: 'Delete is irreversible (with permanent=true it removes the bytes at once); restore is its operator counterpart.' },
       { ops: ['atc-media.files.patch'], reason: 'Can switch a private file to public, which exposes it.' },
@@ -109,9 +111,10 @@ export const POLICY = {
     ],
   },
   'atc-notify': {
-    tools: ['atc-notify.messages.list', 'atc-notify.messages.create', 'atc-notify.messages.get', 'atc-notify.templates.list', 'atc-notify.templates.get', 'atc-notify.suppressions.list', 'atc-notify.suppressions.get'],
+    tools: ['atc-notify.messages.list', 'atc-notify.messages.create', 'atc-notify.messages.get', 'atc-notify.templates.list', 'atc-notify.templates.get', 'atc-notify.suppressions.list', 'atc-notify.suppressions.get', 'atc-notify.outbox.listDead'],
     excluded: [
       { ops: ['atc-notify.messages.retry', 'atc-notify.messages.retryMany'], reason: 'Sends an e-mail again to a real recipient; the bulk form to up to 500 of them.' },
+      { ops: ['atc-notify.outbox.requeueDead'], reason: 'Delivers dead delivery events again to their subscribers; a repeat of delivery is not undoable.' },
       { ops: ['atc-notify.messages.cancel'], reason: 'Stops a message for good; a cancelled message cannot be re-queued.' },
       { ops: ['atc-notify.templates.create', 'atc-notify.templates.update', 'atc-notify.templates.delete'], reason: 'An operator template overrides the built-in one of the same name (password reset, e-mail verification, MFA included) for every recipient at once: wording and links in security mail are an operator decision in the console; delete removes every version and fails the messages still queued with it.' },
       { ops: ['atc-notify.suppressions.create', 'atc-notify.suppressions.delete', 'atc-notify.suppressions.report'], reason: 'Who may get mail is an operator decision; removing a suppression can mail someone who complained.' },
@@ -119,12 +122,13 @@ export const POLICY = {
     ],
   },
   'atc-payments': {
-    tools: ['atc-payments.payments.list', 'atc-payments.payments.get', 'atc-payments.ledger.list', 'atc-payments.events.list', 'atc-payments.stats.get', 'atc-payments.payments.create', 'atc-payments.payments.sync', 'atc-payments.disputes.list', 'atc-payments.disputes.get'],
+    tools: ['atc-payments.payments.list', 'atc-payments.payments.get', 'atc-payments.ledger.list', 'atc-payments.events.list', 'atc-payments.stats.get', 'atc-payments.payments.create', 'atc-payments.payments.sync', 'atc-payments.disputes.list', 'atc-payments.disputes.get', 'atc-payments.outbox.listDead'],
     excluded: [
       { ops: ['atc-payments.disputes.evidence', 'atc-payments.disputes.accept'], reason: 'Evidence goes to the card issuer and accepting concedes the money; both are final.' },
       { ops: ['atc-payments.refunds.create', 'atc-payments.payments.cancel', 'atc-payments.payments.capture'], reason: 'Moves, stops or takes real money; irreversible. payments.create is exposed without customerId, paymentMethodId and capture (overrides.mjs) for the same reason.' },
       { ops: ['atc-payments.customers.create', 'atc-payments.setupIntents.create', 'atc-payments.paymentMethods.detach'], reason: 'Saved payment methods belong to a checkout flow with a browser step; detaching removes a card a customer saved.' },
-      { ops: ['atc-payments.payments.anonymize'], reason: 'Erases customer data here and at Stripe; irreversible.' },
+      { ops: ['atc-payments.payments.anonymize', 'atc-payments.customers.anonymize'], reason: 'Erases customer data here and at Stripe; irreversible.' },
+      { ops: ['atc-payments.outbox.requeueDead'], reason: 'Delivers dead payment events again to their subscribers; a repeat of delivery is not undoable.' },
       { ops: ['atc-payments.reconciliation.run'], reason: 'Reads Stripe once per payment and can repair (write); a deliberate operator action.' },
       { ops: ['atc-payments.webhooks.stripe'], reason: 'Stripe-only endpoint authenticated by its signature.' },
     ],

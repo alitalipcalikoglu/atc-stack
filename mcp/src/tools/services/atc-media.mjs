@@ -44,4 +44,15 @@ export const TOOLS = [
     map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
+  operationTool({
+    service: "atc-media",
+    operation: "atc-media.outbox.listDead",
+    description: "File events that used up their attempts (admin key). Events for atc-webhook-out that failed 20 times; kept for 7 days after the last attempt. Read-only.",
+    input: {
+      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 50.").optional(),
+      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page.").optional(),
+    },
+    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }),
 ];

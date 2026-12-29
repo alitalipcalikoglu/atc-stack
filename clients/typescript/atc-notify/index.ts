@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-notify's openapi.yaml (24 total).
+ * One operationId-keyed method per operation in atc-notify's openapi.yaml (26 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -50,6 +50,8 @@ export function createClient(config: ClientConfig) {
     "atc-notify.messages.retryMany": (init: FetchOptions<operations["atc-notify.messages.retryMany"]>) => client.POST("/v1/messages/retry", init),
     "atc-notify.metrics.get": (init: FetchOptions<operations["atc-notify.metrics.get"]>) => client.GET("/metrics", init),
     "atc-notify.openapi": (init: FetchOptions<operations["atc-notify.openapi"]>) => client.GET("/openapi.yaml", init),
+    "atc-notify.outbox.listDead": (init: FetchOptions<operations["atc-notify.outbox.listDead"]>) => client.GET("/v1/outbox/dead", init),
+    "atc-notify.outbox.requeueDead": (init: FetchOptions<operations["atc-notify.outbox.requeueDead"]>) => client.POST("/v1/outbox/dead/requeue", init),
     "atc-notify.ready.get": (init: FetchOptions<operations["atc-notify.ready.get"]>) => client.GET("/ready", init),
     "atc-notify.suppressions.create": (init: FetchOptions<operations["atc-notify.suppressions.create"]>) => client.POST("/v1/suppressions", init),
     "atc-notify.suppressions.delete": (init: FetchOptions<operations["atc-notify.suppressions.delete"]>) => client.DELETE("/v1/suppressions/{email}", init),

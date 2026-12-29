@@ -306,6 +306,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/outbox/dead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * File events that used up their attempts (admin key)
+         * @description Events for atc-webhook-out that failed 20 times; kept for 7 days after the last attempt.
+         */
+        get: operations["atc-media.outbox.listDead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/outbox/dead/requeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give dead file events a new set of attempts (admin key)
+         * @description Send either `seqs` or `all: true`. The idempotency key towards atc-webhook-out stays the same, so an event it did get is not fanned out twice. A `seq` that is not dead is skipped, so repeating the call is harmless.
+         */
+        post: operations["atc-media.outbox.requeueDead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/uploads/{token}": {
         parameters: {
             query?: never;
@@ -362,7 +402,8 @@ export interface paths {
          *     last one is the remainder (`totalBytes - chunkSize * (chunkCount - 1)`). Chunks may arrive
          *     in any order and in parallel; re-sending an index replaces the earlier chunk, so a lost
          *     response is simply retried. An optional `X-Chunk-Sha256` header is verified before the
-         *     chunk counts as received. A chunk of the wrong length is refused with a clean
+         *     chunk is stored: a refused chunk leaves the one stored earlier under its index, and every
+         *     other chunk, as they were. Chunks of open sessions count against the key's quota. A chunk of the wrong length is refused with a clean
          *     `400 CHUNK_SIZE_MISMATCH` (the excess is drained up to 1 MiB past the limit, then the
          *     stream is cut).
          */
@@ -389,7 +430,8 @@ export interface paths {
          *     type sniffing, the ticket's `allowedTypes`, virus scan, image normalisation, quota. On
          *     success the session is consumed and its chunks removed; on failure the ticket is released
          *     and the chunks stay until the session expires, so a transient `SCAN_UNAVAILABLE` is simply
-         *     retried. Same `name`/`X-File-Name` resolution as the single `PUT`.
+         *     retried. Every chunk is checked against the checksum recorded when it arrived; one that no
+         *     longer matches is named in `409 UPLOAD_INCOMPLETE` and only it has to be sent again. Same `name`/`X-File-Name` resolution as the single `PUT`.
          */
         post: operations["atc-media.uploads.complete"];
         delete?: never;
@@ -475,6 +517,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DeadEvent: {
+            seq: number;
+            /** @enum {string} */
+            type: "file.created" | "file.updated" | "file.deleted" | "file.restored" | "file.purged";
+            data: Record<string, never>;
+            attempts: number;
+            lastError: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deadAt: string;
+        };
         ErrorEnvelope: {
             error: {
                 /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE`, `NOT_CHUNKED`, `CHUNK_SIZE_MISMATCH`, `CHUNK_CHECKSUM_MISMATCH` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `UPLOAD_INCOMPLETE` (409); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the key's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
@@ -1358,6 +1412,89 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    "atc-media.outbox.listDead": {
+        parameters: {
+            query?: {
+                /** @description Page size, 1-100. Default 50. */
+                limit?: string;
+                /** @description Opaque `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DeadEvent"][];
+                        /** @description Opaque cursor for the next page */
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED` (malformed query) or `INVALID_CURSOR` (a `cursor` this list did not issue). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-media.outbox.requeueDead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    seqs?: number[];
+                    /** @constant */
+                    all?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description How many dead events were queued again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requeued: number;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     "atc-media.uploads.status": {
         parameters: {
             query?: never;
@@ -1552,6 +1689,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidTicket"];
+            /** @description `QUOTA_EXCEEDED` (the key's files plus the chunks of its open sessions) or `STORAGE_FULL`. Nothing was stored. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-media.uploads.complete": {
@@ -1603,7 +1749,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidTicket"];
-            /** @description `UPLOAD_INCOMPLETE` — chunks are still missing; `details.missing` lists up to 100 indexes. */
+            /** @description `UPLOAD_INCOMPLETE` — chunks are still missing, or one was found damaged on disk; `details.missing` lists up to 100 indexes. */
             409: {
                 headers: {
                     [name: string]: unknown;

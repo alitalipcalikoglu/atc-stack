@@ -1,6 +1,6 @@
 # atc-web TypeScript clients
 
-Generated TypeScript clients for the platform's 13 canonical OpenAPI contracts
+Generated TypeScript clients for the platform's 20 canonical OpenAPI contracts
 (`<service>/openapi.yaml` in each service's own repo). This directory is the *consumer* of those
 contracts, never the source of truth — the canonical contract always lives in the service's own
 repo, and `openapi.yaml` is what runtime behavior must match.
@@ -122,7 +122,7 @@ not generated output.
 
 ## Scope
 
-20/20 services have a generated client, one operationId-keyed method per operation, currently 658
+20/20 services have a generated client, one operationId-keyed method per operation, currently 823
 operations derived from the canonical specs. Explicit `any` count: 0. `unknown`/`Record<string, unknown>` is used only where the source
 OpenAPI spec itself has no real schema to offer (mainly console's pass-through proxy responses) —
 never as a shortcut around a real, knowable shape.

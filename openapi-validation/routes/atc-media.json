@@ -23,7 +23,9 @@
     { "method": "DELETE", "path": "/v1/uploads/{token}" },
     { "method": "PUT", "path": "/v1/uploads/{token}/chunks/{index}" },
     { "method": "POST", "path": "/v1/uploads/{token}/complete" },
-    { "method": "HEAD", "path": "/files/{id}/{variant}" }
+    { "method": "HEAD", "path": "/files/{id}/{variant}" },
+    { "method": "GET", "path": "/v1/outbox/dead" },
+    { "method": "POST", "path": "/v1/outbox/dead/requeue" }
   ],
   "exclusions": []
 }

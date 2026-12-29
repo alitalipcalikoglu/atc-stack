@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-payments's openapi.yaml (30 total).
+ * One operationId-keyed method per operation in atc-payments's openapi.yaml (33 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -40,6 +40,7 @@ export function createClient(config: ClientConfig) {
   });
   return {
     "atc-payments.balance.get": (init: FetchOptions<operations["atc-payments.balance.get"]>) => client.GET("/v1/balance", init),
+    "atc-payments.customers.anonymize": (init: FetchOptions<operations["atc-payments.customers.anonymize"]>) => client.POST("/v1/customers/{id}/anonymize", init),
     "atc-payments.customers.create": (init: FetchOptions<operations["atc-payments.customers.create"]>) => client.POST("/v1/customers", init),
     "atc-payments.customers.get": (init: FetchOptions<operations["atc-payments.customers.get"]>) => client.GET("/v1/customers/{id}", init),
     "atc-payments.customers.list": (init: FetchOptions<operations["atc-payments.customers.list"]>) => client.GET("/v1/customers", init),
@@ -53,6 +54,8 @@ export function createClient(config: ClientConfig) {
     "atc-payments.ledger.list": (init: FetchOptions<operations["atc-payments.ledger.list"]>) => client.GET("/v1/ledger", init),
     "atc-payments.metrics.get": (init: FetchOptions<operations["atc-payments.metrics.get"]>) => client.GET("/metrics", init),
     "atc-payments.openapi": (init: FetchOptions<operations["atc-payments.openapi"]>) => client.GET("/openapi.yaml", init),
+    "atc-payments.outbox.listDead": (init: FetchOptions<operations["atc-payments.outbox.listDead"]>) => client.GET("/v1/outbox/dead", init),
+    "atc-payments.outbox.requeueDead": (init: FetchOptions<operations["atc-payments.outbox.requeueDead"]>) => client.POST("/v1/outbox/dead/requeue", init),
     "atc-payments.paymentMethods.detach": (init: FetchOptions<operations["atc-payments.paymentMethods.detach"]>) => client.DELETE("/v1/customers/{id}/payment-methods/{pmId}", init),
     "atc-payments.paymentMethods.list": (init: FetchOptions<operations["atc-payments.paymentMethods.list"]>) => client.GET("/v1/customers/{id}/payment-methods", init),
     "atc-payments.payments.anonymize": (init: FetchOptions<operations["atc-payments.payments.anonymize"]>) => client.POST("/v1/payments/{id}/anonymize", init),
