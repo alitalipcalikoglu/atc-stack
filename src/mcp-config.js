@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SERVICES } from './manifest.js';
+import { SecretFile } from './secret-file.js';
 
 /**
  * Configuration for the stack's MCP server (mcp/). Setup issues a dedicated `atc-mcp` key on every
@@ -101,8 +102,7 @@ export class McpConfig {
   /** Write both files, owner-only. @param {Record<string, string>} env */
   write(env) {
     for (const [path, text] of [[this.envPath, this.envText(env)], [this.jsonPath, `${JSON.stringify(this.json(env), null, 2)}\n`]]) {
-      writeFileSync(path, text, { mode: 0o600 });
-      chmodSync(path, 0o600);
+      SecretFile.write(path, text);
     }
     return { envPath: this.envPath, jsonPath: this.jsonPath };
   }

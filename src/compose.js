@@ -86,7 +86,13 @@ export class Compose {
     for (const [id, fs] of files) {
       const dir = join(this.outDir, 'config', id);
       mkdirSync(dir, { recursive: true });
-      for (const [name, text] of Object.entries(fs)) writeFileSync(join(dir, name), text);
+      // Bind-mounted and read by the container's "node" user, whose uid need not be ours, so world
+      // readable whatever the umask. These files name key variables; the keys are in env/ (0600).
+      for (const d of [join(this.outDir, 'config'), dir]) chmodSync(d, 0o755);
+      for (const [name, text] of Object.entries(fs)) {
+        writeFileSync(join(dir, name), text);
+        chmodSync(join(dir, name), 0o644);
+      }
     }
     const file = join(this.outDir, 'docker-compose.yml');
     writeFileSync(file, Compose.yaml(this.document()));

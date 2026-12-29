@@ -12,6 +12,8 @@ import { SetupContext } from './setup-context.js';
 import { Snapshot } from './snapshot.js';
 import { Installer } from './installer.js';
 import { McpConfig } from './mcp-config.js';
+import { KeyRotation } from './key-rotation.js';
+import { SecretFile } from './secret-file.js';
 
 /**
  * One row of {@link Stack#matrix}: reachability plus a defensively-parsed `/v1/info`.
@@ -79,42 +81,24 @@ export class Stack {
     // The MCP server's own keys, issued with the other keys so every service .env carries them.
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
-    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
+    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); SecretFile.write(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
     const files = mcp.write(mcpEnv);
+    this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
     const admin = await this.#firstAdmin(adminUsername, adminPassword);
     return { services: SERVICES.map((s) => ({ id: s.id, url: ctx.url(s.id) })), admin };
   }
 
   /**
-   * Give the key `holder` uses to call `issuer` a new secret everywhere it is written (the issuer's
-   * key list, the holder's `.env`, the MCP files); role, scopes and expiry stay. `all` rotates every
-   * key the issuer has; `expires` sets (or with `null` removes) the `@YYYY-MM-DD` expiry on the
+   * Give the key `holder` uses to call `issuer` a new secret on both sides (the issuer's key list,
+   * the holder's `.env`, the MCP files) and change nothing else; role and scopes stay. `all` rotates
+   * every key the issuer has, `expires` sets (or with `null` removes) the `@YYYY-MM-DD` expiry on the
    * rotated keys. The old secret stops working once both services are restarted (`npm run up`).
-   * Holders the manifest does not know (an external caller the operator added) get their new secret
-   * only in the issuer's list; they are returned as `unmanaged` so the operator hands it out.
-   * @param {{ issuer: string, holder?: string, all?: boolean, expires?: string|null, host?: string }} o
-   * @returns {Promise<{ changed: string[], holders: string[], unmanaged: string[] }>}
+   * See {@link KeyRotation}.
+   * @param {{ issuer: string, holder?: string, all?: boolean, expires?: string|null }} o
    */
-  async rotateKey({ issuer, holder, all = false, expires, host = '127.0.0.1' }) {
-    const ctx = new SetupContext({ root: this.root, host, local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
-    const before = new Map(SERVICES.map((s) => [s.id, ctx.env(s.id).toString()]));
-    const holders = all ? ctx.holdersOf(issuer) : holder ? [holder] : [];
-    if (!holders.length) throw new Error(all ? `${issuer} has issued no keys` : 'name a holder or pass --all');
-    for (const h of holders) if (!ctx.rekey(issuer, h, { expires })) throw new Error(`${issuer} has no key for "${h}"; see "npm run keys"`);
-    await ctx.compute();
-    const mcp = new McpConfig({ stackDir: this.stackDir });
-    const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
-    /** @type {string[]} */ const changed = [];
-    ctx.save((path, text) => {
-      const id = SERVICES.find((s) => path === join(this.root, s.id, '.env'))?.id;
-      if (!id || before.get(id) === text) return;
-      writeFileSync(path, text);
-      changed.push(id);
-    });
-    mcp.write(mcpEnv);
-    const unmanaged = holders.filter((h) => h !== McpConfig.HOLDER && !SERVICES.some((s) => s.id === h));
-    return { changed, holders, unmanaged };
+  async rotateKey(o) {
+    return new KeyRotation({ root: this.root, stackDir: this.stackDir, log: this.log }).run(o);
   }
 
   /** Who may call which service, with roles and expiry; no secrets. @param {{ host?: string }} [o] */
@@ -134,7 +118,7 @@ export class Stack {
     const before = new Map(SERVICES.filter((s) => s.keysVar).map((s) => [s.id, ctx.env(s.id).get(/** @type {string} */ (s.keysVar))]));
     const env = mcp.issue(ctx, { readOnly: mode });
     const changed = SERVICES.filter((s) => s.keysVar && ctx.env(s.id).get(/** @type {string} */ (s.keysVar)) !== before.get(s.id)).map((s) => s.id);
-    ctx.save((path, text) => { if (changed.some((id) => path === join(this.root, id, '.env'))) writeFileSync(path, text); });
+    ctx.save((path, text) => { if (changed.some((id) => path === join(this.root, id, '.env'))) SecretFile.write(path, text); });
     return { ...mcp.write(env), readOnly: mode, changed, json: mcp.json(env) };
   }
 
@@ -161,6 +145,7 @@ export class Stack {
   async up({ splitWorkers = false, readyTimeoutMs = Stack.READY_TIMEOUT_MS } = {}) {
     await this.#requirePm2();
     await this.#syncEnv();
+    this.#restrictSecrets();
     for (const s of SERVICES) {
       if (!s.splitWorkers) continue;
       for (const name of splitWorkers ? [s.id] : [`${s.id}-api`, `${s.id}-worker`]) await this.#run(this.root, ['pm2', 'delete', name, '--silent']).catch(() => {});
@@ -189,6 +174,21 @@ export class Stack {
     const rows = await this.waitReady(readyTimeoutMs);
     for (const r of rows) this.log(`${r.id.padEnd(Stack.ID_WIDTH)} ${r.ok ? 'ready' : 'NOT READY'}  ${r.url}`);
     return { rows, failed, ok: failed.length === 0 && rows.every((r) => r.ok) };
+  }
+
+  /**
+   * Make every generated file that holds secrets owner-only, including ones an earlier release or a
+   * hand copy left world-readable. The services run as the user who runs the stack, so they still
+   * read them.
+   */
+  #restrictSecrets() {
+    const mcp = new McpConfig({ stackDir: this.stackDir });
+    const paths = [
+      ...SERVICES.map((s) => join(this.root, s.id, '.env')),
+      join(this.root, 'atc-gateway', 'routes.json'), join(this.root, 'atc-console', 'services.json'),
+      mcp.envPath, mcp.jsonPath,
+    ];
+    for (const path of paths) if (SecretFile.restrict(path)) this.log(`${path.replace(`${this.root}/`, '')}: mode set to 0600`);
   }
 
   /**

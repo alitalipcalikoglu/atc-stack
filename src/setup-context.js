@@ -251,9 +251,12 @@ export class SetupContext {
     };
   }
 
-  /** Compute every service's env and files (in manifest order, so issuers exist before holders). */
-  async compute() {
-    for (const s of SERVICES) await s.prepare?.(this);
+  /**
+   * Compute every service's env and files (in manifest order, so issuers exist before holders).
+   * @param {{ prepare?: boolean }} [o] `prepare: false` skips the one-off steps that run commands (key pairs, console build).
+   */
+  async compute({ prepare = true } = {}) {
+    if (prepare) for (const s of SERVICES) await s.prepare?.(this);
     for (const s of SERVICES) {
       const e = this.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', this.host);

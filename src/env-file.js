@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { SecretFile } from './secret-file.js';
 
 /**
  * A `.env` file as an ordered list of lines. Comments and blank lines are kept; `set` replaces
@@ -21,6 +22,18 @@ export class EnvFile {
   /** @param {string} text */
   static parse(text) {
     return new EnvFile(text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'));
+  }
+
+  /**
+   * Rewrite assignment values in place. Only the values `map` changes differ from `text`: comments,
+   * spacing, `export` prefixes, line endings and the last newline (or its absence) stay.
+   * @param {string} text @param {(name: string, value: string) => string} map
+   */
+  static mapValues(text, map) {
+    return text.split('\n').map((line) => {
+      const m = /^(\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=)(.*?)(\r?)$/.exec(line);
+      return m ? `${m[1]}${map(m[2], m[3])}${m[4]}` : line;
+    }).join('\n');
   }
 
   /** Raw value as written (quotes included), so rewriting a file never changes it. @param {string} name */
@@ -78,7 +91,7 @@ export class EnvFile {
 
   /** @param {string} path */
   save(path) {
-    writeFileSync(path, this.toString());
+    SecretFile.write(path, this.toString());
   }
 
   /** @param {string} raw */

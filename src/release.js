@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPOSITORIES } from './repository-catalog.js';
@@ -487,6 +487,20 @@ export class Release {
     return out ? out.split('\t')[0] : null;
   }
 
+  /**
+   * A copy of a config file to bind-mount into a container: the workspace files are owner-only and
+   * the container's "node" user need not share our uid. `copy` lives in a private scratch directory,
+   * so it is not readable by other users of the host.
+   * @param {string} source @param {string} copy @returns {string} `copy`
+   */
+  static containerCopy(source, copy) {
+    if (existsSync(source)) {
+      writeFileSync(copy, readFileSync(source));
+      chmodSync(copy, 0o644);
+    }
+    return copy;
+  }
+
   /** Build, run, probe and stop every service image with the workspace configuration. */
   async #docker() {
     const scratch = mkdtempSync(join(tmpdir(), 'atc-release-docker-'));
@@ -498,11 +512,12 @@ export class Release {
         const envFile = join(scratch, `${s.id}.env`);
         writeFileSync(envFile, `${env.join('\n')}\n`);
         const port = Number(/^PORT=(\d+)$/m.exec(env.join('\n'))?.[1]);
+        const config = (/** @type {string} */ name) => Release.containerCopy(join(dir, name), join(scratch, `${s.id}-${name}`));
         /** @type {Record<string, string[]>} */
         const mounts = {
           'atc-auth': ['-v', `${join(dir, 'keys')}:/keys:ro`],
-          'atc-console': ['-v', `${join(dir, 'services.json')}:/config/services.json:ro`],
-          'atc-gateway': ['-v', `${join(dir, 'routes.json')}:/config/routes.json:ro`],
+          'atc-console': ['-v', `${config('services.json')}:/config/services.json:ro`],
+          'atc-gateway': ['-v', `${config('routes.json')}:/config/routes.json:ro`],
         };
         const image = `${s.id}:release-check`;
         await this.#run(dir, ['docker', 'build', '-q', '-t', image, '.']);

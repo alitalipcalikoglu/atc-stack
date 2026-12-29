@@ -6,3 +6,4 @@ compose/
 mcp.env
 .mcp.json
 sbom/
+*.atc-tmp-*

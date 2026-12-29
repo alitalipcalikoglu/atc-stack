@@ -14,6 +14,7 @@ const ready = SERVICES.every((s) => existsSync(join(workspace, s.id, 'Dockerfile
 
 test('compose: every service from its Dockerfile, container URLs, image paths, private env files, few published ports', { skip: !ready && 'needs the full workspace after "npm run setup"' }, () => {
   const out = mkdtempSync(join(tmpdir(), 'atc-compose-'));
+  const umask = process.umask(0o077); // a hardened host: what the containers mount must still be readable
   try {
     const r = new Compose({ root: workspace, stackDir: out, portOffset: 10_000 }).generate();
     assert.deepEqual([r.services, r.published], [SERVICES.length, ['atc-gateway 13000', 'atc-console 13004', 'atc-media 13003']]);
@@ -38,6 +39,11 @@ test('compose: every service from its Dockerfile, container URLs, image paths, p
     }
     assert.equal(env('atc-backup').BACKUP_SOURCES.split(',')[0], 'atc-notify=/sources/atc-notify/notify.db');
     assert.equal(env('atc-backup').BACKUP_TREES, 'atc-media-files=/sources/atc-media/files,atc-auth-keys=/sources/atc-auth-keys,atc-audit-keys=/sources/atc-audit-keys,atc-audit-anchors=/sources/atc-audit/anchors');
+    for (const file of ['atc-gateway/routes.json', 'atc-console/services.json']) {
+      assert.equal(statSync(join(out, 'compose', 'config', file)).mode & 0o777, 0o644, file);
+      assert.equal(statSync(join(out, 'compose', 'config', file, '..')).mode & 0o777, 0o755, file);
+    }
+    assert.equal(env('atc-backup').MEDIA_COPY_EXCLUDE, 'atc-media-files');
     assert.equal(env('atc-audit').ANCHOR_EXPORT_DIR, '/data/anchors');
     assert.match(env('atc-backup').BACKUP_OWNER_URLS, /(^|,)atc-notify=http:\/\/atc-notify:3001(,|$)/);
     assert.match(yml, /atc-auth\/keys:\/sources\/atc-auth-keys:ro/);
@@ -47,6 +53,7 @@ test('compose: every service from its Dockerfile, container URLs, image paths, p
     assert.equal(JSON.parse(readFileSync(join(out, 'compose', 'config', 'atc-gateway', 'routes.json'), 'utf8')).jwt.jwksUrl, 'http://atc-auth:3002/.well-known/jwks.json');
     assert.equal(JSON.parse(readFileSync(join(out, 'compose', 'config', 'atc-console', 'services.json'), 'utf8')).services[0].url, 'http://atc-notify:3001');
   } finally {
+    process.umask(umask);
     rmSync(out, { recursive: true, force: true });
   }
 });
