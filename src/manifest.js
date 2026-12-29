@@ -52,6 +52,12 @@ export const BACKUP_TREES = Object.freeze({
   'atc-audit-anchors': 'atc-audit/data/anchors',
 });
 
+/**
+ * The trees that are atc-media's own storage. atc-backup copies backups to that same atc-media, so it
+ * must not copy these there: each copy would land inside the next archive and double it.
+ */
+const MEDIA_STORAGE_TREES = Object.freeze(Object.entries(BACKUP_TREES).filter(([, path]) => path.startsWith('atc-media/')).map(([id]) => id));
+
 /** Each service's SQLite file under its folder (its DB_PATH default); atc-backup reads them in place. */
 export const DATA_FILES = Object.freeze({
   'atc-notify': 'notify.db', 'atc-auth': 'auth.db', 'atc-media': 'media.db', 'atc-audit': 'audit.db', 'atc-shortlink': 'shortlink.db', 'atc-flags': 'flags.db',
@@ -218,8 +224,11 @@ export const SERVICES = [
       // Operator-owned key ring (`id:64hex,...`) to encrypt backups at rest; keep the keys outside this host's backup volume.
       BACKUP_KEYS: c.keep('atc-backup', 'BACKUP_KEYS', ''),
       BACKUP_ACTIVE_KEY: c.keep('atc-backup', 'BACKUP_ACTIVE_KEY', ''),
-      // Off-host copies: every successful backup also goes to media as a private file.
+      // Every successful backup also goes to media as a private file. This is a second copy on the same
+      // host: it survives a deleted backup file, not a lost disk or host.
       MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-backup'),
+      // Media's own storage stays out of those copies; ids the operator excluded stay excluded.
+      MEDIA_COPY_EXCLUDE: [...new Set([...MEDIA_STORAGE_TREES, ...(c.env('atc-backup').get('MEDIA_COPY_EXCLUDE') ?? '').split(',').map((id) => id.trim()).filter(Boolean)])].join(','),
       ALLOW_LIVE_RESTORE: c.keep('atc-backup', 'ALLOW_LIVE_RESTORE', 'false'),
       // A live restore asks the owner's /health first and refuses (409 OWNER_RUNNING) while it answers.
       BACKUP_OWNER_URLS: Object.keys(DATA_FILES).map((owner) => `${owner}=${c.url(owner)}`).join(','),

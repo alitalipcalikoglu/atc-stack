@@ -415,6 +415,7 @@ export class EnvKnobs {
       RESTORE_DIR: "./data/restores",
       DRILL_INTERVAL_HOURS: "24",
       CHECK_TIMEOUT_MS: "600000",
+      BACKUP_TIMEOUT_MS: "3600000",
       BACKUP_INTERVAL_MIN: "360",
       RETENTION_COUNT: "14",
       RETENTION_DAYS: "30",
