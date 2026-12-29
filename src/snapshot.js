@@ -1,13 +1,29 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EnvFile } from './env-file.js';
-import { SERVICES } from './manifest.js';
+import { DATA_FILES, SERVICES } from './manifest.js';
 
-const MANIFEST_VERSION = 1;
+/** 2 when an entry is stored under `_external/` (its live path lies outside the service folder), else 1. */
+const MANIFEST_VERSIONS = Object.freeze([1, 2]);
+
+/**
+ * Every backed-up path an operator can move with a variable in the service's `.env`. `restore()`
+ * writes such an entry to where the variable points at restore time, never to a path the manifest
+ * names, and an entry whose live path lies outside the service folder is stored under
+ * `_external/<name>`, so it can never address anything outside the snapshot.
+ * @type {Readonly<Record<string, { service: string|null, kind: 'db'|'dir'|'file', variable: string, fallback: (id: string) => string, sub?: string, name: string }>>}
+ */
+const SETTINGS = Object.freeze({
+  DB_PATH: { service: null, kind: 'db', variable: 'DB_PATH', fallback: (id) => `./data/${/** @type {Record<string, string>} */ (DATA_FILES)[id] ?? `${id.replace(/^atc-/, '')}.db`}`, name: 'db.sqlite' },
+  'DATA_DIR/objects': { service: 'atc-media', kind: 'dir', variable: 'DATA_DIR', fallback: () => './data/files', sub: 'objects', name: 'objects' },
+  'DATA_DIR/variants': { service: 'atc-media', kind: 'dir', variable: 'DATA_DIR', fallback: () => './data/files', sub: 'variants', name: 'variants' },
+  ROUTES_FILE: { service: 'atc-gateway', kind: 'file', variable: 'ROUTES_FILE', fallback: () => 'routes.json', name: 'routes.json' },
+  SERVICES_FILE: { service: 'atc-console', kind: 'file', variable: 'SERVICES_FILE', fallback: () => 'services.json', name: 'services.json' },
+});
 
 /**
  * Read one variable from a service's `.env`, unquoted. Empty string when missing or no `.env` yet.
@@ -34,21 +50,31 @@ function pathInside(root, target) {
 }
 
 /**
+ * Where a setting points for one service, from its `.env`.
+ * @param {string} id @param {string} serviceDir @param {string} setting
+ */
+function locate(id, serviceDir, setting) {
+  const s = SETTINGS[setting];
+  const base = envVar(serviceDir, s.variable) || s.fallback(id);
+  const live = resolve(serviceDir, base, s.sub ?? '');
+  const rel = relative(serviceDir, live);
+  const external = rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  return { live, external, path: external ? `_external/${s.name}` : rel };
+}
+
+/**
  * What a full-stack backup covers, beyond "every service's SQLite database": paths that hold data
  * a database restore alone cannot reconstruct. Anything not listed here (media's `tmp/`, generated
- * `node_modules`, PM2 logs, …) is either regenerable or not data. Resolved per service from its own
- * `.env` (paths are configurable), not hardcoded, so the manifest always records what that service
- * was actually configured to use at backup time.
- * @type {Record<string, (serviceDir: string, log?: (line: string) => void) => string[]>}
+ * `node_modules`, PM2 logs, …) is either regenerable or not data. Each item is either a `setting`
+ * (see {@link SETTINGS}; paths are configurable, so they are resolved from the service's own `.env`)
+ * or a fixed `path` inside the service folder.
+ * @type {Record<string, (serviceDir: string, log?: (line: string) => void) => ({ setting: string }|{ path: string })[]>}
  */
 const EXTRA_PATHS = {
-  'atc-media': (dir) => {
-    const dataDir = envVar(dir, 'DATA_DIR') || './data/files';
-    return ['objects', 'variants'].map((sub) => relTo(dir, join(dataDir, sub)));
-  },
-  'atc-auth': () => ['keys'],
-  'atc-gateway': (dir) => [relTo(dir, envVar(dir, 'ROUTES_FILE') || 'routes.json')],
-  'atc-console': (dir) => [relTo(dir, envVar(dir, 'SERVICES_FILE') || 'services.json')],
+  'atc-media': () => [{ setting: 'DATA_DIR/objects' }, { setting: 'DATA_DIR/variants' }],
+  'atc-auth': () => [{ path: 'keys' }],
+  'atc-gateway': () => [{ setting: 'ROUTES_FILE' }],
+  'atc-console': () => [{ setting: 'SERVICES_FILE' }],
   /**
    * The Ed25519 anchor signing key pair — cryptographic continuity material for
    * `chain/verify`/anchoring, not reconstructible from the database alone (the private key is
@@ -83,14 +109,14 @@ const EXTRA_PATHS = {
     };
     const privatePath = envVar(dir, 'ANCHOR_PRIVATE_KEY_PATH');
     if (!privatePath) return []; // anchoring not configured: nothing to back up
-    /** @type {string[]} */
+    /** @type {{ path: string }[]} */
     const paths = [];
     const rel = resolveKeyPath('ANCHOR_PRIVATE_KEY_PATH', privatePath);
-    if (rel) paths.push(rel);
+    if (rel) paths.push({ path: rel });
     const previousPath = envVar(dir, 'ANCHOR_PREVIOUS_PUBLIC_KEY_PATH');
     if (previousPath) {
       const prevRel = resolveKeyPath('ANCHOR_PREVIOUS_PUBLIC_KEY_PATH', previousPath);
-      if (prevRel) paths.push(prevRel);
+      if (prevRel) paths.push({ path: prevRel });
     }
     return paths;
   },
@@ -183,7 +209,10 @@ export class Snapshot {
    */
   async create({ dir } = {}) {
     const dest = resolve(dir || join(this.root, 'backups', Snapshot.#timestamp()));
-    mkdirSync(dest, { recursive: true });
+    // Only an empty or new directory: this run then owns every file in it, and nothing that was
+    // there before can be overwritten, removed or picked up into the snapshot.
+    if (existsSync(dest) && (!statSync(dest).isDirectory() || readdirSync(dest).length)) throw new Error(`${dest}: not an empty directory; choose a new one for the snapshot`);
+    mkdirSync(dest, { recursive: true, mode: 0o700 });
     /** @type {any[]} */
     const entries = [];
     for (const id of ALL_SERVICES) {
@@ -194,38 +223,59 @@ export class Snapshot {
       mkdirSync(outDir, { recursive: true });
 
       if (DB_SERVICES.includes(id)) {
-        const dbPath = Snapshot.#dbPath(serviceDir);
-        if (existsSync(dbPath)) {
-          const rel = relTo(serviceDir, dbPath);
-          const outFile = join(outDir, rel);
-          const schemaVersion = Snapshot.#backupDb(dbPath, outFile);
-          entries.push({ service: id, kind: 'db', path: rel, schemaVersion, packageVersion, sha256: Snapshot.#hashFile(outFile) });
-          this.log(`${id}: ${rel} (schema v${schemaVersion})`);
+        const { live, path, external } = locate(id, serviceDir, 'DB_PATH');
+        if (existsSync(live)) {
+          const outFile = Snapshot.#destination(dest, join(outDir, path), live);
+          const schemaVersion = Snapshot.#backupDb(live, outFile);
+          entries.push({ service: id, kind: 'db', path, setting: 'DB_PATH', ...(external ? { external } : {}), schemaVersion, packageVersion, sha256: Snapshot.#hashFile(outFile) });
+          this.log(`${id}: ${external ? live : path} (schema v${schemaVersion})`);
         } else {
           this.log(`${id}: no database file yet, skipped`);
         }
       }
 
-      for (const rel of EXTRA_PATHS[id]?.(serviceDir, this.log) ?? []) {
-        const src = join(serviceDir, rel);
-        if (!existsSync(src)) { this.log(`${id}: ${rel} does not exist, skipped`); continue; }
-        const out = join(outDir, rel);
-        const st = lstatSync(src);
-        if (st.isSymbolicLink()) throw new Error(`${id}/${rel} is a symlink; refusing to back it up`);
-        if (st.isDirectory()) {
-          Snapshot.#copyDir(src, out);
-          entries.push({ service: id, kind: 'dir', path: rel, packageVersion, sha256: Snapshot.#hashDir(out) });
-        } else {
-          mkdirSync(dirname(out), { recursive: true });
-          Snapshot.#copyFile(src, out);
-          entries.push({ service: id, kind: 'file', path: rel, packageVersion, sha256: Snapshot.#hashFile(out) });
-        }
-        this.log(`${id}: ${rel}`);
+      for (const item of EXTRA_PATHS[id]?.(serviceDir, this.log) ?? []) {
+        const setting = 'setting' in item ? item.setting : undefined;
+        const { live, path, external } = setting ? locate(id, serviceDir, setting) : { live: join(serviceDir, /** @type {{ path: string }} */ (item).path), path: /** @type {{ path: string }} */ (item).path, external: false };
+        const label = external ? live : path;
+        if (!existsSync(live)) { this.log(`${id}: ${label} does not exist, skipped`); continue; }
+        const st = lstatSync(live);
+        if (st.isSymbolicLink()) throw new Error(`${id}/${label} is a symlink; refusing to back it up`);
+        const out = Snapshot.#destination(dest, join(outDir, path), live);
+        const kind = st.isDirectory() ? 'dir' : 'file';
+        if (kind === 'dir') Snapshot.#copyDir(live, out);
+        else Snapshot.#copyFile(live, out);
+        entries.push({ service: id, kind, path, ...(setting ? { setting } : {}), ...(external ? { external } : {}), packageVersion, sha256: kind === 'dir' ? Snapshot.#hashDir(out) : Snapshot.#hashFile(out) });
+        this.log(`${id}: ${label}`);
       }
     }
-    const manifest = { manifestVersion: MANIFEST_VERSION, createdAt: new Date().toISOString(), entries };
-    writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    const manifest = { manifestVersion: entries.some((e) => e.external) ? 2 : 1, createdAt: new Date().toISOString(), entries };
+    writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
     return { dir: dest, manifest };
+  }
+
+  /**
+   * A path this run may write: strictly inside the snapshot directory once symlinks are resolved,
+   * not yet there, and neither the source, its `-wal`/`-shm`, nor inside the source.
+   * @param {string} dest Snapshot directory. @param {string} out @param {string} source
+   */
+  static #destination(dest, out, source) {
+    const root = Snapshot.#realPath(dest);
+    const target = Snapshot.#realPath(out);
+    const from = Snapshot.#realPath(source);
+    if (!target.startsWith(root + sep)) throw new Error(`${out}: would be written outside the snapshot directory`);
+    if ([from, `${from}-wal`, `${from}-shm`].includes(target)) throw new Error(`${out}: is the file being backed up`);
+    if (pathInside(from, root)) throw new Error(`${dest}: the snapshot directory lies inside ${source}, which it is meant to back up`);
+    if (lstatSync(out, { throwIfNoEntry: false })) throw new Error(`${out}: already exists`);
+    return out;
+  }
+
+  /** `realpath` that also works for a path whose last parts do not exist yet. @param {string} path @returns {string} */
+  static #realPath(path) {
+    const full = resolve(path);
+    if (lstatSync(full, { throwIfNoEntry: false })) return realpathSync(full);
+    const parent = dirname(full);
+    return parent === full ? full : join(Snapshot.#realPath(parent), basename(full));
   }
 
   /**
@@ -245,16 +295,27 @@ export class Snapshot {
     // opens cleanly (including the forward-version guard) from a staged copy.
     /** @type {any[]} */
     const plan = [];
+    const snapshotRoot = Snapshot.#realPath(dir);
+    /** @type {Set<string>} */
+    const targets = new Set();
     for (const entry of manifest.entries) {
       if (!wanted.includes(entry.service)) continue;
+      const label = `${entry.service}/${entry.path}`;
       const serviceDir = join(this.root, entry.service);
       const src = Snapshot.#assertInside(dir, join(dir, entry.service, entry.path));
-      if (!existsSync(src)) throw new Error(`${entry.service}/${entry.path}: missing from snapshot (incomplete backup)`);
+      if (!existsSync(src)) throw new Error(`${label}: missing from snapshot (incomplete backup)`);
+      if (!Snapshot.#realPath(src).startsWith(snapshotRoot + sep)) throw new Error(`${label}: escapes ${dir}`);
       const actualHash = entry.kind === 'dir' ? Snapshot.#hashDir(src) : Snapshot.#hashFile(src);
-      if (actualHash !== entry.sha256) throw new Error(`${entry.service}/${entry.path}: checksum mismatch (corrupt backup)`);
+      if (actualHash !== entry.sha256) throw new Error(`${label}: checksum mismatch (corrupt backup)`);
       Snapshot.#assertNoSymlinks(src);
-      const target = Snapshot.#assertInside(serviceDir, join(serviceDir, entry.path));
-      plan.push({ entry, src, target, serviceDir, label: `${entry.service}/${entry.path}` });
+      const target = this.#target(entry, serviceDir);
+      const real = Snapshot.#realPath(target);
+      if (targets.has(real)) throw new Error(`${label}: ${target} is also the target of another entry`);
+      targets.add(real);
+      if (pathInside(snapshotRoot, real) || pathInside(real, snapshotRoot)) throw new Error(`${label}: target ${target} overlaps the snapshot directory`);
+      const st = statSync(target, { throwIfNoEntry: false });
+      if (st && (entry.kind === 'dir' ? !st.isDirectory() : !st.isFile())) throw new Error(`${label}: ${target} is not a ${entry.kind === 'dir' ? 'directory' : 'file'}`);
+      plan.push({ entry, src, target, serviceDir, label });
     }
     for (const { entry, src, serviceDir } of plan) {
       if (entry.kind !== 'db') continue;
@@ -289,6 +350,21 @@ export class Snapshot {
     }
 
     return { outcome: 'restored', restored: applied.map(({ item }) => item.label), failed: null, rolledBack: [], rollbackFailed: [], skipped, runId };
+  }
+
+  /**
+   * Where an entry is restored to: the configured location for a database or any other entry that
+   * carries a setting, the recorded path inside the service folder for the fixed ones.
+   * @param {any} entry @param {string} serviceDir
+   * @returns {string}
+   */
+  #target(entry, serviceDir) {
+    const setting = entry.kind === 'db' ? 'DB_PATH' : entry.setting;
+    if (setting === undefined) return Snapshot.#assertInside(serviceDir, join(serviceDir, entry.path));
+    const known = Object.hasOwn(SETTINGS, setting) ? SETTINGS[setting] : null;
+    const owned = known && (known.service === entry.service || (known.service === null && DB_SERVICES.includes(entry.service)));
+    if (!owned || known.kind !== entry.kind) throw new Error(`${entry.service}/${entry.path}: unknown setting "${setting}" (corrupt backup)`);
+    return locate(entry.service, serviceDir, setting).live;
   }
 
   /**
@@ -471,13 +547,6 @@ export class Snapshot {
     return err instanceof Error ? err.message : String(err);
   }
 
-  /** @param {string} serviceDir */
-  static #dbPath(serviceDir) {
-    const envPath = join(serviceDir, '.env');
-    const rel = (existsSync(envPath) ? EnvFile.load(envPath).toObject().DB_PATH : '') || './data/db.sqlite';
-    return resolve(serviceDir, rel);
-  }
-
   /**
    * `VACUUM INTO` a live database file into a fresh, consistent snapshot file — safe to run without
    * stopping the service: it takes its own read-consistent view, even under concurrent WAL writers.
@@ -486,11 +555,11 @@ export class Snapshot {
    */
   static #backupDb(dbPath, outFile) {
     mkdirSync(dirname(outFile), { recursive: true });
-    if (existsSync(outFile)) rmSync(outFile);
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
       const { user_version: schemaVersion } = /** @type {{ user_version: number }} */ (db.prepare('PRAGMA user_version').get());
       db.prepare('VACUUM INTO ?').run(outFile);
+      chmodSync(outFile, statSync(dbPath).mode & 0o777);
       return schemaVersion;
     } finally {
       db.close();
@@ -508,7 +577,7 @@ export class Snapshot {
     } catch {
       throw new Error(`${dir}: manifest.json is not valid JSON (corrupt backup)`);
     }
-    if (manifest.manifestVersion !== MANIFEST_VERSION || !Array.isArray(manifest.entries)) {
+    if (!MANIFEST_VERSIONS.includes(manifest.manifestVersion) || !Array.isArray(manifest.entries)) {
       throw new Error(`${dir}: manifest.json is not a recognised snapshot manifest (corrupt or incompatible backup)`);
     }
     return manifest;
@@ -536,8 +605,9 @@ export class Snapshot {
    */
   static #copyFile(src, dest) {
     mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, readFileSync(src));
-    chmodSync(dest, statSync(src).mode & 0o777);
+    const mode = statSync(src).mode & 0o777;
+    writeFileSync(dest, readFileSync(src), { mode, flag: 'wx' });
+    chmodSync(dest, mode);
   }
 
   /** @param {string} src @param {string} dest */

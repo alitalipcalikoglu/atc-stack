@@ -517,3 +517,145 @@ test('auth regression: JWT signing keys are still included, restored, and manife
   assert.equal(result.outcome, 'restored');
   assert.ok(readFileSync(join(dir, 'keys', 'jwt-private.pem'), 'utf8').includes('BEGIN PRIVATE KEY'), 'the real private key is back after restore, not the post-backup mutation');
 });
+
+/** @param {string} dbFile @param {string} [name] Insert a policy, or with no name read them all. */
+async function policies(dbFile, name) {
+  const { Database } = await import(pathToFileURL(join(workspaceRoot, 'atc-ratelimit', 'src/db.js')).href);
+  const db = new Database(dbFile);
+  try {
+    if (name) db.prepare("INSERT INTO policies (name, limits, created_by, created_at, updated_at) VALUES (?, '[]', 'test', 0, 0)").run(name);
+    return /** @type {any[]} */ (db.prepare('SELECT name FROM policies ORDER BY name').all()).map((r) => r.name);
+  } finally {
+    db.close();
+  }
+}
+
+/** Every file under `dir`. @param {string} dir @returns {string[]} */
+const filesUnder = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+
+/**
+ * The database of a service outside its folder. The relative form is what used to make a backup
+ * write onto the live file (`<dest>/atc-ratelimit/../../vol/live.db`) and delete it first.
+ */
+for (const [title, form, destination] of /** @type {const} */ ([
+  ['a snapshot directory at the depth of the workspace', 'relative', ['s']],
+  ['a shallower snapshot directory', 'relative', ['..', 's']],
+  ['a deeper snapshot directory', 'relative', ['ws', 'backups', 'x']],
+  ['an absolute DB_PATH', 'absolute', ['s']],
+])) {
+  test(`backup never touches an out-of-tree database: ${title}`, async () => {
+    const area = mkdtempSync(join(fixtureRoot, 'oot-'));
+    const base = join(area, 'deep');
+    const root = join(base, 'ws');
+    const live = join(base, 'vol', 'live.db');
+    mkdirSync(join(base, 'vol'), { recursive: true });
+    const dir = realServiceFixture(root, 'atc-ratelimit');
+    writeFileSync(join(dir, '.env'), `DB_PATH=${form === 'absolute' ? live : '../../vol/live.db'}\n`);
+    await policies(live, 'kept');
+    // Where the old relative layout would have landed: whatever is there belongs to someone else.
+    const dest = join(base, ...destination);
+    const decoy = join(dest, 'atc-ratelimit', '../../vol/live.db');
+    if (resolve(decoy) !== live) {
+      mkdirSync(resolve(decoy, '..'), { recursive: true });
+      writeFileSync(decoy, 'not yours');
+    }
+
+    const { dir: snapshotDir, manifest } = await new Snapshot({ root, exec: fakeExec }).create({ dir: dest });
+    assert.deepEqual(await policies(live), ['kept'], 'the live database survives the backup');
+    if (resolve(decoy) !== live) assert.equal(readFileSync(decoy, 'utf8'), 'not yours');
+    assert.deepEqual([manifest.manifestVersion, manifest.entries[0].path, manifest.entries[0].external], [2, '_external/db.sqlite', true]);
+    assert.deepEqual(filesUnder(snapshotDir).map((f) => f.slice(snapshotDir.length + 1)).sort(), ['atc-ratelimit/_external/db.sqlite', 'manifest.json']);
+
+    await policies(live, 'later');
+    const result = await new Snapshot({ root, exec: fakeExec }).restore(snapshotDir);
+    assert.equal(result.outcome, 'restored');
+    assert.deepEqual(await policies(live), ['kept'], 'restored to the configured DB_PATH');
+    assert.equal(existsSync(join(dir, '_external')), false, 'nothing is written into the service folder');
+  });
+}
+
+test('restore follows DB_PATH as configured now, in both directions', async () => {
+  const root = mkdtempSync(join(fixtureRoot, 'moved-'));
+  const dir = realServiceFixture(root, 'atc-ratelimit');
+  const inside = join(dir, 'data', 'ratelimit.db');
+  const outside = join(root, 'vol', 'r.db');
+  mkdirSync(join(dir, 'data'), { recursive: true });
+  await policies(inside, 'from-inside');
+  const snap = new Snapshot({ root, exec: fakeExec });
+  const first = (await snap.create({ dir: join(root, 'snap-a') })).dir;
+
+  writeFileSync(join(dir, '.env'), `DB_PATH=${outside}\n`);
+  assert.equal((await snap.restore(first)).outcome, 'restored');
+  assert.deepEqual(await policies(outside), ['from-inside']);
+
+  await policies(outside, 'from-outside');
+  const second = (await snap.create({ dir: join(root, 'snap-b') })).dir;
+  writeFileSync(join(dir, '.env'), 'DB_PATH=./data/ratelimit.db\n');
+  assert.equal((await snap.restore(second)).outcome, 'restored');
+  assert.deepEqual(await policies(inside), ['from-inside', 'from-outside']);
+});
+
+test('backup refuses a destination it does not own or that lies inside what it copies, and removes nothing', async () => {
+  const root = mkdtempSync(join(fixtureRoot, 'dest-'));
+  const dir = realServiceFixture(root, 'atc-media', 'DATA_DIR=./data/files\n');
+  const objects = join(dir, 'data', 'files', 'objects');
+  mkdirSync(objects, { recursive: true });
+  writeFileSync(join(objects, 'a.bin'), 'blob');
+  (await openDb(dir)).close();
+  const snap = new Snapshot({ root, exec: fakeExec });
+
+  const used = join(root, 'used');
+  mkdirSync(join(used, 'atc-media', 'data'), { recursive: true });
+  writeFileSync(join(used, 'atc-media', 'data', 'media.db'), 'an older file');
+  await assert.rejects(snap.create({ dir: used }), /not an empty directory/);
+  assert.equal(readFileSync(join(used, 'atc-media', 'data', 'media.db'), 'utf8'), 'an older file');
+
+  await assert.rejects(snap.create({ dir: join(objects, 'snap') }), /lies inside/);
+  // The same through a symlink that only looks like it is elsewhere.
+  symlinkSync(objects, join(root, 'elsewhere'), 'dir');
+  await assert.rejects(snap.create({ dir: join(root, 'elsewhere', 'snap2') }), /lies inside/);
+  assert.equal(readFileSync(join(objects, 'a.bin'), 'utf8'), 'blob');
+});
+
+test('media blobs, routes.json and services.json outside their folders are stored under fixed names and restored in place', async () => {
+  const root = mkdtempSync(join(fixtureRoot, 'oot-files-'));
+  const media = realServiceFixture(root, 'atc-media', `DATA_DIR=${join(root, 'vol', 'files')}\n`);
+  mkdirSync(join(root, 'vol', 'files', 'objects'), { recursive: true });
+  writeFileSync(join(root, 'vol', 'files', 'objects', 'a.bin'), 'blob v1');
+  (await openDb(media)).close();
+  for (const [id, variable, file] of [['atc-gateway', 'ROUTES_FILE', 'routes.json'], ['atc-console', 'SERVICES_FILE', 'services.json']]) {
+    mkdirSync(join(root, id), { recursive: true });
+    writeFileSync(join(root, id, 'package.json'), '{"version":"0.0.0"}');
+    writeFileSync(join(root, id, '.env'), `${variable}=../vol/etc/${file}\n`);
+    mkdirSync(join(root, 'vol', 'etc'), { recursive: true });
+    writeFileSync(join(root, 'vol', 'etc', file), `${id} v1`);
+  }
+  const snap = new Snapshot({ root, exec: fakeExec });
+  const { dir: snapshotDir } = await snap.create({ dir: join(root, 'snap') });
+  assert.deepEqual(filesUnder(snapshotDir).map((f) => f.slice(snapshotDir.length + 1)).filter((f) => !f.endsWith('.sqlite') && !f.endsWith('.db')).sort(),
+    ['atc-console/_external/services.json', 'atc-gateway/_external/routes.json', 'atc-media/_external/objects/a.bin', 'manifest.json']);
+
+  writeFileSync(join(root, 'vol', 'files', 'objects', 'a.bin'), 'blob v2');
+  writeFileSync(join(root, 'vol', 'etc', 'routes.json'), 'v2');
+  writeFileSync(join(root, 'vol', 'etc', 'services.json'), 'v2');
+  assert.equal((await snap.restore(snapshotDir)).outcome, 'restored');
+  assert.equal(readFileSync(join(root, 'vol', 'files', 'objects', 'a.bin'), 'utf8'), 'blob v1');
+  assert.equal(readFileSync(join(root, 'vol', 'etc', 'routes.json'), 'utf8'), 'atc-gateway v1');
+  assert.equal(readFileSync(join(root, 'vol', 'etc', 'services.json'), 'utf8'), 'atc-console v1');
+});
+
+test('restore refuses a manifest that names a setting the service does not have, or a symlinked snapshot folder', async () => {
+  const root = mkdtempSync(join(fixtureRoot, 'bad-manifest-'));
+  const dir = realServiceFixture(root, 'atc-ratelimit');
+  (await openDb(dir)).close();
+  const snap = new Snapshot({ root, exec: fakeExec });
+  const { dir: snapshotDir, manifest } = await snap.create({ dir: join(root, 'snap') });
+  writeFileSync(join(snapshotDir, 'manifest.json'), JSON.stringify({ ...manifest, entries: [{ ...manifest.entries[0], kind: 'file', setting: 'ROUTES_FILE' }] }));
+  await assert.rejects(snap.restore(snapshotDir), /unknown setting/);
+
+  writeFileSync(join(snapshotDir, 'manifest.json'), JSON.stringify(manifest));
+  cpSync(join(snapshotDir, 'atc-ratelimit'), join(root, 'outside'), { recursive: true });
+  rmSync(join(snapshotDir, 'atc-ratelimit'), { recursive: true });
+  symlinkSync(join(root, 'outside'), join(snapshotDir, 'atc-ratelimit'), 'dir');
+  await assert.rejects(snap.restore(snapshotDir), /escapes/);
+});
