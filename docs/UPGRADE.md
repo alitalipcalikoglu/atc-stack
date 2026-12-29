@@ -12,6 +12,45 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.45
+
+The money and data fixes of the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 823 operations, 196 tools. `stack upgrade` takes the snapshot first and runs `setup`. Stored data is migrated forward on start: atc-payments migrations v5 and v6, atc-notify v7, atc-backup 3, atc-media 5. A migrated database does not open in the older service; go back only with the snapshot.
+
+**Every service**
+- Audit events the audit service refuses (wrong key or URL) are kept and retried instead of dropped; new gauge `audit_forward_refused_status`, and `audit_forward_pending` is a whole number. Add the alerts in [OBSERVABILITY.md](OBSERVABILITY.md). The gateway and console buffers are in memory: what waits is lost if they stop while the audit service refuses them.
+- An inbound `X-Request-Id` over 128 characters is replaced by a new UUID (was taken over).
+- atc-auth without `AUDIT_URL` no longer accumulates audit outbox rows.
+- atc-queue: redriving a message drops its TTL.
+
+**atc-payments**
+- An `Idempotency-Key` is bound for good to the caller and body that used it first; reuse by another caller or with another body is `409 IDEMPOTENCY_MISMATCH`. A retry looks an unknown outcome up at Stripe before it charges again.
+- Audit actions are now `atc-payments.setup_intent.create` and `atc-payments.payment_method.detach`; update saved audit queries.
+- New admin operations `customers.anonymize`, `outbox.listDead`, `outbox.requeueDead`; new gauge `payments_orphan_intents`, event `payment.orphaned` and `ops.payments.orphan_intent`.
+- After restoring a payments backup, run `POST /v1/reconciliation` with `repair` over the time since the backup **before** clients retry: it brings back payments the backup does not know and syncs the changed ones.
+
+**atc-notify and atc-media**
+- Dead delivery and file events are listed and requeued with `outbox.listDead` and `outbox.requeueDead` (admin key).
+- Without `WEBHOOK_OUT_URL` no event is written.
+
+**atc-backup**
+- A tree that holds the storage of the receiving atc-media is no longer copied there (`MEDIA_COPY_EXCLUDE`; setup sets `atc-media-files`). Copies made before stay until retention removes their backups. A copy on an atc-media of the same host is not an off-host copy.
+- A failed scheduled backup is retried after minutes; a backup longer than `BACKUP_TIMEOUT_MS` (default 1 h) fails.
+- Each backup file has a signed `<file>.json` manifest beside it; new admin operation `backups.import` registers signed backups after the records are lost.
+- `POST /v1/reconcile` takes `{ deleteOrphans }` and also answers `adopted`, `orphansDeleted`, `orphansKept`. Backups of sources that are no longer configured are not copied.
+
+**atc-export**
+- An audit export past `EXPORT_MAX_ROWS` fails with `TOO_MANY_ROWS`; it is complete or it fails.
+
+**atc-console**
+- The audit actions `atc-payments.paymentMethod.detach` and `atc-notify.message.retryMany` were refused by atc-audit for their capitals and are renamed to accepted ones.
+
+**atc-stack**
+- `backup --dir` must be a new or empty directory; a backup never overwrites or removes a file it did not create.
+- Database, data and config paths outside a service's folder are stored under `<service>/_external/`, with manifest version 2 (an older stack refuses such a snapshot). `restore` writes to the paths configured in the current `.env`, not to the paths of the time of the backup.
+- `.env` files, the gateway routes, the console services file, `mcp.env` and `.mcp.json` are mode 0600 (`setup` and `up` fix existing ones), so the services must run as the user that runs the stack.
+- `keys rotate` changes only the key variables of the issuer and the holders; every other byte of the files stays. If it fails, run the same command again.
+- MCP: three new read tools (`outbox.listDead` of media, notify, payments); the media and notify ones need an admin key.
+
 ## Upgrading to 1.43
 
 Same rule as 1.42: no users yet, so contracts are replaced outright, no compatibility paths. Breaks are listed old, then new. `stack upgrade` takes the snapshot first; `npm run up` now also writes any `.env.example` key your `.env` lacks (see the stack section), so a plain pull plus `npm run up` is enough for new knobs.

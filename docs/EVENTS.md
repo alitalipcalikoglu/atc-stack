@@ -18,6 +18,7 @@ These mean "a person should look". webhook-out delivers every `ops.*` event to a
 | `ops.webhook.subscription_disabled` | atc-webhook-out | A subscription was disabled after repeated failures | warning |
 | `ops.audit.denied_spike` | atc-audit | One source stored many `denied` events in a short window | warning |
 | `ops.payments.outbox_dead` | atc-payments | A payment event used up its delivery attempts | critical |
+| `ops.payments.orphan_intent` | atc-payments | Stripe holds or took money on an intent of this service that has had no payment here for 5 minutes, once per intent. Run `POST /v1/reconciliation` with `repair` to adopt it | warning |
 
 ## Domain events
 
@@ -32,6 +33,7 @@ For systems that react to a change. They carry identifiers and never personal da
 | `backup.completed` | atc-backup | `source`, `id`, `size`, `sha256` |
 | `export.completed`, `export.failed` | atc-export | `id`, `status`, `source`, `format`, `rows`, `bytes`, `file`, `error`, `finishedAt` |
 | `render.completed`, `render.failed`, `render.cancelled` | atc-render | `id`, `status`, `template`, `version`, `pages`, `bytes`, `mediaId`, `error`, `finishedAt` |
+| `payment.orphaned` | atc-payments | `providerId`, `paymentId`, `status`, `amount`, `currency`, `createdAt` (written to the payments outbox, so it survives a crash) |
 | `payment.*`, `refund.*` | atc-payments | see its `examples/events.md` |
 
 ## Subscribing

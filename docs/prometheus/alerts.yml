@@ -86,3 +86,21 @@ groups:
         expr: geo_database_stale == 1
         labels: { severity: info }
         annotations: { summary: "The IP database is older than MMDB_MAX_AGE_DAYS" }
+
+  - name: atc-web-operator-action
+    rules:
+      - alert: AtcAuditRefused
+        expr: audit_forward_refused_status > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }}: atc-audit refuses its events with HTTP {{ $value }}; check AUDIT_URL and AUDIT_API_KEY" }
+      - alert: AtcPaymentsOrphanIntent
+        expr: payments_orphan_intents > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Money at Stripe without a payment here; run a reconciliation with repair" }
+      - alert: AtcBackupMediaCopyRefused
+        expr: backup_media_copy_refused == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Source {{ $labels.source }} is not copied to atc-media: list it in MEDIA_COPY_EXCLUDE" }

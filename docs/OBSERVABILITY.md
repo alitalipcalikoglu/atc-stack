@@ -188,7 +188,16 @@ Dashboard panels worth building first (Grafana or any other tool that reads Prom
 | Backup age per source | `time() - backup_last_success_timestamp_seconds` |
 | Monitors failing | `count(status_monitor_up == 0)` |
 | Webhook backlog | `webhook_backlog`, `webhook_oldest_queued_age_seconds` |
-| Audit and event pipelines | `audit_forward_pending`, `events_publish_pending` |
-| Payments outbox | `payments_outbox_pending` |
+| Audit and event pipelines | `audit_forward_pending`, `audit_forward_refused_status`, `events_publish_pending` |
+| Payments outbox and orphans | `payments_outbox_pending`, `payments_orphan_intents` |
+| Media copies refused | `backup_media_copy_refused` |
+
+Gauges that mean an operator has to act. Set an alert on each; [`prometheus/alerts.yml`](prometheus/alerts.yml) carries the rules.
+
+| Gauge | Exposed by | Meaning and what to do |
+|---|---|---|
+| `audit_forward_refused_status` | every service that forwards audit events, the gateway included (not atc-audit; the console has no `/metrics`, watch its log) | HTTP status with which atc-audit refuses this service; 0 = none. Events are kept: fix `AUDIT_API_KEY` (401/403) or `AUDIT_URL` (404, redirect). The gateway buffers in memory, so a restart while refused loses what waits |
+| `payments_orphan_intents` | atc-payments | Stripe intents that hold or moved money without a payment here. Run `POST /v1/reconciliation` with `repair` |
+| `backup_media_copy_refused{source}` | atc-backup | 1 = the tree holds the receiving atc-media's own storage, so it is not copied there. List the source in `MEDIA_COPY_EXCLUDE` (setup does this for the stack's media trees) |
 
 Logs: every service writes one JSON line per event to stdout (see "Structured log fields"). Under PM2 that lands in `~/.pm2/logs`; under Docker use the `json-file` or `journald` driver, or ship stdout to any collector that parses JSON lines. Join lines of one request across services by `reqId`.
