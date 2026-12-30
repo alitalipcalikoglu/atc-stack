@@ -427,9 +427,8 @@ It brings back code, configuration and data together, in this order:
    1.47 it records them), else from the tag of the release it was taken on.
 2. **Stop** every service and wait until its port is closed.
 3. **Code and configuration.** Every repository is checked out (detached) at its old commit, with
-   `npm ci`; the console is built. The `.env` files, `routes.json`, `services.json` and the MCP files
-   are put back as they were before `setup` of the new release ran. For a snapshot that belongs to no upgrade
-   they stay as they are.
+   `npm ci`; the console is built. What the upgrade changed in the `.env` files and `services.json` is undone,
+   and nothing else ("The configuration" below). For a snapshot that belongs to no upgrade they stay as they are.
 4. **Data.** The old code opens a copy of every database first and refuses a schema it does not know;
    then the snapshot is restored as `stack restore` does it. A database the newer release created is
    moved aside when its schema is unknown to the old code. No service starts before this has passed.
@@ -440,28 +439,41 @@ After that point, and when putting back fails, everything stays stopped and the 
 where it stopped; `upgrade` refuses until it has finished. What the services wrote since the snapshot
 is not in the restored data; it stays next to it as `.before-restore-<runId>`.
 
-### Credentials changed since the upgrade
+### The configuration
 
-The configuration that comes back holds the credentials of that time. When any was replaced, removed,
-limited or added since (`keys rotate`, an edited key list, a new `SMTP_URL`, a new JWT key), the
-rollback stops before it changes anything and names the services, variables and key holders, never a
-value. Then choose:
+A rollback starts from the configuration in use now. While an upgrade runs it records every file it writes, so
+the rollback can tell its changes from yours: a variable that still is as the upgrade wrote it goes back to the
+value before, and everything that was changed since stays as it is now. That holds for every variable, also for
+an upgrade that was interrupted and run again.
 
-- `--keep-credentials`: the old release runs with the credentials in use now, on the accepting and the
-  presenting side. A removed key stays removed, and no key gets more rights than it has now: role, scopes and
-  flags that were narrowed or changed stay, the MCP server stays read-only, and only rights the newer release added
-  go back to the older form. The old code reads every changed configuration before any data is touched: when it does
-  not accept one, or does not know a limit and would drop it, everything is put back and the key is named. If
-  the old stack widens a key while it starts, the command names it and exits 1.
-- `--old-credentials`: the old ones come back, **including any that leaked**. Rotate them afterwards.
+What goes back never allows more than now:
+
+- keys, secrets and passwords in use stay, on the accepting and the presenting side. A key that was removed stays
+  removed; one the upgrade issued goes. The rights of a key go back only when they are no wider than the present ones;
+- limits per key, `HOST`, `PORT`, `COOKIE_SECURE`, `ALLOW_INSECURE_URLS`, `TARGET_ALLOW_*`, `routes.json` and the
+  files of the MCP server stay;
+- `TRUST_PROXY_HOPS` does not come back where `HOST` is another one now; the old stack derives it again.
+
+The rollback stops before it changes anything, and names the service and the variable, never a value, when
+
+- a variable was set since that the old release does not know (it might be a limit): take it out of the `.env` if
+  the old release may run without it;
+- a key that protects stored data was replaced (below): `--keep-credentials` lets those go back and keeps the rest.
+
+The old code then reads every configuration that differs from the one it last ran with, before any data is
+touched. When it does not accept one, or does not know a limit of a key and would drop it, everything is put back
+and the key is named. If the old stack widens a key while it starts, the command names it and exits 1.
+
+`--old-credentials` brings the whole configuration of that time back instead, **including credentials that leaked
+and limits that were loose**. Rotate and limit them afterwards.
 
 Keys that protect stored data are separate, because the restored data can only be read with the key it was
-written with. With either option:
+written with:
 
 | Key | What happens |
 |---|---|
-| `MFA_SECRETS_KEY` (atc-auth), `PUSH_SECRETS_KEY` (atc-queue), `SECRETS_KEY` (atc-webhook-out) | goes back with the data |
-| `SECRETS_KEY` (atc-console) | `--keep-credentials` keeps the current one when `SECRETS_PREVIOUS_KEY` is the key of the restored data; otherwise it goes back |
+| `MFA_SECRETS_KEY` (atc-auth), `PUSH_SECRETS_KEY` (atc-queue), `SECRETS_KEY` (atc-webhook-out) | replaced since: the rollback stops; with either option the old one goes back with the data |
+| `SECRETS_KEY` (atc-console) | the current one stays when `SECRETS_PREVIOUS_KEY` is the key of the restored data; otherwise the same |
 | anchor key (atc-audit) | the same, with `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` |
 | `BACKUP_KEYS` (atc-backup) | the keys of both are kept, because existing backups are not rolled back; two different keys under one id stop the rollback |
 

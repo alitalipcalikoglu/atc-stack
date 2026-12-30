@@ -21,11 +21,11 @@ export class RollbackError extends Error {}
  * 1. Check, changing nothing: the snapshot, a clean tree in every repository, the commits to go to.
  *    They come from the upgrade that took the snapshot ({@link UpgradeJournal}), else from the
  *    snapshot itself, else from the release tag of the version it was taken on.
- *    Where credentials were changed since, the operator has to say which ones to go on with
- *    ({@link Credentials}).
+ *    Where a key that protects stored data was replaced since, or a variable was set the old release
+ *    does not know, the operator has to decide ({@link Credentials}).
  * 2. Stop every service and wait until the ports are closed.
- * 3. Check out the old commits (detached) and install their dependencies; put back the
- *    configuration files the upgrade had changed.
+ * 3. Check out the old commits (detached) and install their dependencies; undo what the upgrade
+ *    changed in the configuration, and nothing else.
  * 4. Restore the data, which the old code opens first, from copies: it refuses a schema it does not
  *    know. Then compare every database on disk with the code once more.
  * 5. Move this checkout back too, and let the old stack start the services in the topology they had.
@@ -59,8 +59,8 @@ export class Rollback {
 
   /**
    * @param {string} snapshotDir @param {{ dryRun?: boolean, credentials?: import('./credentials.js').CredentialMode }} [o]
-   *   `dryRun`: print the plan and change nothing. `credentials`: which ones to go on with where those
-   *   in use differ from the saved ones; without it such a rollback is refused.
+   *   `dryRun`: print the plan and change nothing. `credentials`: `keep`: replaced keys that protect stored data go back
+   *   with it, all others stay; `old`: the whole configuration of then. Without it the first case is refused.
    * @returns {Promise<{ code: number, plan: { id: string, from: string, to: string }[] }>}
    */
   async run(snapshotDir, { dryRun = false, credentials } = {}) {
@@ -78,7 +78,7 @@ export class Rollback {
     for (const p of plan) this.log(`  ${p.id.padEnd(Stack.ID_WIDTH)} ${p.from === p.to ? 'unchanged' : `${p.from.slice(0, 12)} -> ${p.to.slice(0, 12)}`}`);
     const mode = credentials ?? resumed?.credentials;
     if (resumed?.applied && credentials && credentials !== resumed.credentials) throw new RollbackError('the unfinished rollback has put the configuration back already; continue it without another choice of credentials, then use "npm run keys -- rotate"');
-    const choice = resumed?.applied ? null : this.#credentials(dir, { config: resumed?.config ?? upgrade?.config ?? false, replaced: resumed?.replaced ?? false, mode, dryRun });
+    const choice = resumed?.applied ? null : await this.#configuration(dir, { upgrade: upgrade ?? resumed?.previous ?? null, config: resumed?.config ?? upgrade?.config ?? false, replaced: resumed?.replaced ?? false, mode, dryRun, plan });
     if (dryRun) return { code: 0, plan };
 
     /** @type {import('./upgrade-journal.js').JournalState} */
@@ -103,12 +103,17 @@ export class Rollback {
           state.replaced = true;
           this.journal.write(state);
         }
-        this.journal.restoreConfig('config', choice?.merged?.texts);
-        if (choice?.merged && mode === 'keep') await this.#accepted(choice.merged.services.filter((id) => id !== 'atc-audit' || choice.anchorsKept), choice.merged.texts, choice.secrets);
+        if (mode === 'old') {
+          this.journal.restoreConfig('config');
+          this.journal.writeConfig(choice?.old?.texts ?? new Map());
+        } else if (choice?.merged) {
+          this.journal.writeConfig(choice.merged.texts);
+          await this.#accepted(choice.merged.services.filter((id) => id !== 'atc-audit' || choice.anchorsKept), choice.secrets);
+        }
         state.applied = true;
         this.journal.write(state);
-        this.log(`configuration: as it was before the upgrade${mode === 'keep' ? ', with the credentials in use now' : ''}`);
-        for (const note of choice?.merged?.notes ?? []) this.log(note);
+        this.log(mode === 'old' ? 'configuration: as it was before the upgrade' : 'configuration: what the upgrade changed is undone; what was changed since stays, credentials included');
+        if (mode !== 'old') for (const note of choice?.merged?.notes ?? []) this.log(note);
       }
     } catch (err) {
       if (state.data) throw new RollbackError(`rollback stopped: ${Rollback.#message(err)}. ${again}.`, { cause: err });
@@ -127,7 +132,7 @@ export class Rollback {
       this.journal.remove('replaced');
       this.log(`${state.replacedData.join(', ')} went back with the data. What was written since (the .before-restore copies) needs the replaced values, so the configuration before this rollback stays in ${join(this.journal.dir, 'replaced')}; delete it when you do not need those copies. The next upgrade removes it too.`);
     } else this.journal.remove();
-    const kept = state.credentials === 'keep' ? new Map(SERVICES.map((s) => [`${s.id}/.env`, this.journal.reader()(`${s.id}/.env`) ?? ''])) : null;
+    const kept = state.credentials !== 'old' ? new Map(SERVICES.map((s) => [`${s.id}/.env`, this.journal.reader()(`${s.id}/.env`) ?? ''])) : null;
     const code = await this.reexec(['up', '--root', this.root, ...(state.splitWorkers ? ['--split-workers'] : [])]);
     const widened = kept ? Credentials.widened(kept, this.journal.reader()) : [];
     if (widened.length) {
@@ -138,34 +143,44 @@ export class Rollback {
   }
 
   /**
-   * Compare the credentials in use with those that would come back, changing nothing.
+   * The configuration to go on with; stops on what cannot be decided here, changing nothing.
    * @param {string} dir
-   * @param {{ config: boolean, replaced: boolean, mode?: import('./credentials.js').CredentialMode, dryRun: boolean }} o
+   * @param {{ upgrade: import('./upgrade-journal.js').JournalState|null, config: boolean, replaced: boolean, mode?: import('./credentials.js').CredentialMode, dryRun: boolean, plan: { id: string, to: string }[] }} o
    */
-  #credentials(dir, { config, replaced, mode, dryRun }) {
+  async #configuration(dir, { upgrade, config, replaced, mode, dryRun, plan }) {
     const files = this.snapshot.keyFiles(dir);
-    const secrets = config ? new Credentials({ saved: this.journal.reader('config'), live: this.journal.reader(replaced ? 'replaced' : undefined) }) : null;
-    const env = secrets?.differences() ?? { access: [], data: [], wider: [] };
-    if (env.wider.length) this.log(`keys the newer release gave more rights, which go back: ${env.wider.join('; ')}`);
-    const [access, data] = [[...env.access, ...files.access], [...env.data, ...files.data]];
-    if (access.length || data.length) {
-      const text = `credentials were changed since: ${[...access, ...data.map((d) => `${d} (protects stored data)`)].join('; ')}`;
-      if (mode) this.log(`${text}. ${mode === 'keep' ? 'Those in use now stay; keys that protect stored data go back where the restored data needs them' : 'THE OLD ONES COME BACK, also any that were replaced because they leaked'}`);
-      else if (dryRun) this.log(`${text}. The rollback will ask for --keep-credentials or --old-credentials`);
-      else throw new RollbackError(`rollback refused, nothing was changed: ${text}. Going back would bring the old ones into use again, also any that leaked. Add --keep-credentials to go back with those in use now (keys that protect stored data follow the data where it needs them), or --old-credentials to bring the old ones back`);
+    const secrets = config ? new Credentials({ saved: this.journal.reader('config'), written: this.journal.reader('written'), live: this.journal.reader(replaced ? 'replaced' : undefined), edited: upgrade?.edited }) : null;
+    const merged = secrets?.merge({ anchorsKept: files.anchorsKept, dataBack: mode !== undefined }) ?? null;
+    const old = mode === 'old' ? secrets?.restored() ?? null : null;
+    /** @type {string[]} */ const stop = [];
+    if (mode === 'old') {
+      stop.push(...old?.problems ?? []);
+      this.log('THE CREDENTIALS OF THAT TIME COME BACK, also any that were replaced because they leaked, removed or limited since');
+    } else {
+      stop.push(...merged?.problems ?? []);
+      for (const { id, name } of merged?.unknown ?? []) {
+        const commit = plan.find((p) => p.id === id)?.to;
+        const known = commit !== undefined && (await this.exec(this.checkouts.dir(id), ['git', 'grep', '-q', '-w', '-e', name, commit, '--', '.env.example', 'src'], { stdio: 'pipe' })).code === 0;
+        if (!known) stop.push(`${id}: ${name} was set since, and the older release does not know it; take it out of the .env if the older release may run without it`);
+      }
+      const data = [...merged?.data ?? [], ...(files.anchorsKept ? [] : files.data)];
+      if (data.length && mode === undefined) stop.push(`keys that protect stored data were replaced since: ${data.join(', ')}; the restored data can only be read with the old ones. Add --keep-credentials to let these go back and keep every other credential in use`);
     }
-    const merged = secrets?.merge(mode ?? 'old', { anchorsKept: files.anchorsKept }) ?? null;
-    if (merged?.problems.length && mode) throw new RollbackError(`rollback refused, nothing was changed: ${merged.problems.join('; ')}`);
-    return { secrets, merged, anchorsKept: files.anchorsKept, keepFiles: mode === 'keep' ? files.keep : [] };
+    if (stop.length) {
+      const text = mode === 'old' ? stop.join('; ') : `${stop.join('; ')}. --old-credentials brings the whole configuration of that time back instead, also credentials that leaked`;
+      if (!dryRun) throw new RollbackError(`rollback refused, nothing was changed: ${text}`);
+      this.log(`the rollback will be refused: ${text}`);
+    }
+    return { secrets, merged, old, anchorsKept: files.anchorsKept, keepFiles: mode === 'old' ? [] : files.keep };
   }
 
   /**
    * A key that was added or changed since may have a form the older release does not know. Its own
    * configuration code reads the merged files before any data is changed, and has to see every key
    * with the role and the limits it has: a limit that is silently dropped would widen it.
-   * @param {string[]} services @param {Map<string, string>} texts @param {Credentials|null} secrets
+   * @param {string[]} services @param {Credentials|null} secrets
    */
-  async #accepted(services, texts, secrets) {
+  async #accepted(services, secrets) {
     for (const id of services) {
       const cwd = join(this.root, id);
       if (!existsSync(join(cwd, 'src', 'config.js'))) continue;
@@ -177,7 +192,7 @@ export class Rollback {
         const variable = SetupContext.service(id).keysVar;
         if (!read || !variable) continue;
         /** @type {Map<string, [string, string, string[]|null, boolean]>} */ const seen = new Map(JSON.parse(read).map((/** @type {any} */ k) => [k[0], k]));
-        const env = EnvFile.parse(texts.get(`${id}/.env`) ?? '');
+        const env = EnvFile.parse(this.journal.reader()(`${id}/.env`) ?? '');
         const admins = (env.get('ADMIN_KEYS') ?? '').split(',').map((x) => x.trim());
         const lost = SetupContext.keyEntries(env.get(variable)).filter((k) => {
           const [, role, scopes, flag] = seen.get(k.holder) ?? [];
@@ -187,7 +202,7 @@ export class Rollback {
         throw new RollbackError(`the older ${id} does not know the rights of ${lost.map((k) => `key "${k.holder}"`).join(', ')} and would give it others. Remove or replace that key first, or go back with --old-credentials`);
       }
       const why = /^\w*Error: .*$/m.exec(r.out)?.[0] ?? 'no reason given';
-      throw new RollbackError(`the older ${id} does not accept the credentials in use now (${secrets?.redact(why) ?? ''}). Remove or replace that key first, or go back with --old-credentials`);
+      throw new RollbackError(`the older ${id} does not accept the configuration in use now (${secrets?.redact(why) ?? ''}). Change that first, or go back with --old-credentials`);
     }
   }
 

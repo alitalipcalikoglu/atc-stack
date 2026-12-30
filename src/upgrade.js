@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Checkouts } from './checkouts.js';
+import { Credentials } from './credentials.js';
 import { InstallMode, InstallModeError } from './install-mode.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { SetupContext } from './setup-context.js';
@@ -157,9 +158,11 @@ export class Upgrade {
     for (const p of plan) await this.#move(state, p, await this.checkouts.branch(p.id) === null);
     if (!state.config) {
       this.journal.saveConfig('config');
+      this.journal.saveConfig('written');
       state.config = true;
-      this.journal.write(state);
-    }
+    } else state.edited = [...new Set([...state.edited ?? [], ...Credentials.edits(this.journal.reader('written'), this.journal.reader())])];
+    this.journal.write(state);
+    this.stack.onWrite = (path, text) => this.journal.record(path, text);
     this.log('setup');
     try {
       await this.stack.setup({ ...typed, install: false });

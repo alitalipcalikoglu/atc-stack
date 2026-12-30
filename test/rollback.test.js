@@ -152,7 +152,7 @@ test('a port that stays open stops the rollback with everything as it was', asyn
 const secrets = (envs) => new Set(Object.values(envs).flatMap((t) => t.match(/[0-9a-f]{64}/g) ?? []));
 const keyOf = (/** @type {string} */ env, /** @type {string} */ name, /** @type {string} */ holder) => (EnvFile.parse(env).get(name) ?? '').split(',').find((k) => k.startsWith(`${holder}:`));
 
-test('keys changed since the upgrade: refused with their names, then kept on both sides', async () => {
+test('keys changed since the upgrade stay as they are now, on both sides', async () => {
   const { ws, envs, dir, journal } = await upgraded();
   await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
   await ws.stack.rotateKey({ issuer: 'atc-geo', holder: 'atc-mcp', all: false });
@@ -161,31 +161,20 @@ test('keys changed since the upgrade: refused with their names, then kept on bot
   const list = (e.get('NOTIFY_API_KEYS') ?? '').split(',').filter((k) => !k.startsWith('atc-export:'));
   writeFileSync(path, e.set('NOTIFY_API_KEYS', [...list, `partner:${'p'.repeat(40)}:send`].join(',')).set('SMTP_URL', 'smtp://me:new-password@mail.example').toString());
   const now = ws.envs();
-  const heads = ws.heads();
-  ws.calls.length = 0;
 
-  /** @type {string} */ let message = '';
-  await assert.rejects(ws.rollback(dir), (err) => {
-    message = /** @type {Error} */ (err).message;
-    for (const part of ['atc-media: key "atc-gateway" was replaced', 'atc-gateway: MEDIA_API_KEY', 'atc-geo: key "atc-mcp" was replaced', 'atc-notify: key "atc-export" was removed', 'atc-notify: key "partner" was added', 'atc-notify: SMTP_URL', '--keep-credentials', '--old-credentials']) assert.ok(message.includes(part), `${part} in ${message}`);
-    return /nothing was changed/.test(message);
-  });
-  assert.deepEqual([ws.heads(), ws.envs(), journal.read()?.kind], [heads, now, 'upgrade']);
-  assert.ok(!ws.calls.some((c) => c[1] === 'delete'), 'no service was stopped');
-
-  await ws.rollback(dir, { credentials: 'keep' });
+  assert.equal((await ws.rollback(dir)).code, 0);
   const after = ws.envs();
   assert.equal(keyOf(after['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'), keyOf(now['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'));
   assert.equal(EnvFile.parse(after['atc-gateway']).get('MEDIA_API_KEY'), EnvFile.parse(now['atc-gateway']).get('MEDIA_API_KEY'));
   assert.equal(keyOf(after['atc-notify'], 'NOTIFY_API_KEYS', 'atc-export'), undefined, 'a removed key stays removed');
   assert.ok(keyOf(after['atc-notify'], 'NOTIFY_API_KEYS', 'partner'));
   assert.match(after['atc-notify'], /new-password/);
-  assert.match(after['atc-notify'], /TRUST_PROXY_HOPS=0/, 'the rest is the old configuration');
+  assert.match(after['atc-notify'], /TRUST_PROXY_HOPS=0/, 'what the upgrade changed is undone');
   assert.equal(after['atc-search'], envs['atc-search']);
   const mcp = readFileSync(join(ws.stackDir, 'mcp.env'), 'utf8') + readFileSync(join(ws.stackDir, '.mcp.json'), 'utf8');
   const [old, current] = [envs, now].map((c) => /** @type {string} */ (keyOf(c['atc-geo'], 'GEO_API_KEYS', 'atc-mcp')).split(':')[1]);
   assert.ok(!mcp.includes(old) && mcp.split(current).length === 3);
-  const said = `${message}\n${ws.lines.join('\n')}`;
+  const said = ws.lines.join('\n');
   for (const s of [...secrets(now), ...secrets(envs), 'new-password', 'p'.repeat(40)]) assert.ok(!said.includes(s), 'no secret in a message');
   assert.ok(!existsSync(journal.dir), 'the copies are gone');
 });
@@ -195,7 +184,7 @@ test('--old-credentials brings the old ones back, and says so', async () => {
   await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
   await ws.rollback(dir, { credentials: 'old' });
   assert.deepEqual(ws.envs(), envs);
-  assert.ok(ws.lines.some((l) => /THE OLD ONES COME BACK/.test(l)));
+  assert.ok(ws.lines.some((l) => /THE CREDENTIALS OF THAT TIME COME BACK/.test(l)));
 });
 
 test('a rollback choice of credentials survives an interruption, and no key is rotated meanwhile', async () => {
@@ -235,7 +224,7 @@ test('a key the older code does not accept stops the rollback before the data, a
   await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), (err) => {
     const { message } = /** @type {Error} */ (err);
     assert.ok(!message.includes(secret) && !ws.lines.join('\n').includes(secret));
-    return /no data was changed: the older atc-media does not accept the credentials.*TypeError: unknown flag.*--old-credentials/s.test(message);
+    return /no data was changed: the older atc-media does not accept the configuration.*TypeError: unknown flag.*--old-credentials/s.test(message);
   });
   assert.deepEqual([ws.envs(), ws.heads(), ws.geo(note)], [now, ws.commits['1.1.0'], ['new', 'old']]);
 });
@@ -273,11 +262,9 @@ test('rights narrowed since the upgrade stay narrow, on the issuing side and for
   const kept = join(ws.root, '.atc-upgrade', 'config', 'atc-stack', 'mcp.env');
   writeFileSync(kept, readFileSync(kept, 'utf8').replace('READ_ONLY=true', 'READ_ONLY=false'));
   rights(ws, 'atc-search', 'SEARCH_API_KEYS', 'atc-console', 'read:products');
-  await assert.rejects(ws.rollback(dir), /atc-search: key "atc-console" got narrower or other rights.*atc-stack: STACK_MCP_READ_ONLY/s);
-  assert.equal((await ws.rollback(dir, { credentials: 'keep' })).code, 0);
+  assert.equal((await ws.rollback(dir, {})).code, 0);
   assert.match(keyOf(ws.envs()['atc-search'], 'SEARCH_API_KEYS', 'atc-console') ?? '', /:read:products$/);
   assert.match(readFileSync(join(ws.stackDir, 'mcp.env'), 'utf8'), /^STACK_MCP_READ_ONLY=true$/m);
-  assert.ok(ws.lines.some((l) => /atc-search: key "atc-console" keeps its current rights \(read, products\)/.test(l)));
 });
 
 test('an older release that would drop a limit, or whose start widens a key, is not trusted', async () => {
@@ -302,4 +289,55 @@ test('an older release that would drop a limit, or whose start widens a key, is 
   ws.reexec = () => rights(ws, 'atc-search', 'SEARCH_API_KEYS', 'atc-console', 'admin');
   assert.equal((await ws.rollback(dir, { credentials: 'keep' })).code, 1);
   assert.ok(ws.lines.some((l) => /WARNING: while starting.*atc-search: key "atc-console"/.test(l)));
+});
+
+/** @param {GitWorkspace} ws @param {string} id @param {Record<string, string>} values */
+function edit(ws, id, values) {
+  const path = join(ws.root, id, '.env');
+  const e = EnvFile.load(path);
+  for (const [k, v] of Object.entries(values)) e.set(k, v);
+  writeFileSync(path, e.toString());
+}
+
+test('what cannot be decided stops the rollback with its name, before anything changes', async () => {
+  const { ws, envs, dir, journal } = await upgraded();
+  edit(ws, 'atc-auth', { MFA_SECRETS_KEY: 'c'.repeat(64) });
+  edit(ws, 'atc-geo', { LIMIT_OF_TOMORROW: '5' });
+  const [now, heads] = [ws.envs(), ws.heads()];
+  ws.calls.length = 0;
+  await ws.rollback(dir, { dryRun: true });
+  assert.ok(ws.lines.some((l) => /the rollback will be refused: .*LIMIT_OF_TOMORROW/.test(l)));
+  await assert.rejects(ws.rollback(dir), (err) => {
+    const { message } = /** @type {Error} */ (err);
+    assert.match(message, /nothing was changed: atc-geo: LIMIT_OF_TOMORROW was set since.*atc-auth: MFA_SECRETS_KEY.*--keep-credentials.*--old-credentials/s);
+    return !message.includes('c'.repeat(64));
+  });
+  await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), /LIMIT_OF_TOMORROW/, 'that choice is about keys only');
+  assert.deepEqual([ws.envs(), ws.heads(), journal.read()?.kind], [now, heads, 'upgrade']);
+  assert.ok(!ws.calls.some((c) => c[1] === 'delete'), 'no service was stopped');
+
+  const path = join(ws.root, 'atc-geo', '.env');
+  writeFileSync(path, EnvFile.load(path).delete('LIMIT_OF_TOMORROW').toString());
+  assert.equal((await ws.rollback(dir, { credentials: 'keep' })).code, 0);
+  assert.equal(EnvFile.parse(ws.envs()['atc-auth']).get('MFA_SECRETS_KEY'), EnvFile.parse(envs['atc-auth']).get('MFA_SECRETS_KEY'));
+  assert.match(readFileSync(join(journal.dir, 'replaced', 'atc-auth', '.env'), 'utf8'), /c{64}/, 'what was written since can still be read');
+});
+
+test('limits lowered since the upgrade stay, also when the upgrade was run again in between', async () => {
+  const ws = await GitWorkspace.create(base);
+  const path = join(ws.root, 'atc-notify', '.env');
+  writeFileSync(path, EnvFile.load(path).delete('TRUSTED_PROXIES').set('TRUST_PROXY_HOPS', '0').toString());
+  const { up } = ws.stack;
+  ws.stack.up = async () => { throw new Error('killed'); };
+  await assert.rejects(ws.upgrade(), /killed/);
+  edit(ws, 'atc-notify', { DAILY_SEND_LIMIT: '7' });
+  ws.stack.up = up;
+  assert.equal(await ws.upgrade(), 0);
+  edit(ws, 'atc-notify', { KEY_DAILY_LIMIT: 'atc-auth=3' });
+  edit(ws, 'atc-media', { KEY_QUOTA_BYTES: 'atc-gateway:2048' });
+  const [snapshot] = readdirSync(join(ws.root, 'backups'));
+  assert.equal((await ws.rollback(join(ws.root, 'backups', snapshot))).code, 0);
+  const [notify, media] = ['atc-notify', 'atc-media'].map((id) => EnvFile.parse(ws.envs()[id]));
+  assert.deepEqual([notify.get('DAILY_SEND_LIMIT'), notify.get('KEY_DAILY_LIMIT'), media.get('KEY_QUOTA_BYTES')], ['7', 'atc-auth=3', 'atc-gateway:2048']);
+  assert.deepEqual([notify.get('TRUST_PROXY_HOPS'), notify.get('TRUSTED_PROXIES')], ['0', undefined]);
 });

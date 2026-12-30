@@ -13,7 +13,8 @@ import { SecretFile } from './secret-file.js';
  * @property {Record<string, string>} from  Commit of every repository before the run.
  * @property {Record<string, string>} to    Commit every repository is moved to.
  * @property {string[]} done              Repositories moved, with their dependencies installed.
- * @property {boolean} config             The configuration before the run is kept under `config/`.
+ * @property {boolean} config             The configuration before the run is kept under `config/`, and what the upgrade wrote under `written/`.
+ * @property {string[]} [edited]          Upgrade: what somebody changed between two runs of it (see `Credentials.edits`).
  * @property {boolean} [replaced]        Rollback: the configuration it replaces is kept under `replaced/`.
  * @property {boolean} [data]            Rollback: restoring the data has begun; from here it only goes forward.
  * @property {JournalState|null} [previous]  Rollback: what the journal said before, for when it is undone.
@@ -66,11 +67,25 @@ export class UpgradeJournal {
     SecretFile.write(this.path, `${JSON.stringify(state, null, 2)}\n`);
   }
 
+  /** Note a configuration file before the upgrade writes it. @param {string} path @param {string} text */
+  record(path, text) {
+    const file = this.#files().find((f) => f.path === path);
+    if (!file) return;
+    const copy = join(this.dir, 'written', file.name);
+    mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
+    SecretFile.write(copy, text);
+  }
+
   /** Forget the last run and everything kept for it, or everything but one folder. @param {'replaced'} [except] */
   remove(except) {
     if (!except) return rmSync(this.dir, { recursive: true, force: true });
-    rmSync(join(this.dir, 'config'), { recursive: true, force: true });
+    for (const folder of ['config', 'written']) rmSync(join(this.dir, folder), { recursive: true, force: true });
     rmSync(this.path, { force: true });
+  }
+
+  /** Change some configuration files, all or none. @param {Map<string, string>} texts by name */
+  writeConfig(texts) {
+    SecretFile.writeAll(this.#files().flatMap((f) => (texts.has(f.name) ? [{ path: f.path, text: /** @type {string} */ (texts.get(f.name)) }] : [])));
   }
 
   /** The configuration a rollback had replaced is in place again. */
@@ -80,7 +95,7 @@ export class UpgradeJournal {
 
   /**
    * Reads the configuration files by their name, from a kept copy or, without one, from the workspace.
-   * @param {'config'|'replaced'} [folder] @returns {import('./credentials.js').ConfigReader}
+   * @param {'config'|'written'|'replaced'} [folder] @returns {import('./credentials.js').ConfigReader}
    */
   reader(folder) {
     const files = new Map(this.#files().map((f) => [f.name, folder ? join(this.dir, folder, f.name) : f.path]));
@@ -97,7 +112,7 @@ export class UpgradeJournal {
 
   /**
    * Keep a copy of every generated configuration file, all or none.
-   * @param {'config'|'replaced'} folder `config`: as it was before the upgrade; `replaced`: before the rollback.
+   * @param {'config'|'written'|'replaced'} folder `config`: as it was before the upgrade; `written`: as the upgrade left it ({@link record}); `replaced`: before the rollback.
    */
   saveConfig(folder) {
     const target = join(this.dir, folder);
@@ -110,13 +125,13 @@ export class UpgradeJournal {
     renameSync(temp, target);
   }
 
-  /** Put a kept configuration back; a generated file it does not have did not exist then and is removed. @param {'config'|'replaced'} folder @param {Map<string, string>} [texts] files that get another text than the kept one, by name */
-  restoreConfig(folder, texts = new Map()) {
+  /** Put a kept configuration back; a generated file it does not have did not exist then and is removed. @param {'config'|'replaced'} folder */
+  restoreConfig(folder) {
     const kept = (/** @type {{ name: string }} */ f) => join(this.dir, folder, f.name);
     if (!existsSync(join(this.dir, folder))) throw new Error(`${join(this.dir, folder)} is missing; the configuration cannot be put back`);
     const files = this.#files();
     const present = files.filter((f) => existsSync(kept(f)));
-    const text = (/** @type {{ name: string }} */ f) => texts.get(f.name) ?? readFileSync(kept(f), 'utf8');
+    const text = (/** @type {{ name: string }} */ f) => readFileSync(kept(f), 'utf8');
     for (const f of present.filter((x) => !existsSync(x.path))) SecretFile.write(f.path, text(f));
     SecretFile.writeAll(present.map((f) => ({ path: f.path, text: text(f) })));
     for (const f of files) if (!present.includes(f)) rmSync(f.path, { force: true });

@@ -60,6 +60,7 @@ export class Stack {
     this.exec = exec;
     this.fetch = f;
     this.probePort = probePort;
+    /** Called before `setup` or `up` writes a configuration file. @type {((path: string, text: string) => void)|undefined} */ this.onWrite = undefined;
   }
 
   /**
@@ -94,7 +95,7 @@ export class Stack {
     // The MCP server's own keys, issued with the other keys so every service .env carries them.
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
-    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); this.#keepRoutes(path, text); SecretFile.write(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
+    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); this.#keepRoutes(path, text); this.onWrite?.(path, text); SecretFile.write(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
     const files = mcp.write(mcpEnv);
     this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
@@ -195,19 +196,23 @@ export class Stack {
     return { rows, failed, ok: failed.length === 0 && rows.every((r) => r.ok) };
   }
 
+  /** Every generated file that holds secrets, whether it exists or not. @param {{ root: string, stackDir: string }} o */
+  static secretFiles({ root, stackDir }) {
+    const mcp = new McpConfig({ stackDir });
+    return [
+      ...SERVICES.map((s) => join(root, s.id, '.env')),
+      join(root, 'atc-gateway', 'routes.json'), join(root, 'atc-console', 'services.json'),
+      mcp.envPath, mcp.jsonPath,
+    ];
+  }
+
   /**
    * Make every generated file that holds secrets owner-only, including ones an earlier release or a
    * hand copy left world-readable. The services run as the user who runs the stack, so they still
    * read them.
    */
   #restrictSecrets() {
-    const mcp = new McpConfig({ stackDir: this.stackDir });
-    const paths = [
-      ...SERVICES.map((s) => join(this.root, s.id, '.env')),
-      join(this.root, 'atc-gateway', 'routes.json'), join(this.root, 'atc-console', 'services.json'),
-      mcp.envPath, mcp.jsonPath,
-    ];
-    for (const path of paths) if (SecretFile.restrict(path)) this.log(`${path.replace(`${this.root}/`, '')}: mode set to 0600`);
+    for (const path of Stack.secretFiles(this)) if (SecretFile.restrict(path)) this.log(`${path.replace(`${this.root}/`, '')}: mode set to 0600`);
   }
 
   /**
@@ -328,6 +333,7 @@ export class Stack {
       changed.add('atc-gateway');
       this.log('atc-gateway: routes.json: the old auth-public route is replaced by auth-public (/api/auth/v1/auth/) and auth-signup (POST /api/auth/v1/users only)');
     }
+    for (const w of writes) this.onWrite?.(w.path, w.text);
     SecretFile.writeAll(writes);
     return [...changed];
   }
