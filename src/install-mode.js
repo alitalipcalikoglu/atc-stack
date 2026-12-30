@@ -27,21 +27,24 @@ export class InstallMode {
 
   /**
    * @param {string} root
-   * @returns {{ host: string, local: boolean|null, installed: boolean }} `local` is `null` when the files disagree.
+   * @returns {{ host: string, local: boolean|null, installed: boolean, unfinished?: { everyHost: boolean } }}
+   *   `local` is `null` when the files disagree. `unfinished`: a change to public stopped between two
+   *   files, so services may still be loosened; the next setup finishes it (`everyHost`: with `host` for all).
    */
   static read(root) {
     const load = (/** @type {string} */ id) => (existsSync(join(root, id, '.env')) ? EnvFile.load(join(root, id, '.env')) : null);
     const consoleEnv = load('atc-console');
     const installed = SERVICES.some((s) => existsSync(join(root, s.id, '.env')));
     if (!installed) return { host: InstallMode.DEFAULT_HOST, local: true, installed };
-    const recorded = /^(local|public) (\S+)$/.exec(consoleEnv?.lines.find((l) => l.startsWith(InstallMode.MARK))?.slice(InstallMode.MARK.length) ?? '');
+    const recorded = /^(local|public|becoming-public|becoming-public-on) (\S+)$/.exec(consoleEnv?.lines.find((l) => l.startsWith(InstallMode.MARK))?.slice(InstallMode.MARK.length) ?? '');
+    if (recorded?.[1].startsWith('becoming')) return { host: recorded[2], local: false, installed, unfinished: { everyHost: recorded[1] === 'becoming-public-on' } };
     if (recorded) return { host: recorded[2], local: recorded[1] === 'local', installed };
 
-    const own = load('atc-gateway')?.effective('HOST');
-    const issuer = /^http:\/\/(.+):3000$/.exec(load('atc-auth')?.effective('JWT_ISSUER') ?? '')?.[1];
+    const own = load('atc-gateway')?.get('HOST');
+    const issuer = /^http:\/\/(.+):3000$/.exec(load('atc-auth')?.get('JWT_ISSUER') ?? '')?.[1];
     const host = issuer ?? (own && !InstallMode.wildcard(own) ? own : InstallMode.DEFAULT_HOST);
-    const cookies = consoleEnv?.effective('COOKIE_SECURE');
-    const outbound = load('atc-scheduler')?.effective('TARGET_ALLOW_HTTP');
+    const cookies = consoleEnv?.get('COOKIE_SECURE');
+    const outbound = load('atc-scheduler')?.get('TARGET_ALLOW_HTTP');
     const says = new Set([...(cookies === undefined ? [] : [cookies === 'false']), ...(outbound === undefined ? [] : [outbound === 'true'])]);
     return { host, local: says.size > 1 ? null : [...says][0] ?? true, installed };
   }
@@ -61,16 +64,17 @@ export class InstallMode {
    * @param {string} root @param {{ host?: string, local?: boolean }} asked
    * @returns {{ host: string, local: boolean, keepHosts: boolean, keepKind: boolean, closing: boolean }}
    *   `keepHosts`: every service keeps the `HOST` it has; `keepKind`: `local` was not asked for;
-   *   `closing`: an installation not known to be public becomes a public one.
+   *   `closing`: an installation not known to be public becomes a public one, or finishes becoming one.
    */
   static resolve(root, { host, local }) {
     const own = InstallMode.read(root);
     const kind = local ?? own.local;
     if (kind === null) throw new InstallModeError('it cannot be told whether this installation is a local or a public one: COOKIE_SECURE in atc-console/.env and TARGET_ALLOW_HTTP in atc-scheduler/.env disagree. Nothing was changed. Run the same command once with "-- --public" or "-- --local"; the answer is then recorded.');
-    const mode = { host: host ?? own.host, local: kind, keepHosts: host === undefined && own.installed, keepKind: local === undefined, closing: own.installed && own.local !== false && !kind };
+    const mode = { host: host ?? own.host, local: kind, keepHosts: host === undefined && own.installed, keepKind: local === undefined, closing: own.installed && !kind && (own.local !== false || own.unfinished !== undefined) };
+    if (!kind && host === undefined && own.unfinished?.everyHost) mode.keepHosts = false;
     if (!kind) return mode;
     if (host !== undefined && !InstallMode.loopback(host)) throw new InstallModeError(`--host ${host} makes the services reachable from other hosts, but this is a local installation, whose settings are only safe on loopback. Nothing was changed. Add --public for a server, or use --host 127.0.0.1.`);
-    const open = host === undefined ? InstallMode.#elsewhere(root) : [];
+    const open = host === undefined ? InstallMode.#elsewhere(root, InstallMode.DEFAULT_HOST) : [];
     if (open.length) throw new InstallModeError(`a local installation loosens settings that are only safe on loopback, and these services listen elsewhere: ${open.join(', ')}. Nothing was changed. Add --public if this is a server, --host 127.0.0.1 to move every service to loopback, or set HOST=127.0.0.1 in the .env of the ones named.`);
     // The recorded address is of no use when every service has been moved off it.
     return { ...mode, host: InstallMode.loopback(mode.host) ? mode.host : InstallMode.DEFAULT_HOST };
@@ -81,18 +85,31 @@ export class InstallMode {
    * @param {string} root
    */
   static relaxed(root) {
-    return InstallMode.read(root).local === true && InstallMode.#elsewhere(root).length === 0;
+    const own = InstallMode.read(root);
+    return own.local === true && InstallMode.#elsewhere(root, own.host).length === 0;
   }
 
-  /** The services that do not listen on loopback only. @param {string} root */
-  static #elsewhere(root) {
-    return InstallMode.#envs(root).filter(([, env]) => !InstallMode.loopback(env.effective('HOST'))).map(([id, env]) => `${id} (HOST=${env.effective('HOST') ?? ''})`);
+  /** The services that will not listen on loopback only. @param {string} root @param {string} missing What a file without a `HOST` is given. */
+  static #elsewhere(root, missing) {
+    return InstallMode.#envs(root).filter(([, env]) => !InstallMode.loopback(env.get('HOST') ?? missing)).map(([id, env]) => `${id} (HOST=${env.get('HOST') ?? ''})`);
   }
 
   /** @param {import('./env-file.js').EnvFile} env @param {{ host: string, local: boolean }} mode */
   static record(env, { host, local }) {
-    env.lines = env.lines.filter((l) => !l.startsWith(InstallMode.MARK));
-    env.lines.unshift(`${InstallMode.MARK}${local ? 'local' : 'public'} ${host}`);
+    InstallMode.#mark(env, `${local ? 'local' : 'public'} ${host}`);
+  }
+
+  /**
+   * What the files say while an installation is becoming public: not known to be public yet.
+   * @param {import('./env-file.js').EnvFile} env @param {{ host: string, keepHosts: boolean }} mode
+   */
+  static recordUnfinished(env, { host, keepHosts }) {
+    InstallMode.#mark(env, `${keepHosts ? 'becoming-public' : 'becoming-public-on'} ${host}`);
+  }
+
+  /** @param {import('./env-file.js').EnvFile} env @param {string} text */
+  static #mark(env, text) {
+    env.lines = [`${InstallMode.MARK}${text}`, ...env.lines.filter((l) => !l.startsWith(InstallMode.MARK))];
   }
 
   /**
@@ -102,9 +119,9 @@ export class InstallMode {
    */
   static exposed(root) {
     return InstallMode.#envs(root).flatMap(([id, env]) => {
-      if (InstallMode.loopback(env.effective('HOST'))) return [];
-      const on = Object.entries(InstallMode.RELAXED).filter(([name, value]) => /^(1|true)$/.test(env.effective(name) || String(!value)) === value).map(([name]) => `${name}=${env.effective(name)}`);
-      return on.length ? [`${id} (HOST=${env.effective('HOST') ?? ''}): ${on.join(', ')}`] : [];
+      if (InstallMode.loopback(env.get('HOST'))) return [];
+      const on = Object.entries(InstallMode.RELAXED).filter(([name, value]) => /^(1|true)$/.test(env.get(name) || String(!value)) === value).map(([name]) => `${name}=${env.get(name)}`);
+      return on.length ? [`${id} (HOST=${env.get('HOST') ?? ''}): ${on.join(', ')}`] : [];
     });
   }
 

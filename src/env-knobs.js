@@ -543,7 +543,7 @@ export class EnvKnobs {
   static moveDefaults(id, env) {
     const moved = EnvKnobs.MOVED[id];
     if (!moved || env.has(moved.since)) return [];
-    return Object.entries(moved.was).filter(([k, old]) => env.effective(k) === old).map(([k, old]) => {
+    return Object.entries(moved.was).filter(([k, old]) => env.get(k) === old).map(([k, old]) => {
       env.set(k, EnvKnobs.defaults(id)[k]);
       return `${id}: .env: ${k} moves from the old default ${old} to ${EnvKnobs.defaults(id)[k]}`;
     });

@@ -228,6 +228,7 @@ export class Doctor {
   /** See {@link InstallMode.RELAXED}. @returns {Check} */
   #exposure() {
     const name = 'exposure';
+    if (InstallMode.read(this.root).unfinished) return { name, status: 'fail', detail: 'a change to a public installation was interrupted, so services may still have settings that are only safe on loopback; run "npm run setup" to finish it' };
     const exposed = InstallMode.exposed(this.root);
     if (exposed.length) return { name, status: 'fail', detail: `settings that are only safe on loopback are on in services other hosts can reach: ${exposed.join('; ')}; set HOST=127.0.0.1 there or turn them off` };
     return { name, status: 'ok', detail: `no service other hosts can reach has ${Object.keys(InstallMode.RELAXED).join(', ')} loosened` };

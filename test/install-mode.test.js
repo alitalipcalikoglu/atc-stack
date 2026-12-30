@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import { Cli } from '../bin/stack.js';
 import { EnvFile } from '../src/env-file.js';
 import { InstallMode, InstallModeError } from '../src/install-mode.js';
 import { SERVICES } from '../src/manifest.js';
+import { SecretFile } from '../src/secret-file.js';
 import { WorkspaceFixture } from './fixtures/workspace.js';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-mode-'));
@@ -229,8 +230,60 @@ for (const [before, hosts, typed, expected] of TRANSITIONS) {
   });
 }
 
+for (const before of ['local', 'undecided']) {
+  for (const typed of [{ local: false }, { local: false, host: '10.9.8.7' }]) {
+    test(`${before} to ${JSON.stringify(typed)}, interrupted after any write, is finished by the next setup without flags`, async () => {
+      for (let writes = 0, interrupted = true; interrupted; writes += 1) {
+        const ws = await install();
+        edit(ws.root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOWED_HOSTS', '127.0.0.1,localhost,hooks.shop.test'));
+        if (before === 'undecided') {
+          forget(ws.root);
+          // One more kind of evidence away from looking public: only webhook-out would still tell.
+          edit(ws.root, 'atc-scheduler', (e) => e.set('TARGET_ALLOW_HTTP', 'false'));
+        }
+        const [real, files] = [SecretFile.write, texts(ws.root)];
+        let done = 0;
+        const fault = mock.method(SecretFile, 'write', (/** @type {string} */ path, /** @type {string} */ text) => {
+          if (done === writes) throw new Error('injected');
+          done += 1;
+          real(path, text);
+        });
+        try { await ws.stack.setup(typed); interrupted = false; } catch (err) { assert.match(String(err), /injected/); } finally { fault.mock.restore(); }
+        if (writes === 0) { assert.deepEqual(texts(ws.root), files); continue; }
+        const closed = InstallMode.read(ws.root).unfinished === undefined;
+        const loose = () => ['atc-scheduler', 'atc-webhook-out'].flatMap((id) => ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE'].filter((k) => env(ws.root, id).get(k) !== 'false').map((k) => `${id} ${k}`));
+        if (closed) assert.deepEqual(loose(), [], `after ${writes} writes it says public`);
+        await ws.stack.setup();
+        assert.deepEqual(loose(), [], `after ${writes} writes`);
+        assert.deepEqual(InstallMode.read(ws.root), { host: typed.host ?? '127.0.0.1', local: false, installed: true });
+        for (const s of SERVICES) assert.equal(env(ws.root, s.id).get('HOST'), typed.host ?? '127.0.0.1', s.id);
+        assert.equal(env(ws.root, 'atc-console').get('COOKIE_SECURE'), 'true');
+        assert.equal(env(ws.root, 'atc-webhook-out').get('TARGET_ALLOWED_HOSTS'), 'hooks.shop.test');
+      }
+    });
+  }
+}
+
+test('a mode check, the proxy list and a key rotation go by the assignment the service reads', async () => {
+  const ws = await install();
+  const append = (/** @type {string} */ id, /** @type {string} */ text) => writeFileSync(join(ws.root, id, '.env'), `${readFileSync(join(ws.root, id, '.env'), 'utf8')}${text}\n`);
+  append('atc-geo', 'export HOST = "0.0.0.0" # LAN');
+  await assert.rejects(ws.stack.setup(), /atc-geo \(HOST=0\.0\.0\.0\)/);
+  append('atc-geo', 'HOST=127.0.0.1');
+  append('atc-notify', 'export TRUSTED_PROXIES = "10.0.0.2" # ours');
+  append('atc-search', `export SEARCH_API_KEYS="${env(ws.root, 'atc-search').get('SEARCH_API_KEYS')}"`);
+  await ws.stack.setup();
+  assert.equal(env(ws.root, 'atc-notify').get('TRUSTED_PROXIES'), '10.0.0.2');
+  const old = env(ws.root, 'atc-search').get('SEARCH_API_KEYS') ?? '';
+  append('atc-search', `SEARCH_API_KEYS = ${old}`);
+  await ws.stack.rotateKey({ issuer: 'atc-search', holder: 'atc-console' });
+  const text = readFileSync(join(ws.root, 'atc-search', '.env'), 'utf8');
+  const secret = (/** @type {string} */ list) => /atc-console:([0-9a-f]{64})/.exec(list)?.[1] ?? '';
+  assert.ok(secret(old) && !text.includes(secret(old)), 'the old secret is nowhere in the file');
+  assert.equal(env(ws.root, 'atc-console').get('SEARCH_API_KEY'), secret(env(ws.root, 'atc-search').get('SEARCH_API_KEYS') ?? ''));
+});
+
 for (const [title, first, second] of /** @type {const} */ ([
-  ['a change to public', { local: true }, { local: false }],
   ['a change to local, taken back,', { local: false }, { local: true }],
 ])) {
   test(`${title} interrupted between two files leaves nothing loosened that a later run takes for the operator's`, async () => {
@@ -243,6 +296,15 @@ for (const [title, first, second] of /** @type {const} */ ([
     assert.equal(env(ws.root, 'atc-console').get('COOKIE_SECURE'), 'true');
   });
 }
+
+test('a local installation with a missing HOST is given loopback, and ::1 is an address like any other', async () => {
+  const ws = await install();
+  edit(ws.root, 'atc-geo', (e) => e.delete('HOST'));
+  await ws.stack.setup();
+  assert.equal(env(ws.root, 'atc-geo').get('HOST'), '127.0.0.1');
+  await ws.stack.setup({ host: '::1' });
+  assert.equal(env(ws.root, 'atc-scheduler').get('AUDIT_URL'), 'http://[::1]:3005');
+});
 
 test('up loosens nothing on a local installation with a service off loopback', async () => {
   const ws = await install();

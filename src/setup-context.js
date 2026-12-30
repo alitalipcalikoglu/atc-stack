@@ -86,7 +86,7 @@ export class SetupContext {
       else if (existsSync(example)) e = EnvFile.load(example);
       else throw new Error(`${id}: neither .env nor .env.example found in ${dir}`);
       this.envs.set(id, e);
-      this.snapshots.set(id, { host: e.effective('HOST'), fresh });
+      this.snapshots.set(id, { host: e.get('HOST'), fresh });
     }
     return e;
   }
@@ -105,7 +105,8 @@ export class SetupContext {
 
   /** @param {string} id */
   url(id) {
-    return `http://${this.hostOf(id)}:${SetupContext.port(id)}`;
+    const host = this.hostOf(id);
+    return `http://${host.includes(':') ? `[${host}]` : host}:${SetupContext.port(id)}`;
   }
 
   /**
@@ -127,7 +128,7 @@ export class SetupContext {
    * @param {string} id @param {string} name @param {string} target
    */
   #origin(id, name, target) {
-    const own = this.env(id).effective(name) ?? '';
+    const own = this.env(id).get(name) ?? '';
     const generated = own === '' || EnvFile.PLACEHOLDER.test(own) || /example\.com/.test(own) || new RegExp(`^http://[^/]+:${SetupContext.port(target)}$`).test(own);
     return generated ? this.url(target) : own;
   }
@@ -137,7 +138,7 @@ export class SetupContext {
    * one and turned them on keeps that until the installation is made local on purpose (`--local`).
    */
   secureCookies() {
-    const own = !this.loaded('atc-console').fresh && this.env('atc-console').effective('COOKIE_SECURE') === 'true';
+    const own = !this.loaded('atc-console').fresh && this.env('atc-console').get('COOKIE_SECURE') === 'true';
     if (this.local && own && !this.keepKind) this.log('atc-console: .env: COOKIE_SECURE is false on a local installation; set it to true again if TLS stands in front of the console');
     return !this.local || (own && this.keepKind);
   }
@@ -233,8 +234,8 @@ export class SetupContext {
    */
   #closed(id) {
     const own = new Set([this.host, 'localhost', ...SERVICES.map((s) => this.loaded(s.id).host)]);
-    const kept = (this.env(id).effective('TARGET_ALLOWED_HOSTS') ?? '').split(',').map((h) => h.trim()).filter((h) => h && !own.has(h) && !InstallMode.loopback(h));
-    const was = ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE'].filter((name) => /^(1|true)$/.test(this.env(id).effective(name) ?? ''));
+    const kept = (this.env(id).get('TARGET_ALLOWED_HOSTS') ?? '').split(',').map((h) => h.trim()).filter((h) => h && !own.has(h) && !InstallMode.loopback(h));
+    const was = ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE'].filter((name) => /^(1|true)$/.test(this.env(id).get(name) ?? ''));
     if (was.length) this.log(`${id}: .env: ${was.join(' and ')} turned off, this is a public installation now. ${kept.length ? `Still on TARGET_ALLOWED_HOSTS: ${kept.join(', ')}; if` : 'If'} a target needs plain http or a private address, turn on the setting it needs again${kept.length ? '' : ' and list its host in TARGET_ALLOWED_HOSTS'}`);
     return { TARGET_ALLOW_HTTP: 'false', TARGET_ALLOW_PRIVATE: 'false', TARGET_ALLOWED_HOSTS: kept.join(',') };
   }
@@ -422,15 +423,25 @@ export class SetupContext {
   }
 
   /**
-   * Write every `.env` and extra file. The console's `.env` records the mode, so in a run that is
-   * interrupted here it must not say "public" while a service is still loosened: it is written last
-   * when an installation becomes public, and first otherwise.
+   * Write every `.env` and extra file. The console's `.env` records the mode, so it comes first; and
+   * while an installation becomes public it says so until every other file is written. A run that is
+   * interrupted here is therefore never taken for a public installation with settings of the operator's.
    * @param {(path: string, text: string) => void} write
    */
   save(write) {
-    const records = (/** @type {[string, EnvFile]} */ [id]) => Number(id === 'atc-console') * (this.closing ? 1 : -1);
-    for (const [id, e] of [...this.envs].sort((a, b) => records(a) - records(b))) write(join(this.dir(id), '.env'), e.toString());
+    const path = (/** @type {string} */ id) => join(this.dir(id), '.env');
+    const [recorder, rest] = [this.envs.get('atc-console'), [...this.envs].filter(([id]) => id !== 'atc-console')];
+    // Rendered before the first write: a value that cannot be written stops here.
+    const texts = rest.map(([id, e]) => /** @type {const} */ ([path(id), e.toString()]));
+    const final = recorder?.toString();
+    if (recorder && this.closing) InstallMode.recordUnfinished(recorder, this);
+    if (recorder) write(path('atc-console'), recorder.toString());
+    for (const [file, text] of texts) write(file, text);
     for (const [id, files] of this.files) for (const [rel, text] of Object.entries(files)) write(join(this.dir(id), rel), text);
+    if (final !== undefined && this.closing) {
+      write(path('atc-console'), final);
+      this.envs.set('atc-console', EnvFile.parse(final));
+    }
   }
 
   /**

@@ -18,7 +18,7 @@ const password = 'a-long-enough-password-for-the-test';
 const BEHIND = ['atc-auth', 'atc-media', 'atc-content', 'atc-status', 'atc-payments'];
 const OTHERS = SERVICES.map((s) => s.id).filter((id) => id !== 'atc-gateway' && !BEHIND.includes(id));
 const env = (/** @type {string} */ root, /** @type {string} */ id) => EnvFile.load(join(root, id, '.env'));
-const lists = (/** @type {string} */ root, /** @type {string[]} */ ids) => ids.map((id) => env(root, id).effective('TRUSTED_PROXIES'));
+const lists = (/** @type {string} */ root, /** @type {string[]} */ ids) => ids.map((id) => env(root, id).get('TRUSTED_PROXIES'));
 const texts = (/** @type {string} */ root) => SERVICES.map((s) => readFileSync(join(root, s.id, '.env'), 'utf8'));
 const LOOPBACK = '127.0.0.1,::1';
 const GATEWAY = BEHIND.map(() => LOOPBACK);
@@ -229,7 +229,7 @@ test('compose: the gateway has a fixed address outside the dynamic range, and th
   assert.match(yaml, /^networks:\n {2}default:\n {4}ipam:\n {6}config:\n {8}- subnet: "172\.30\.0\.0\/24"\n {10}ip_range: "172\.30\.0\.128\/25"\n {10}gateway: "172\.30\.0\.1"$/m);
   assert.equal(yaml.match(/ipv4_address/g)?.length, 1);
   assert.match(yaml, / {2}atc-gateway:\n(?: {4}.*\n)*? {4}networks:\n {6}default:\n {8}ipv4_address: "172\.30\.0\.10"/);
-  assert.equal(env(ws.root, 'atc-auth').effective('TRUST_PROXY'), 'true', 'compose leaves the local files alone');
+  assert.equal(env(ws.root, 'atc-auth').get('TRUST_PROXY'), 'true', 'compose leaves the local files alone');
 
   const moved = new Compose({ root: ws.root, stackDir: ws.stackDir, subnet: '10.77.5.0/24' });
   moved.generate();

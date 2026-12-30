@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { Doctor } from '../src/doctor.js';
+import { EnvFile } from '../src/env-file.js';
+import { InstallMode } from '../src/install-mode.js';
 import { SERVICES } from '../src/manifest.js';
 import { REPOSITORIES } from '../src/repository-catalog.js';
 
@@ -60,6 +62,18 @@ test('a healthy workspace passes every check; docker missing is only a warning',
   assert.deepEqual(r.checks.filter((c) => c.status === 'warn').map((c) => c.name), ['docker']);
   assert.equal(r.checks.find((c) => c.name === 'ports')?.detail, `all ${SERVICES.length} service ports free (stack down)`);
   assert.match(r.checks.find((c) => c.name === 'versions')?.detail ?? '', /every repository at 1\.0\.0 \(the supported release\)/);
+});
+
+test('an interrupted change to a public installation fails until setup finishes it', async () => {
+  const w = workspace('unfinished', (root) => {
+    const path = join(root, 'atc-console', '.env');
+    const env = EnvFile.load(path);
+    InstallMode.recordUnfinished(env, { host: '127.0.0.1', keepHosts: true });
+    env.save(path);
+  });
+  const check = (await doctor(w).run()).checks.find((c) => c.name === 'exposure');
+  assert.equal(check?.status, 'fail');
+  assert.match(check?.detail ?? '', /npm run setup/);
 });
 
 test('a setting of a local installation on a service other hosts can reach fails', async () => {

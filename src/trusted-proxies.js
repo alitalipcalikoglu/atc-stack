@@ -49,7 +49,7 @@ export class TrustedProxies {
 
   /** Whether a file still has a variable every service refuses. @param {import('./env-file.js').EnvFile} env */
   static outdated(env) {
-    return TrustedProxies.OLD.some((name) => env.effective(name) !== undefined);
+    return TrustedProxies.OLD.some((name) => env.get(name) !== undefined);
   }
 
   /**
@@ -58,7 +58,7 @@ export class TrustedProxies {
    */
   static copy(from, to) {
     TrustedProxies.#dropOld(to);
-    const value = from.effective(TrustedProxies.NAME) ?? '';
+    const value = from.get(TrustedProxies.NAME) ?? '';
     if (TrustedProxies.managed(from)) TrustedProxies.write(to, value);
     else to.set(TrustedProxies.NAME, value);
   }
@@ -72,7 +72,7 @@ export class TrustedProxies {
     for (const { id } of SERVICES) {
       const env = ctx.env(id);
       if (TrustedProxies.#explicit(ctx, id)) {
-        const { error } = ProxyList.parse(env.effective(TrustedProxies.NAME));
+        const { error } = ProxyList.parse(env.get(TrustedProxies.NAME));
         if (error) throw new TrustedProxiesError(`${id}/.env: TRUSTED_PROXIES: ${error}`);
       } else if (id === 'atc-gateway') env.set(TrustedProxies.NAME, '');
       else TrustedProxies.write(env, wanted.get(id)?.value ?? '');
@@ -86,7 +86,7 @@ export class TrustedProxies {
    */
   static stale(ctx) {
     const wanted = TrustedProxies.#wanted(ctx);
-    return SERVICES.some(({ id }) => id !== 'atc-gateway' && TrustedProxies.managed(ctx.env(id)) && ctx.env(id).effective(TrustedProxies.NAME) !== (wanted.get(id)?.value ?? ''));
+    return SERVICES.some(({ id }) => id !== 'atc-gateway' && TrustedProxies.managed(ctx.env(id)) && ctx.env(id).get(TrustedProxies.NAME) !== (wanted.get(id)?.value ?? ''));
   }
 
   /**
@@ -107,7 +107,7 @@ export class TrustedProxies {
    */
   static risks(ctx, bridges) {
     return SERVICES.flatMap(({ id }) => {
-      const value = ctx.env(id).effective(TrustedProxies.NAME);
+      const value = ctx.env(id).get(TrustedProxies.NAME);
       const { error } = ProxyList.parse(value);
       if (error) throw new TrustedProxiesError(`${id}/.env: TRUSTED_PROXIES: ${error}`);
       return ProxyList.risks(value, bridges).map((line) => `${id}: TRUSTED_PROXIES entry ${line}.`);
@@ -123,7 +123,7 @@ export class TrustedProxies {
    */
   static migrate(ctx) {
     const wanted = TrustedProxies.#wanted(ctx);
-    const gatewayHops = Number(ctx.env('atc-gateway').effective('TRUST_PROXY_HOPS') || 0);
+    const gatewayHops = Number(ctx.env('atc-gateway').get('TRUST_PROXY_HOPS') || 0);
     /** @type {string[]} */ const found = [];
     /** @type {string[]} */ const unknown = [];
     /** @type {string[]} */ const none = [];
@@ -131,9 +131,9 @@ export class TrustedProxies {
       const env = ctx.env(id);
       if (!TrustedProxies.outdated(env)) continue;
       found.push(id);
-      if (env.effective(TrustedProxies.NAME)) continue; // the operator wrote the list already
-      const hops = TrustedProxies.#marked(env, 'TRUST_PROXY_HOPS') ? '' : env.effective('TRUST_PROXY_HOPS') ?? '';
-      const flag = !TrustedProxies.#UNTRUSTING.includes((env.effective('TRUST_PROXY') ?? '').toLowerCase());
+      if (env.get(TrustedProxies.NAME)) continue; // the operator wrote the list already
+      const hops = TrustedProxies.#marked(env, 'TRUST_PROXY_HOPS') ? '' : env.get('TRUST_PROXY_HOPS') ?? '';
+      const flag = !TrustedProxies.#UNTRUSTING.includes((env.get('TRUST_PROXY') ?? '').toLowerCase());
       const gateway = wanted.get(id)?.value;
       if (/^0+$/.test(hops) && !flag) none.push(id);
       else if (hops !== '' && !/^0+$/.test(hops)) { if (!gateway || Number(hops) !== gatewayHops + 1) unknown.push(id); }
@@ -148,7 +148,7 @@ export class TrustedProxies {
       const env = ctx.env(id);
       TrustedProxies.#dropOld(env);
       // Empty next to an old variable was copied from .env.example, not decided by anybody.
-      if (!env.effective(TrustedProxies.NAME)) env.delete(TrustedProxies.NAME);
+      if (!env.get(TrustedProxies.NAME)) env.delete(TrustedProxies.NAME);
       if (none.includes(id)) env.set(TrustedProxies.NAME, '');
     }
     return found;
@@ -182,12 +182,12 @@ export class TrustedProxies {
     const env = ctx.env(id);
     // Containers have addresses of their own: a list written for this host means nothing there.
     if (ctx.gatewayAddress && id !== 'atc-gateway' && id !== 'atc-console') return false;
-    return !ctx.loaded(id).fresh && !TrustedProxies.managed(env) && env.effective(TrustedProxies.NAME) !== undefined;
+    return !ctx.loaded(id).fresh && !TrustedProxies.managed(env) && env.get(TrustedProxies.NAME) !== undefined;
   }
 
   /** @param {import('./env-file.js').EnvFile} env @param {string} name */
   static #marked(env, name) {
-    return env.lines.includes(`${TrustedProxies.MARK}${name}=${env.effective(name)}`);
+    return env.lines.includes(`${TrustedProxies.MARK}${name}=${env.get(name)}`);
   }
 
   /** @param {import('./env-file.js').EnvFile} env @param {string} name */

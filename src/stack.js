@@ -257,7 +257,7 @@ export class Stack {
 
   /** @param {string} id @param {EnvFile} env */
   #logMigrated(id, env) {
-    const value = env.effective(TrustedProxies.NAME) ?? '';
+    const value = env.get(TrustedProxies.NAME) ?? '';
     const gateway = value !== '' && TrustedProxies.managed(env);
     this.log(`${id}: .env: ${TrustedProxies.OLD.join(' and ')} replaced by TRUSTED_PROXIES=${value}${gateway ? ' (the gateway; another proxy that calls this service directly has to be added by hand)' : ''}`);
   }
@@ -301,8 +301,8 @@ export class Stack {
       if (outdated || keys.includes(TrustedProxies.NAME) || TrustedProxies.managed(own)) TrustedProxies.copy(computed, own);
       const variable = s.console?.actorSigningKeyEnv;
       if (variable && consoleEnv) {
-        for (const k of ['ACTOR_KEYS', 'ACTOR_SIGNING_KEY']) if (!own.effective(k)) own.set(k, computed.get(k) ?? '');
-        if (consoleEnv.effective(variable) !== own.effective('ACTOR_SIGNING_KEY')) consoleEnv.set(variable, own.effective('ACTOR_SIGNING_KEY') ?? '');
+        for (const k of ['ACTOR_KEYS', 'ACTOR_SIGNING_KEY']) if (!own.get(k)) own.set(k, computed.get(k) ?? '');
+        if (consoleEnv.get(variable) !== own.get('ACTOR_SIGNING_KEY')) consoleEnv.set(variable, own.get('ACTOR_SIGNING_KEY') ?? '');
       }
       if (keys.length) this.log(`${s.id}: .env gained ${keys.join(', ')}`);
       if (outdated) this.#logMigrated(s.id, own);
@@ -347,9 +347,9 @@ export class Stack {
       const own = disk.get(s.id);
       const variable = s.console?.actorSigningKeyEnv;
       if (!own || !variable) continue;
-      const secret = own.effective('ACTOR_SIGNING_KEY') ?? '';
-      if (own.effective('ACTOR_KEYS') && !secret) return true;
-      if (consoleEnv && secret && consoleEnv.effective(variable) !== secret) return true;
+      const secret = own.get('ACTOR_SIGNING_KEY') ?? '';
+      if (own.get('ACTOR_KEYS') && !secret) return true;
+      if (consoleEnv && secret && consoleEnv.get(variable) !== secret) return true;
     }
     const key = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-console');
     if (key && key.role !== CONSOLE_ROLES['atc-auth']) return true;

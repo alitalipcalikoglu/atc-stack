@@ -46,7 +46,7 @@ mkdirSync(join(root, 'atc-console', 'build'), { recursive: true }); writeFileSyn
 test('EnvFile: parse, get, needs, set, serialise', () => {
   const e = EnvFile.parse('# c\nA=1\nB=REPLACE_WITH_X\nC=\nD="quoted value"\nKEYS=a:REPLACE_WITH_64,b:sec\n');
   assert.equal(e.get('A'), '1');
-  assert.equal(e.get('D'), '"quoted value"', 'raw');
+  assert.equal(e.get('D'), 'quoted value', 'as a process reads it');
   assert.equal(e.toObject().D, 'quoted value', 'unquoted for consumers');
   assert.deepEqual(['A', 'B', 'C', 'Z', 'KEYS'].map((k) => e.needs(k)), [false, true, true, true, true]);
   e.set('A', '2').set('Z', 'new');

@@ -92,7 +92,7 @@ export class Compose {
     }
     TrustedProxies.derive(c);
     // The one address outside callers have in common in there is the bridge, so say so where a proxy is in front.
-    const notices = ['atc-gateway', 'atc-console'].filter((id) => c.env(id).effective(TrustedProxies.NAME))
+    const notices = ['atc-gateway', 'atc-console'].filter((id) => c.env(id).get(TrustedProxies.NAME))
       .map((id) => `${id}: TRUSTED_PROXIES is copied from ${id}/.env. A proxy on this host reaches the container's published port from the network's bridge, on Linux ${this.network.bridge}; every process on this host does too.`);
     // IP databases: files an operator drops into atc-geo/mmdb (city.mmdb, optional asn.mmdb) are mounted read-only.
     if (this.geoDatabases().length) {

@@ -61,9 +61,9 @@ test('SecretFile: replaces through a temp file, 0600, keeps a symlinked target l
   assert.deepEqual(readdirSync(dir).sort(), ['.env', 'real.env']);
 });
 
-test('EnvFile.mapValues changes only the mapped values, byte for byte otherwise', () => {
-  const text = '# A=comment\r\nexport A=old\r\n  B = keep \nA=old';
-  assert.equal(EnvFile.mapValues(text, (name, value) => (name === 'A' ? 'new' : value)), '# A=comment\r\nexport A=new\r\n  B = keep \nA=new');
+test('EnvFile.mapValues changes only the mapped values, once each, byte for byte otherwise', () => {
+  const text = '# A=comment\r\nA=stale\n  B = keep \r\nexport A=old # why\r\nC=1';
+  assert.equal(EnvFile.mapValues(text, (name, value) => (name === 'A' ? 'new' : value)), '# A=comment\r\n  B = keep \r\nexport A=new # why\r\nC=1');
 });
 
 test('release docker check mounts a container-readable copy of an owner-only config file', () => {
