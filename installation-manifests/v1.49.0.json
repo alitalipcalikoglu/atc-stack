@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "channel": "release",
+  "release": "1.49.0",
+  "note": "Authoritative source of truth for stack install:all release-mode sibling repository resolution. Every entry binds the official repository, immutable annotated tag, and peeled commit.",
+  "repositories": {
+    "atc-service-core": { "repository": "https://github.com/alitalipcalikoglu/atc-service-core.git", "tag": "v1.49.0", "commit": "80639fb2ef72651689b52ebe800ff4723f64e9be" },
+    "atc-gateway": { "repository": "https://github.com/alitalipcalikoglu/atc-gateway.git", "tag": "v1.49.0", "commit": "f14d4e1399937499cbe60ac7c5e4bc6fefc54e89" },
+    "atc-notify": { "repository": "https://github.com/alitalipcalikoglu/atc-notify.git", "tag": "v1.49.0", "commit": "0a386eb8e4197190c23b7d89e6d0f487a7097a67" },
+    "atc-auth": { "repository": "https://github.com/alitalipcalikoglu/atc-auth.git", "tag": "v1.49.0", "commit": "bd195f4eb577c33089e12300418070bb94b8e614" },
+    "atc-media": { "repository": "https://github.com/alitalipcalikoglu/atc-media.git", "tag": "v1.49.0", "commit": "f1e8a49550022ab8039bc3f74f61845ed5f647e7" },
+    "atc-console": { "repository": "https://github.com/alitalipcalikoglu/atc-console.git", "tag": "v1.49.0", "commit": "5026b7caad334f83219f9642bd89f9287d47864a" },
+    "atc-audit": { "repository": "https://github.com/alitalipcalikoglu/atc-audit.git", "tag": "v1.49.0", "commit": "4f65ae901be433618ab892a443e686f4ea884a79" },
+    "atc-shortlink": { "repository": "https://github.com/alitalipcalikoglu/atc-shortlink.git", "tag": "v1.49.0", "commit": "89f93dbf54b64aefa2c1bb793c24f068b39cc32e" },
+    "atc-flags": { "repository": "https://github.com/alitalipcalikoglu/atc-flags.git", "tag": "v1.49.0", "commit": "b34ffc3a4fc31a7b614d0d4c5fceedb79e496884" },
+    "atc-scheduler": { "repository": "https://github.com/alitalipcalikoglu/atc-scheduler.git", "tag": "v1.49.0", "commit": "7e8f6451f0054f4a8433315286b5a68a765b2501" },
+    "atc-webhook-out": { "repository": "https://github.com/alitalipcalikoglu/atc-webhook-out.git", "tag": "v1.49.0", "commit": "8cf6e9ffd5388b0d28ad3bd06cd6546384c2bdcb" },
+    "atc-search": { "repository": "https://github.com/alitalipcalikoglu/atc-search.git", "tag": "v1.49.0", "commit": "ee1e3a345622871084ac67fda6f6aa128d85bf43" },
+    "atc-ratelimit": { "repository": "https://github.com/alitalipcalikoglu/atc-ratelimit.git", "tag": "v1.49.0", "commit": "163026fd58a8e4e2b12f1ba4b3cfae9e97d4c1cb" },
+    "atc-geo": { "repository": "https://github.com/alitalipcalikoglu/atc-geo.git", "tag": "v1.49.0", "commit": "6c42e58e83cbf3db5f903e455fde31a730be84de" },
+    "atc-content": { "repository": "https://github.com/alitalipcalikoglu/atc-content.git", "tag": "v1.49.0", "commit": "1b7c47d9ddb673ae5721cdcf4c2c323294377e65" },
+    "atc-export": { "repository": "https://github.com/alitalipcalikoglu/atc-export.git", "tag": "v1.49.0", "commit": "4a272ff457d339265adcbaeb670684b25426e548" },
+    "atc-render": { "repository": "https://github.com/alitalipcalikoglu/atc-render.git", "tag": "v1.49.0", "commit": "b5d79c3f9c1f9169cf358722547af89b2abe69da" },
+    "atc-queue": { "repository": "https://github.com/alitalipcalikoglu/atc-queue.git", "tag": "v1.49.0", "commit": "af6d9240e68b998124efcbbf65a85ac2a180da03" },
+    "atc-backup": { "repository": "https://github.com/alitalipcalikoglu/atc-backup.git", "tag": "v1.49.0", "commit": "5930d3aead50662f385acc401e841b3ecf04197c" },
+    "atc-status": { "repository": "https://github.com/alitalipcalikoglu/atc-status.git", "tag": "v1.49.0", "commit": "e7a4b7c71ee3bb9f4997590180beb15d335be8f0" },
+    "atc-payments": { "repository": "https://github.com/alitalipcalikoglu/atc-payments.git", "tag": "v1.49.0", "commit": "f44e653642824f28a5519f782dd84e121338f02d" }
+  }
+}
