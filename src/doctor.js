@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statfsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync, statfsSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { InstallMode } from './install-mode.js';
 import { SERVICES } from './manifest.js';
@@ -8,6 +8,7 @@ import { RouteRules } from './gateway-routes.js';
 import { SetupContext } from './setup-context.js';
 import { Stack } from './stack.js';
 import { TrustedProxies } from './trusted-proxies.js';
+import { UpgradeJournal } from './upgrade-journal.js';
 
 /**
  * @typedef {{ name: string, status: 'ok'|'warn'|'fail', detail: string }} Check
@@ -16,8 +17,9 @@ import { TrustedProxies } from './trusted-proxies.js';
 
 /**
  * `stack doctor`: the host and workspace facts an operator checks by hand before `up` or after an
- * incident, in one table: Node and PM2 versions, Docker, every repository and `.env`, which service
- * ports are open and who holds them, free disk, signing keys, API-key expiry and whether every
+ * incident, in one table: Node and PM2 versions, Docker, every repository and `.env`, variables a
+ * `.env` lacks, who can read the files with secrets, an upgrade that was not finished, which service
+ * ports are open and who holds them, whether the running services are ready, free disk, signing keys, API-key expiry and whether every
  * holder's `.env` still carries the secret its issuer lists, and whether the repositories sit on one
  * version. Read-only: it starts, stops and writes nothing.
  */
@@ -29,6 +31,8 @@ export class Doctor {
   static EXPIRY_WARN_DAYS = 30;
   /** A running service whose HTTP `Date` header differs from the local clock by more than this warns (ms). */
   static CLOCK_SKEW_MS = 2_000;
+  /** How long a running service may take to answer `/ready` (ms). */
+  static READY_TIMEOUT_MS = 5_000;
 
   /**
    * @param {object} o
@@ -40,7 +44,7 @@ export class Doctor {
    * @param {string} [o.nodeVersion] Running Node version; `process.versions.node` by default.
    * @param {(path: string) => number} [o.freeBytes] Free bytes on the file system holding `path`.
    * @param {readonly { id: string }[]} [o.repositories]
-   * @param {typeof fetch} [o.fetch] Used for the clock-skew probe only.
+   * @param {typeof fetch} [o.fetch] Used for the clock and readiness probes only.
    */
   constructor({ root, stackDir, exec = Stack.exec, probePort = Stack.portOpen, now = Date.now, nodeVersion = process.versions.node, freeBytes = Doctor.freeBytes, repositories = REPOSITORIES, fetch: f = fetch }) {
     this.fetch = f;
@@ -64,7 +68,11 @@ export class Doctor {
     checks.push(await this.#tool('docker', ['docker', '--version'], 'warn', 'optional: "compose" and "release:verify" need it'));
     checks.push(this.#repositories());
     checks.push(this.#envFiles());
+    checks.push(await this.#envKeys());
+    checks.push(this.#fileModes());
+    checks.push(this.#upgrade());
     checks.push(await this.#ports());
+    checks.push(await this.#readiness());
     checks.push(this.#disk());
     checks.push(this.#signingKeys());
     checks.push(...this.#apiKeys());
@@ -130,10 +138,7 @@ export class Doctor {
     const skewed = [];
     let probed = 0;
     for (const s of SERVICES) {
-      const env = existsSync(join(this.root, s.id, '.env')) ? EnvFile.load(join(this.root, s.id, '.env')) : new EnvFile([]);
-      const host = env.get('HOST');
-      const port = Number(env.get('PORT') || s.port);
-      const target = !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+      const { target, port } = this.#address(s);
       if (!(await this.probePort(target, port))) continue;
       try {
         const before = this.now();
@@ -168,6 +173,88 @@ export class Doctor {
     return { name: 'env', status: 'ok', detail: `${SERVICES.length} .env files, ports match the manifest` };
   }
 
+  /**
+   * Variables a `.env` lacks: the ones its `.env.example` lists, and the ones the manifest gives a value.
+   * Only the names are reported.
+   * @returns {Promise<Check>}
+   */
+  async #envKeys() {
+    const name = 'env keys';
+    if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return { name, status: 'warn', detail: 'skipped: not every service has a .env yet' };
+    try {
+      const listed = new Stack({ root: this.root, stackDir: this.stackDir }).missingEnvKeys();
+      const ctx = SetupContext.forInstallation(this.root, { run: () => { throw new Error('doctor runs no commands'); } });
+      await ctx.compute({ prepare: false });
+      const lacking = SERVICES.flatMap((s) => {
+        const own = EnvFile.load(join(this.root, s.id, '.env'));
+        const computed = ctx.env(s.id);
+        const keys = new Set([...listed.get(s.id) ?? [], ...computed.keys().filter((k) => !own.has(k) && computed.get(k))]);
+        return keys.size ? [`${s.id}: ${[...keys].join(', ')}`] : [];
+      });
+      if (lacking.length) return { name, status: 'warn', detail: `missing in .env: ${lacking.join('; ')}; run "npm run setup" to add them, it keeps the values that are there` };
+      return { name, status: 'ok', detail: 'every .env has the variables its .env.example and the manifest name' };
+    } catch (err) {
+      return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Files with secrets that others on this host can read or write. @returns {Check} */
+  #fileModes() {
+    const keys = ['atc-auth', 'atc-audit'].flatMap((id) => {
+      const dir = join(this.root, id, 'keys');
+      return existsSync(dir) ? readdirSync(dir).filter((f) => f.includes('private')).map((f) => join(dir, f)) : [];
+    });
+    const open = [...Stack.secretFiles(this), ...keys].filter((p) => existsSync(p) && statSync(p).mode & 0o077)
+      .map((p) => `${relative(this.root, p)} (${(statSync(p).mode & 0o777).toString(8).padStart(4, '0')})`);
+    if (open.length) return { name: 'file modes', status: 'warn', detail: `other users of this host can reach secrets in ${open.join(', ')}; run "chmod 600" on them ("up" does it for all but the keys)` };
+    return { name: 'file modes', status: 'ok', detail: 'files with secrets are readable by their owner only' };
+  }
+
+  /** See {@link UpgradeJournal}. @returns {Check} */
+  #upgrade() {
+    const name = 'upgrade';
+    const journal = new UpgradeJournal(this);
+    try {
+      const state = journal.read();
+      if (state && !state.completed) return { name, status: 'fail', detail: `the last ${state.kind} was interrupted; run the same "npm run ${state.kind}" command again to finish it` };
+      if (existsSync(journal.dir)) return { name, status: 'ok', detail: `complete; the configuration before it, with its secrets, is still in ${journal.dir}. Remove it with "npm run upgrade -- --accept" once you will not go back` };
+      return { name, status: 'ok', detail: 'none unfinished' };
+    } catch (err) {
+      return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Where a service listens on this host. @param {{ id: string, port: number }} s */
+  #address(s) {
+    const path = join(this.root, s.id, '.env');
+    const env = existsSync(path) ? EnvFile.load(path) : new EnvFile([]);
+    const host = env.get('HOST');
+    return { target: !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host, port: Number(env.get('PORT') || s.port), tls: Boolean(env.get('TLS_CERT_PATH')) };
+  }
+
+  /**
+   * `/ready` of every service that listens. A service with its own certificate is named, not asked: the
+   * certificate is for its public name, not for this address.
+   * @returns {Promise<Check>}
+   */
+  async #readiness() {
+    const name = 'readiness';
+    const answers = await Promise.all(SERVICES.map(async (s) => {
+      const { target, port, tls } = this.#address(s);
+      if (!(await this.probePort(target, port))) return null;
+      if (tls) return { id: s.id, tls };
+      const status = await this.fetch(`http://${target}:${port}/ready`, { signal: AbortSignal.timeout(Doctor.READY_TIMEOUT_MS) }).then((r) => r.status, () => 0);
+      return { id: s.id, status };
+    }));
+    const running = answers.filter((a) => a !== null);
+    const skipped = running.filter((a) => a.tls).map((a) => a.id);
+    const note = skipped.length ? `; not asked, they serve TLS themselves: ${skipped.join(', ')}` : '';
+    const bad = running.filter((a) => !a.tls && a.status !== 200).map((a) => `${a.id} (${a.status || 'no answer'})`);
+    if (bad.length) return { name, status: 'fail', detail: `not ready: ${bad.join(', ')}; "pm2 logs <id>" names the reason${note}` };
+    if (!running.length) return { name, status: 'ok', detail: 'no service running' };
+    return { name, status: 'ok', detail: `${running.length - skipped.length} running service(s) ready${note}` };
+  }
+
   /** @returns {Promise<Check>} */
   async #ports() {
     const r = await this.exec(this.root, ['pm2', 'jlist'], { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
@@ -180,10 +267,8 @@ export class Doctor {
     const open = [];
     const foreign = [];
     for (const s of SERVICES) {
-      const env = existsSync(join(this.root, s.id, '.env')) ? EnvFile.load(join(this.root, s.id, '.env')) : new EnvFile([]);
-      const host = env.get('HOST');
-      const port = Number(env.get('PORT') || s.port);
-      if (!(await this.probePort(!host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host, port))) continue;
+      const { target, port } = this.#address(s);
+      if (!(await this.probePort(target, port))) continue;
       open.push(s.id);
       if (![s.id, `${s.id}-api`, `${s.id}-worker`].some((n) => managed.has(n))) foreign.push(`${s.id} (${port})`);
     }

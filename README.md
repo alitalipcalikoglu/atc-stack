@@ -152,7 +152,9 @@ npm run upgrade                                  # snapshot, fast-forward every 
 npm run upgrade -- --ref main                    # the same against the current main heads (development workspaces)
 ```
 
-`doctor` is read-only; its clock check reads the HTTP `Date` header of every running service and warns
+`doctor` is read-only. It names variables missing in a `.env` (never a value), files with secrets that other users of
+the host can read, an upgrade or rollback that was interrupted, and every running service whose `/ready` does not
+answer 200 (a service with its own TLS certificate is listed but not asked). Its clock check reads the HTTP `Date` header of every running service and warns
 above 2 s of difference from this host (on one host that is a wrong container or VM clock). `upgrade` refuses before taking the snapshot when any repository is dirty,
 on a branch other than `main`, on another remote, or ahead of the target (nothing is ever reset or
 stashed). A repository on `main` is fast-forwarded; a detached one, as `install:all` leaves a release install, is checked out
@@ -411,7 +413,7 @@ pushed them, and then `main` and the tag of atc-stack arrive in one atomic push.
    move, so that needs the next version. `release:verify` then matches 21/21 manifest commits.
 3. `npm run release:verify -- <version>`: integration suite, contracts, client pilots, MCP E2E,
    every Console smoke, all 20 Docker images (healthy as `node`, exit 0 on SIGTERM), and a fresh
-   `install:all --ref main` from GitHub, with atc-stack from the release branch, whose commits must match the candidate manifest. Stop the
+   `install:all --ref main` from GitHub, with atc-stack from the release branch, whose commits must match the candidate manifest. The commits that passed are recorded, and `publish` tags no others. Stop the
    local stack first; the install uses ports 3000-3019 and the step refuses while any of them is open.
 4. `npm run release:publish -- <version>`: tags the 20 services at the manifest commits, then moves `main` of
    atc-stack to the candidate together with its tag, checks the remote tags, runs a fresh default `install:all` (exact tags, three suites, reuse),
@@ -433,7 +435,7 @@ pushed them, and then `main` and the tag of atc-stack arrive in one atomic push.
 | `Upgrade` | `src/upgrade.js` | `upgrade`: two-phase move of every repository to the supported release, then setup, up, matrix |
 | `Rollback` | `src/rollback.js` | `rollback`: old code, configuration and data together, started by the old stack |
 | `UpgradeJournal` | `src/upgrade-journal.js` | What `upgrade` and `rollback` remember between runs (`<root>/.atc-upgrade`) |
-| `Credentials` | `src/credentials.js` | Which keys changed since a configuration was kept, and how the two are merged for a rollback |
+| `Credentials` | `src/credentials.js` | The configuration a rollback goes on with: the one in use now, without what the upgrade did to it |
 | `Checkouts` | `src/checkouts.js` | The workspace's repositories as git checkouts |
 | `Release` | `src/release.js` | `release:prepare`, `release:verify`, `release:publish` |
 | `McpConfig` | `src/mcp-config.js` | `atc-mcp` keys per service, `mcp.env`, `.mcp.json` |

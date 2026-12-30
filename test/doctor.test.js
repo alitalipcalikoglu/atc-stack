@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -8,6 +8,8 @@ import { EnvFile } from '../src/env-file.js';
 import { InstallMode } from '../src/install-mode.js';
 import { SERVICES } from '../src/manifest.js';
 import { REPOSITORIES } from '../src/repository-catalog.js';
+import { SetupContext } from '../src/setup-context.js';
+import { UpgradeJournal } from '../src/upgrade-journal.js';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-stack-doctor-'));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -18,7 +20,7 @@ const STACK_SRC = join(import.meta.dirname, '..');
  * service with a .env whose keys agree between issuer and holder; tests then break one thing at a time.
  * @param {string} name @param {(root: string, stackDir: string) => void} [mutate]
  */
-function workspace(name, mutate) {
+async function workspace(name, mutate) {
   const root = join(base, name);
   const stackDir = join(root, 'atc-stack');
   mkdirSync(join(stackDir, 'installation-manifests'), { recursive: true });
@@ -28,8 +30,10 @@ function workspace(name, mutate) {
     mkdirSync(join(root, id, 'node_modules'), { recursive: true });
     writeFileSync(join(root, id, 'package.json'), JSON.stringify({ version: '1.0.0' }));
   }
-  mkdirSync(join(root, 'atc-auth', 'keys'), { recursive: true });
-  writeFileSync(join(root, 'atc-auth', 'keys', 'jwt-private.pem'), 'k');
+  for (const [id, file] of [['atc-auth', 'jwt-private.pem'], ['atc-audit', 'anchor-private.pem']]) {
+    mkdirSync(join(root, id, 'keys'), { recursive: true });
+    writeFileSync(join(root, id, 'keys', file), 'k', { mode: 0o600 });
+  }
   const secret = (/** @type {string} */ h) => `${h.replace(/-/g, '')}secret`.padEnd(64, '0');
   for (const s of SERVICES) {
     const lines = [`PORT=${s.port}`, 'HOST=127.0.0.1'];
@@ -39,6 +43,15 @@ function workspace(name, mutate) {
   }
   // The console holds every issuer's console key.
   writeFileSync(join(root, 'atc-console', '.env'), `PORT=3004\nHOST=0.0.0.0\n${SERVICES.filter((s) => s.keysVar).map((s) => `${s.id.toUpperCase().replace(/-/g, '_')}_KEY=${secret(`${s.id}-console`)}`).join('\n')}\n`);
+  // What else the manifest writes, without touching the keys above.
+  const ctx = await SetupContext.forInstallation(root, { run: async () => {} }).compute({ prepare: false });
+  for (const s of SERVICES) {
+    const path = join(root, s.id, '.env');
+    const own = EnvFile.load(path);
+    for (const k of ctx.env(s.id).keys()) if (!own.has(k)) own.set(k, ctx.env(s.id).get(k) ?? '');
+    writeFileSync(path, own.toString());
+    chmodSync(path, 0o600);
+  }
   mutate?.(root, stackDir);
   return { root, stackDir };
 }
@@ -57,7 +70,7 @@ function doctor(w, o = {}) {
 }
 
 test('a healthy workspace passes every check; docker missing is only a warning', async () => {
-  const r = await doctor(workspace('healthy')).run();
+  const r = await doctor(await workspace('healthy')).run();
   assert.equal(r.ok, true, Doctor.table(r.checks));
   assert.deepEqual(r.checks.filter((c) => c.status === 'warn').map((c) => c.name), ['docker']);
   assert.equal(r.checks.find((c) => c.name === 'ports')?.detail, `all ${SERVICES.length} service ports free (stack down)`);
@@ -65,7 +78,7 @@ test('a healthy workspace passes every check; docker missing is only a warning',
 });
 
 test('an interrupted change to a public installation fails until setup finishes it', async () => {
-  const w = workspace('unfinished', (root) => {
+  const w = await workspace('unfinished', (root) => {
     const path = join(root, 'atc-console', '.env');
     const env = EnvFile.load(path);
     InstallMode.recordUnfinished(env, { host: '127.0.0.1', keepHosts: true });
@@ -77,7 +90,7 @@ test('an interrupted change to a public installation fails until setup finishes 
 });
 
 test('a setting of a local installation on a service other hosts can reach fails', async () => {
-  const w = workspace('exposed', (root) => {
+  const w = await workspace('exposed', (root) => {
     writeFileSync(join(root, 'atc-status', '.env'), `${readFileSync(join(root, 'atc-status', '.env'), 'utf8').replace('HOST=127.0.0.1', 'HOST=0.0.0.0')}TARGET_ALLOW_PRIVATE=true\n`);
   });
   const r = await doctor(w).run();
@@ -88,7 +101,7 @@ test('a setting of a local installation on a service other hosts can reach fails
 });
 
 test('node too old, missing repository, missing .env and low disk fail', async () => {
-  const w = workspace('broken', (root) => { rmSync(join(root, 'atc-geo'), { recursive: true }); rmSync(join(root, 'atc-search', '.env')); });
+  const w = await workspace('broken', (root) => { rmSync(join(root, 'atc-geo'), { recursive: true }); rmSync(join(root, 'atc-search', '.env')); });
   const r = await doctor(w, { nodeVersion: '20.11.0', freeBytes: () => 512 * 1024 ** 2 }).run();
   assert.equal(r.ok, false);
   const by = Object.fromEntries(r.checks.map((c) => [c.name, c]));
@@ -99,7 +112,7 @@ test('node too old, missing repository, missing .env and low disk fail', async (
 });
 
 test('a port held by a process PM2 does not manage fails; the same port under PM2 is fine', async () => {
-  const w = workspace('ports');
+  const w = await workspace('ports');
   const foreign = await doctor(w, { probePort: async (_h, port) => port === 3000 }).run();
   assert.match(foreign.checks.find((c) => c.name === 'ports')?.detail ?? '', /held by a process PM2 does not manage: atc-gateway \(3000\)/);
   assert.equal(foreign.ok, false);
@@ -108,7 +121,7 @@ test('a port held by a process PM2 does not manage fails; the same port under PM
 });
 
 test('key expiry: expired fails, within 30 days warns; a holder without the issued secret fails the pair check', async () => {
-  const w = workspace('keys', (root) => {
+  const w = await workspace('keys', (root) => {
     const path = join(root, 'atc-media', '.env');
     writeFileSync(path, `PORT=3003\nHOST=0.0.0.0\nMEDIA_API_KEYS=atc-console:${'a'.repeat(64)}:read@2026-12-20,shop-backend:${'b'.repeat(64)}@2026-12-01,atc-render:${'c'.repeat(64)}\n`);
   });
@@ -121,14 +134,14 @@ test('key expiry: expired fails, within 30 days warns; a holder without the issu
   assert.match(by['key pairs'].detail, /atc-render on atc-media: the holder's \.env does not carry the secret/);
   assert.doesNotMatch(by['key pairs'].detail, /shop-backend/, 'holders the stack does not know are not checked');
 
-  const soon = workspace('keys-soon', (root) => writeFileSync(join(root, 'atc-media', '.env'), `PORT=3003\nHOST=0.0.0.0\nMEDIA_API_KEYS=atc-console:${'a'.repeat(64)}:read@2026-12-20\n`));
+  const soon = await workspace('keys-soon', (root) => writeFileSync(join(root, 'atc-media', '.env'), `PORT=3003\nHOST=0.0.0.0\nMEDIA_API_KEYS=atc-console:${'a'.repeat(64)}:read@2026-12-20\n`));
   writeFileSync(join(soon.root, 'atc-console', '.env'), `PORT=3004\nMEDIA_API_KEY=${'a'.repeat(64)}\n`);
   const r2 = await doctor(soon).run();
   assert.equal(r2.checks.find((c) => c.name === 'key expiry')?.status, 'warn');
 });
 
 test('mixed versions warn and name the odd repository', async () => {
-  const w = workspace('versions', (root) => writeFileSync(join(root, 'atc-flags', 'package.json'), JSON.stringify({ version: '0.9.0' })));
+  const w = await workspace('versions', (root) => writeFileSync(join(root, 'atc-flags', 'package.json'), JSON.stringify({ version: '0.9.0' })));
   const r = await doctor(w).run();
   const versions = r.checks.find((c) => c.name === 'versions');
   assert.equal(versions?.status, 'warn');
@@ -143,12 +156,12 @@ test('the real stack checkout passes the node check and the table has one line p
 });
 
 test('stack check names the release supported.json carries', async () => {
-  const r = await doctor(workspace('stack-version')).run();
+  const r = await doctor(await workspace('stack-version')).run();
   assert.equal(r.checks.find((c) => c.name === 'stack')?.detail, 'release 1.0.0 (supported.json)');
 });
 
 test('clock: a running service more than 2 s off warns and is named; within 2 s is fine; stopped services are skipped', async () => {
-  const w = workspace('clock');
+  const w = await workspace('clock');
   const now = Date.parse('2026-12-13T12:00:00Z');
   const geo = SERVICES.find((s) => s.id === 'atc-geo')?.port;
   const notify = SERVICES.find((s) => s.id === 'atc-notify')?.port;
@@ -166,4 +179,89 @@ test('clock: a running service more than 2 s off warns and is named; within 2 s 
   assert.match(fine.checks.find((c) => c.name === 'clock')?.detail ?? '', /^2 running service\(s\) within 2 s/);
   const none = await doctor(w).run();
   assert.equal(none.checks.find((c) => c.name === 'clock')?.detail, 'no service running, nothing to compare');
+});
+
+/** @param {Awaited<ReturnType<typeof workspace>>} w @param {string} name @param {Parameters<typeof doctor>[1]} [o] */
+async function check(w, name, o) {
+  const found = (await doctor(w, o).run()).checks.find((c) => c.name === name);
+  assert.ok(found, name);
+  return found;
+}
+
+test('variables a .env lacks are named, from the example file and from the manifest, without a value', async () => {
+  const w = await workspace('env-keys', (root) => {
+    writeFileSync(join(root, 'atc-geo', '.env.example'), 'PORT=1\nNEW_KNOB=5\n');
+    const path = join(root, 'atc-notify', '.env');
+    const env = EnvFile.load(path);
+    env.delete('AUDIT_URL');
+    writeFileSync(path, env.toString());
+  });
+  const c = await check(w, 'env keys');
+  assert.equal(c.status, 'warn');
+  assert.match(c.detail, /atc-notify: AUDIT_URL; /);
+  assert.match(c.detail, /atc-geo: NEW_KNOB; run "npm run setup"/);
+  assert.doesNotMatch(c.detail, /http/);
+});
+
+test('files with secrets that others can reach are named with their mode', async () => {
+  const w = await workspace('modes', (root, stackDir) => {
+    chmodSync(join(root, 'atc-geo', '.env'), 0o640);
+    chmodSync(join(root, 'atc-auth', 'keys', 'jwt-private.pem'), 0o644);
+    writeFileSync(join(root, 'atc-auth', 'keys', 'jwt-public.pem'), 'p', { mode: 0o644 });
+    writeFileSync(join(stackDir, 'mcp.env'), 'A=b\n', { mode: 0o604 });
+  });
+  const c = await check(w, 'file modes');
+  assert.equal(c.status, 'warn');
+  assert.match(c.detail, /in atc-geo\/\.env \(0640\), atc-stack\/mcp\.env \(0604\), atc-auth\/keys\/jwt-private\.pem \(0644\);/);
+});
+
+test('an interrupted upgrade or rollback fails, a kept configuration is only mentioned', async () => {
+  const w = await workspace('journal');
+  assert.equal((await check(w, 'upgrade')).detail, 'none unfinished');
+  const journal = new UpgradeJournal(w);
+  /** @type {import('../src/upgrade-journal.js').JournalState} */
+  const state = { version: 1, kind: 'upgrade', snapshot: null, splitWorkers: false, from: {}, to: {}, done: [], config: false, completed: false };
+  for (const kind of /** @type {const} */ (['upgrade', 'rollback'])) {
+    journal.write({ ...state, kind });
+    const c = await check(w, 'upgrade');
+    assert.equal(c.status, 'fail');
+    assert.ok(c.detail.includes(`"npm run ${kind}"`));
+  }
+  journal.write({ ...state, completed: true });
+  const kept = await check(w, 'upgrade');
+  assert.equal(kept.status, 'ok');
+  assert.match(kept.detail, /upgrade -- --accept/);
+  writeFileSync(journal.path, 'no json');
+  assert.equal((await check(w, 'upgrade')).status, 'fail');
+});
+
+test('a running service that is not ready, or does not answer, fails; one with its own certificate is not asked', async () => {
+  const w = await workspace('ready');
+  const port = (/** @type {string} */ id) => SERVICES.find((s) => s.id === id)?.port;
+  const up = [port('atc-geo'), port('atc-flags'), port('atc-search')];
+  /** @type {string[]} */ const asked = [];
+  /** @param {Record<string, number>} status */
+  const answers = (status) => ({
+    probePort: async (/** @type {string} */ _h, /** @type {number} */ p) => up.includes(p),
+    fetch: /** @type {typeof fetch} */ (async (url) => {
+      const u = new URL(String(url));
+      if (u.pathname === '/ready') asked.push(u.port);
+      const code = status[u.port] ?? 200;
+      if (!code) throw new TypeError('fetch failed');
+      return new Response(null, { status: code });
+    }),
+  });
+  assert.deepEqual(await check(w, 'readiness'), { name: 'readiness', status: 'ok', detail: 'no service running' });
+  assert.equal((await check(w, 'readiness', answers({}))).detail, '3 running service(s) ready');
+  const bad = await check(w, 'readiness', answers({ [String(port('atc-geo'))]: 503, [String(port('atc-flags'))]: 0 }));
+  assert.equal(bad.status, 'fail');
+  assert.match(bad.detail, /atc-flags \(no answer\)/);
+  assert.match(bad.detail, /atc-geo \(503\)/);
+
+  const path = join(w.root, 'atc-geo', '.env');
+  writeFileSync(path, `${readFileSync(path, 'utf8')}TLS_CERT_PATH=/etc/tls/geo.pem\n`);
+  asked.length = 0;
+  const tls = await check(w, 'readiness', answers({}));
+  assert.equal(tls.detail, '2 running service(s) ready; not asked, they serve TLS themselves: atc-geo');
+  assert.ok(!asked.includes(String(port('atc-geo'))));
 });
