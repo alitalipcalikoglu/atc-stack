@@ -87,6 +87,7 @@ export class Upgrade {
     if (cont) return this.#phase2({ mode, splitWorkers, typed, backupDir });
 
     const unfinished = this.#unfinished();
+    if (!dryRun) this.journal.sweep();
     const detached = await this.#preflight(mode);
     const stackTarget = await this.#stackTarget(mode);
     const plan = [{ id: 'atc-stack', from: await this.checkouts.head('atc-stack'), to: stackTarget.commit }];

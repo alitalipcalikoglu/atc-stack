@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, chownSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 /**
  * Writes and protects the generated files that hold secrets (`.env`, `routes.json`, `services.json`,
@@ -67,6 +68,13 @@ export class SecretFile {
     } finally {
       for (const s of staged) rmSync(s.temp, { force: true });
     }
+  }
+
+  /** Remove what a write of this file left next to it when the process was killed. @param {string} path */
+  static sweep(path) {
+    const target = existsSync(path) ? realpathSync(path) : path;
+    if (!existsSync(dirname(target))) return;
+    for (const f of readdirSync(dirname(target))) if (f.startsWith(`${basename(target)}.atc-tmp-`)) rmSync(join(dirname(target), f), { force: true });
   }
 
   /**

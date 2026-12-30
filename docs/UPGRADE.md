@@ -489,7 +489,7 @@ It brings back code, configuration and data together, in this order:
    1.47 it records them), else from the tag of the release it was taken on.
 2. **Stop** every service and wait until its port is closed.
 3. **Code and configuration.** Every repository is checked out (detached) at its old commit, with
-   `npm ci`; the console is built. What the upgrade changed in the `.env` files and `services.json` is undone,
+   `npm ci`; the console is built. What the upgrade changed in the `.env` files is undone,
    and nothing else ("The configuration" below). For a snapshot that belongs to no upgrade they stay as they are.
 4. **Data.** The old code opens a copy of every database first and refuses a schema it does not know;
    then the snapshot is restored as `stack restore` does it. A database the newer release created is
@@ -512,15 +512,22 @@ What goes back never allows more than now:
 
 - keys, secrets and passwords in use stay, on the accepting and the presenting side. A key that was removed stays
   removed; one the upgrade issued goes. The rights of a key go back only when they are no wider than the present ones;
-- limits per key, `HOST`, `PORT`, `COOKIE_SECURE`, `ALLOW_INSECURE_URLS`, `TARGET_ALLOW_*`, `routes.json` and the
-  files of the MCP server stay;
+- limits per key, `HOST`, `PORT`, `COOKIE_SECURE`, `ALLOW_INSECURE_URLS`, `TARGET_ALLOW_*`, `routes.json`,
+  `services.json` and the files of the MCP server stay, also when the data is restored;
 - `TRUST_PROXY_HOPS` does not come back where `HOST` is another one now; the old stack derives it again.
 
 The rollback stops before it changes anything, and names the service and the variable, never a value, when
 
 - a variable was set since that the old release does not know (it might be a limit): take it out of the `.env` if
   the old release may run without it;
+- the old gateway or console cannot read `routes.json` or `services.json` as it is now (the old code is asked before
+  any service stops). The message names the entry and the field: a gateway before 1.46 does not know `exact`, for
+  example, so remove the route `auth-signup`, which closes public sign-up;
 - a key that protects stored data was replaced (below): `--keep-credentials` lets those go back and keeps the rest.
+
+The complete configuration is decided on and kept before the first change. A rollback that was interrupted, even
+while it wrote these files, is finished with the same one: run the command again. Another choice of credentials, or a
+file somebody changed in between, is refused until it is finished.
 
 The old code then reads every configuration that differs from the one it last ran with, before any data is
 touched. When it does not accept one, or does not know a limit of a key and would drop it, everything is put back

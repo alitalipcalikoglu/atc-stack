@@ -16,15 +16,16 @@ const IGNORED = '.env\nnode_modules\ndata\nkeys\nroutes.json\nservices.json\nmcp
  * releases 1.0.0 (installed) and 1.1.0 (supported by the remote). Git is real; npm and PM2 are not.
  */
 export class GitWorkspace {
-  /** @param {string} base @param {{ setup?: object, detached?: boolean }} [o] `detached`: as `install:all` leaves a release install. */
-  static async create(base, { setup = {}, detached = false } = {}) {
+  /** @param {string} base @param {{ setup?: object, detached?: boolean, strictGateway?: boolean }} [o] `detached`: as `install:all` leaves a release install; `strictGateway`: the old atc-gateway has the code that reads routes.json, and refuses `exact`. */
+  static async create(base, { setup = {}, detached = false, strictGateway = false } = {}) {
     const ws = WorkspaceFixture.create(base);
     await ws.stack.setup({ adminPassword: 'a-long-enough-password-for-the-test', ...setup });
-    return new GitWorkspace(ws, detached);
+    return new GitWorkspace(ws, detached, strictGateway);
   }
 
-  /** @param {ReturnType<typeof WorkspaceFixture.create>} ws @param {boolean} detached */
-  constructor({ root, stackDir, stack, calls }, detached) {
+  /** @param {ReturnType<typeof WorkspaceFixture.create>} ws @param {boolean} detached @param {boolean} strictGateway */
+  constructor({ root, stackDir, stack, calls }, detached, strictGateway) {
+    this.strictGateway = strictGateway;
     this.root = root;
     this.stackDir = stackDir;
     this.stack = stack;
@@ -40,7 +41,7 @@ export class GitWorkspace {
     for (const id of this.ids) {
       const dir = this.dir(id);
       if (id === 'atc-service-core' || id === 'atc-stack') writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}');
-      writeFileSync(join(dir, '.gitignore'), id === 'atc-geo' ? IGNORED.replace('\nsrc\n', '\n') : IGNORED);
+      writeFileSync(join(dir, '.gitignore'), id === 'atc-geo' || (id === 'atc-gateway' && strictGateway) ? IGNORED.replace('\nsrc\n', '\n') : IGNORED);
       this.git(id, 'init', '-q', '-b', 'main');
     }
     for (const version of ['1.0.0', '1.1.0']) for (const id of this.ids) this.#release(id, version);
@@ -89,6 +90,17 @@ export class GitWorkspace {
     if (id === 'atc-geo') {
       mkdirSync(join(this.dir(id), 'src'), { recursive: true });
       writeFileSync(join(this.dir(id), 'src', 'db.js'), GitWorkspace.#database(version === '1.0.0' ? 1 : 2));
+    }
+    if (id === 'atc-gateway' && this.strictGateway) {
+      mkdirSync(join(this.dir(id), 'src'), { recursive: true });
+      writeFileSync(join(this.dir(id), 'src', 'route-table.js'), `import { readFileSync } from 'node:fs';
+export class RouteTable {
+  static load(path, env = process.env) {
+    if (!env.PORT) throw new Error('no environment');
+    JSON.parse(readFileSync(path, 'utf8')).routes.forEach((r, i) => { if (${version === '1.0.0'} && 'exact' in r) throw new TypeError('routes[' + i + ']: unknown field "exact"'); });
+  }
+}
+`);
     }
     appendFileSync(join(this.dir(id), 'CHANGES'), `${version}\n`);
     this.git(id, 'add', '-A');

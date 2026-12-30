@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { after, test } from 'node:test';
@@ -15,7 +16,7 @@ after(() => rmSync(base, { recursive: true, force: true }));
 const note = (/** @type {import('node:sqlite').DatabaseSync} */ db) => /** @type {any[]} */ (db.prepare('SELECT text FROM notes ORDER BY text').all()).map((r) => r.text);
 const version = (/** @type {import('node:sqlite').DatabaseSync} */ db) => /** @type {any} */ (db.prepare('PRAGMA user_version').get()).user_version;
 
-/** Release 1.0.0 with data, upgraded to 1.1.0, whose atc-geo migrated its database and wrote to it. @param {{ detached?: boolean }} [o] */
+/** Release 1.0.0 with data, upgraded to 1.1.0, whose atc-geo migrated its database and wrote to it. @param {{ detached?: boolean, strictGateway?: boolean }} [o] */
 async function upgraded(o) {
   const ws = await GitWorkspace.create(base, o);
   const path = join(ws.root, 'atc-notify', '.env');
@@ -198,7 +199,7 @@ test('a rollback choice of credentials survives an interruption, and no key is r
   ws.exec = async (cwd, argv, o) => (killed && basename(cwd) === 'atc-stack' && argv[1] === 'checkout' ? { code: 1, out: 'killed' } : restore(cwd, argv, o));
   await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), /killed/);
   await assert.rejects(ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false }), /a rollback is unfinished/);
-  await assert.rejects(ws.rollback(dir, { credentials: 'old' }), /has put the configuration back already/);
+  await assert.rejects(ws.rollback(dir, { credentials: 'old' }), /was started with --keep-credentials and continues that way/);
   killed = false;
   ws.stack.down = real;
   await ws.rollback(dir);
@@ -332,7 +333,11 @@ test('limits lowered since the upgrade stay, also when the upgrade was run again
   await assert.rejects(ws.upgrade(), /killed/);
   edit(ws, 'atc-notify', { DAILY_SEND_LIMIT: '7' });
   ws.stack.up = up;
+  // What a process killed while it wrote the file leaves behind.
+  const left = join(ws.root, 'atc-notify', '.env.atc-tmp-0123456789ab');
+  writeFileSync(left, 'A_KEY=1');
   assert.equal(await ws.upgrade(), 0);
+  assert.ok(!existsSync(left));
   edit(ws, 'atc-notify', { KEY_DAILY_LIMIT: 'atc-auth=3' });
   edit(ws, 'atc-media', { KEY_QUOTA_BYTES: 'atc-gateway:2048' });
   const [snapshot] = readdirSync(join(ws.root, 'backups'));
@@ -340,4 +345,135 @@ test('limits lowered since the upgrade stay, also when the upgrade was run again
   const [notify, media] = ['atc-notify', 'atc-media'].map((id) => EnvFile.parse(ws.envs()[id]));
   assert.deepEqual([notify.get('DAILY_SEND_LIMIT'), notify.get('KEY_DAILY_LIMIT'), media.get('KEY_QUOTA_BYTES')], ['7', 'atc-auth=3', 'atc-gateway:2048']);
   assert.deepEqual([notify.get('TRUST_PROXY_HOPS'), notify.get('TRUSTED_PROXIES')], ['0', undefined]);
+});
+
+/**
+ * Run with the process dead after its n-th change of a file: from then on nothing is written and no
+ * command runs, clean-up included. @param {GitWorkspace} ws @param {number} at @param {() => Promise<unknown>} run
+ * @returns {Promise<string[]>} the files changed
+ */
+async function killedAfter(ws, at, run) {
+  const names = /** @type {const} */ (['renameSync', 'writeFileSync', 'rmSync', 'cpSync', 'mkdirSync']);
+  const real = Object.fromEntries(names.map((n) => [n, fs[n]]));
+  const { exec } = ws;
+  const roots = [ws.root, fs.realpathSync(ws.root)];
+  /** @type {string[]} */ const changed = [];
+  const dead = () => changed.length >= at;
+  for (const n of names) {
+    /** @type {any} */ (fs)[n] = (/** @type {any[]} */ ...args) => {
+      if (dead()) throw new Error('killed');
+      const target = String(n === 'renameSync' || n === 'cpSync' ? args[1] : args[0]);
+      const there = n !== 'rmSync' || existsSync(target);
+      const r = /** @type {any} */ (real[n])(...args);
+      const root = roots.find((x) => target.startsWith(`${x}/`));
+      if (there && n !== 'mkdirSync' && root) changed.push(target.slice(root.length + 1));
+      return r;
+    };
+  }
+  ws.exec = ws.stack.exec = async (cwd, argv, o) => { if (dead()) throw new Error('killed'); return exec(cwd, argv, o); };
+  syncBuiltinESMExports();
+  try {
+    await run().catch((err) => { if (!dead()) throw err; });
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
+    ws.exec = ws.stack.exec = exec;
+  }
+  return changed;
+}
+
+test('killed after any change of the configuration, a rollback ends with the one it decided on', async () => {
+  const { ws, dir, journal } = await upgraded();
+  await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
+  edit(ws, 'atc-notify', { DAILY_SEND_LIMIT: '7' });
+  const copy = `${ws.root}-copy`;
+  const again = (/** @type {string} */ from, /** @type {string} */ to) => { rmSync(to, { recursive: true, force: true }); execFileSync('cp', ['-a', from, to]); };
+  again(ws.root, copy);
+  /** @returns {Record<string, string>} */
+  const files = () => ({ ...ws.envs(), routes: existsSync(join(ws.root, 'atc-gateway', 'routes.json')) ? routes(ws) : 'moved aside by the restore' });
+  const before = files();
+  for (const [first, other] of /** @type {['old'|'keep'|undefined, 'old'|'keep'][]} */ ([['old', 'keep'], ['keep', 'old'], [undefined, 'old']])) {
+    again(copy, ws.root);
+    const changes = await killedAfter(ws, Infinity, () => ws.rollback(dir, { credentials: first }));
+    const wanted = files();
+    assert.equal(wanted['atc-media'] === before['atc-media'], first !== 'old');
+    assert.notDeepEqual(wanted, before);
+
+    const inUse = changes.flatMap((c, i) => (/^atc-[a-z-]+\/(\.env|routes\.json|services\.json)$/.test(c) ? [i] : []));
+    const target = changes.indexOf('.atc-upgrade/target');
+    const recorded = changes.indexOf('.atc-upgrade/state.json', target);
+    assert.ok(target >= 0 && recorded > target && inUse.length && inUse[0] > recorded, changes.join(' '));
+    // Every change of a file in use, what comes right before and after them, and the ones that decide.
+    for (const at of new Set([1, target, target + 1, recorded, recorded + 1, inUse[0], ...inUse.map((i) => i + 1), inUse[inUse.length - 1] + 2, inUse[inUse.length - 1] + 3])) {
+      again(copy, ws.root);
+      const where = `${first ?? 'no choice'}, after ${changes[at - 1]} (${at})`;
+      await killedAfter(ws, at, () => ws.rollback(dir, { credentials: first }));
+      const started = journal.read()?.kind === 'rollback';
+      assert.equal(started, at > recorded, where);
+      const now = files();
+      if (started) {
+        await assert.rejects(ws.rollback(dir, { credentials: other }), /continues that way/, where);
+        assert.deepEqual(files(), now, where);
+      } else assert.deepEqual(now, before, `${where}: nothing was decided, nothing was changed`);
+      assert.equal((await ws.rollback(dir, started ? {} : { credentials: first })).code, 0, where);
+      assert.deepEqual(files(), wanted, where);
+    }
+  }
+  rmSync(copy, { recursive: true, force: true });
+});
+
+test('a change made while a rollback is interrupted is not overwritten', async () => {
+  const { ws, dir } = await upgraded();
+  const { down } = ws.stack;
+  ws.stack.down = () => new Promise(() => {});
+  void ws.rollback(dir);
+  await new Promise((done) => { const wait = () => (ws.lines.includes('stopping every service') ? done(undefined) : setTimeout(wait, 20)); wait(); });
+  ws.stack.down = down;
+  edit(ws, 'atc-notify', { DAILY_SEND_LIMIT: '3' });
+  await assert.rejects(ws.rollback(dir), /atc-notify\/\.env changed after the rollback was interrupted/);
+  assert.equal(EnvFile.parse(ws.envs()['atc-notify']).get('DAILY_SEND_LIMIT'), '3');
+});
+
+/** The routes, read and written. @param {GitWorkspace} ws @param {(routes: any[]) => any[]} [change] */
+function routes(ws, change) {
+  const path = join(ws.root, 'atc-gateway', 'routes.json');
+  const doc = JSON.parse(readFileSync(path, 'utf8'));
+  if (change) writeFileSync(path, JSON.stringify({ ...doc, routes: change(doc.routes) }));
+  return readFileSync(path, 'utf8');
+}
+
+test('routes and services stay as they are now, and the snapshot does not bring the older ones back', async () => {
+  const { ws, dir } = await upgraded();
+  const old = routes(ws);
+  const now = routes(ws, (list) => list.filter((r) => r.id !== 'auth-signup'));
+  const list = join(ws.root, 'atc-console', 'services.json');
+  writeFileSync(list, readFileSync(list, 'utf8').replace('http://127.0.0.1:3001', 'https://notify.example'));
+  const services = readFileSync(list, 'utf8');
+  assert.equal((await ws.rollback(dir)).code, 0);
+  assert.deepEqual([routes(ws), readFileSync(list, 'utf8')], [now, services]);
+  assert.ok(ws.lines.some((l) => /atc-console\/services\.json, atc-gateway\/routes\.json: stays as it is now/.test(l)));
+
+  const other = await upgraded();
+  routes(other.ws, (l) => l.filter((r) => r.id !== 'auth-signup'));
+  await other.ws.rollback(other.dir, { credentials: 'old' });
+  assert.equal(JSON.parse(routes(other.ws)).routes.length, JSON.parse(old).routes.length);
+});
+
+test('routes the older gateway cannot read stop the rollback before anything changes, with the field', async () => {
+  const { ws, dir, journal } = await upgraded({ strictGateway: true });
+  const real = ws.exec;
+  ws.exec = ws.stack.exec = async (cwd, argv, o) => {
+    if (argv[0] !== 'node' && argv[0] !== 'tar') return real(cwd, argv, o);
+    const r = spawnSync(argv[0] === 'node' ? process.execPath : argv[0], argv.slice(1), { cwd, encoding: 'utf8' });
+    return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
+  };
+  const [now, heads, table] = [ws.envs(), ws.heads(), routes(ws)];
+  ws.calls.length = 0;
+  await assert.rejects(ws.rollback(dir), /nothing was changed: the older atc-gateway cannot read atc-gateway\/routes\.json as it is now \(TypeError: routes\[\d+\]: unknown field "exact"\)/);
+  assert.deepEqual([ws.envs(), ws.heads(), routes(ws), journal.read()?.kind], [now, heads, table, 'upgrade']);
+  assert.ok(!ws.calls.some((c) => c[0] === 'pm2' && c[1] === 'delete'));
+  assert.ok(!existsSync(join(journal.dir, 'code')) && !existsSync(join(journal.dir, 'target')));
+  routes(ws, (list) => list.filter((r) => !r.exact));
+  assert.equal((await ws.rollback(dir)).code, 0);
+  assert.ok(!JSON.parse(routes(ws)).routes.some((/** @type {any} */ r) => r.id === 'auth-signup'));
 });

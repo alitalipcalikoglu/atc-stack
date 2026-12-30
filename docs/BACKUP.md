@@ -108,8 +108,37 @@ leaked key back into use. `--keep-credentials` restores the data and keeps the k
 access token of the old key sign in again or refresh); the anchor key still goes back unless
 `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` names the public half of the older one, since the anchors in the restored
 database could not be verified. `--old-credentials` brings both back. A missing key is restored without asking.
+
+`routes.json` and `services.json` say which routes are open and where keys are sent. When they changed since the
+snapshot they stay as they are, and restore says so; only `--old-credentials` brings the snapshot's back. A missing
+file is restored.
+
 `.env` files are not in a snapshot, so no API key comes back; passwords, sessions and clients in the restored
 databases are as they were at the snapshot.
+
+### Access in a snapshot
+
+Everything a snapshot restores that decides who may do what, and what happens to it:
+
+| Entry | Holds | `restore` and `rollback` |
+|---|---|---|
+| atc-auth `keys/` | the key access tokens are signed with | `restore` asks when it was replaced; `rollback` keeps the current one |
+| atc-audit anchor keys | the key anchors are signed with | ask; the older one goes back when the current one cannot verify the older anchors |
+| atc-gateway `routes.json` | open routes, their limits, which keys they inject | stays as it is now |
+| atc-console `services.json` | the addresses the console sends its keys to | stays as it is now |
+| database of atc-auth | users, roles, disabled accounts, password hashes, sessions, second factors, passkeys | goes back |
+| database of atc-console | administrators, their roles and second factors, sessions | goes back |
+| database of atc-webhook-out | receivers, their signing secrets and credentials | goes back |
+| database of atc-queue | push receivers and their secrets | goes back |
+| database of atc-status | subscribers, heartbeat tokens, alert routing | goes back |
+| database of atc-media | upload tickets, which files are public | goes back |
+| database of atc-shortlink | link passwords, disabled links | goes back |
+| database of atc-notify | blocked and unsubscribed addresses | goes back |
+
+The first four are files of their own and follow the rules above; with `--old-credentials` all of them go back. A
+database is restored as a whole. After a restore or rollback, do again what was done since the snapshot: disable
+accounts, remove administrators, end sessions, replace leaked secrets, block addresses. atc-audit lists these
+actions, but its database is restored too: read them in `data/*.before-restore-<runId>` or before you start.
 
 Before the snapshot is opened, every affected app PM2 runs is stopped (the combined app, or for
 notify, scheduler and webhook-out the `-api`/`-worker` pair, whichever is running; restore refuses

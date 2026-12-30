@@ -661,7 +661,8 @@ export class Stack {
     }
     const changed = [...keys.access, ...keys.data.map((d) => `${d} (verifies the anchors in the database)`)];
     if (changed.length && !credentials) throw new Error(`restore refused, nothing was changed: signing keys were replaced since the snapshot: ${changed.join('; ')}. Restoring would bring the old ones into use again, also any that leaked. Add --keep-credentials to restore the data and keep the keys in use now, or --old-credentials to bring the old ones back`);
-    const keep = credentials === 'keep' ? keys.keep : [];
+    const keep = credentials === 'old' ? [] : credentials === 'keep' ? keys.keep : keys.rules;
+    if (credentials !== 'old' && keys.changedRules.length) this.log(`${keys.changedRules.join(', ')}: changed since the snapshot and stays as it is now, so that no route or address comes back that was closed since; --old-credentials brings the snapshot's back`);
     if (credentials === 'keep' && keys.data.length && !keys.anchorsKept) this.log(`${keys.data.join(', ')}: goes back with the database, because the current anchor key does not verify its anchors; if it was replaced because it leaked, replace it again (atc-audit README, "Anchors")`);
     const names = (/** @type {string} */ id) => (SetupContext.service(id).splitWorkers ? [id, `${id}-api`, `${id}-worker`] : [id]);
     const managed = await this.managedApps({ running: true });

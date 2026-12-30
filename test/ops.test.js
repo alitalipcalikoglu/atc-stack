@@ -176,6 +176,31 @@ test('restore: a snapshot the validation refuses leaves the services running, an
   assert.ok(lines.some((l) => /another release \(1\.0\.0\).*npm run rollback/.test(l)));
 });
 
+test('restore: routes closed since the snapshot stay closed, unless the old ones are asked for', async () => {
+  const { stack, lines } = harness({ managed: [] });
+  const dir = join(root, 'atc-gateway');
+  const file = join(dir, 'routes.json');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}');
+  try {
+    writeFileSync(file, 'wide');
+    const { dir: snapshot } = await stack.backup({ dir: join(root, 'backups', 'rules') });
+    writeFileSync(file, 'narrow');
+    await stack.restore(snapshot);
+    assert.equal(readFileSync(file, 'utf8'), 'narrow');
+    assert.ok(lines.some((l) => /atc-gateway\/routes\.json: changed since the snapshot and stays/.test(l)));
+    await stack.restore(snapshot, { credentials: 'keep' });
+    assert.equal(readFileSync(file, 'utf8'), 'narrow');
+    await stack.restore(snapshot, { credentials: 'old' });
+    assert.equal(readFileSync(file, 'utf8'), 'wide');
+    rmSync(file);
+    await stack.restore(snapshot);
+    assert.equal(readFileSync(file, 'utf8'), 'wide', 'a lost file comes back');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('restore: signing keys replaced since the snapshot do not come back unasked', async () => {
   const { stack, calls, lines } = harness({ managed: [] });
   const pair = () => generateKeyPairSync('ed25519', { privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });

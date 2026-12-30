@@ -336,26 +336,29 @@ export class Snapshot {
   }
 
   /**
-   * The signing keys a snapshot carries, compared with those on disk. Restoring one that was replaced
+   * The signing keys and access rules a snapshot carries, compared with those on disk. Restoring one that was replaced
    * since brings a possibly leaked key back into use.
    * @param {string} snapshotDir @param {{ services?: string[] }} [o]
-   * @returns {{ access: string[], data: string[], anchorsKept: boolean, keep: string[] }} Entries that
+   * @returns {{ access: string[], data: string[], anchorsKept: boolean, keep: string[], rules: string[], changedRules: string[] }} Entries that
    *   differ: `access` (atc-auth, whose tokens are not part of the data) and `data` (the anchor key of
    *   atc-audit, which has to verify the anchors in the restored database). `anchorsKept`: the current
    *   anchor key verifies those too, through the configured previous one. `keep`: what may stay on disk.
+   *   `rules`: the gateway's routes and the console's list of services, which say who reaches what and
+   *   where keys are sent; `changedRules`: those that are not as in the snapshot.
    */
   keyFiles(snapshotDir, { services } = {}) {
     const { plan } = this.#plan(resolve(snapshotDir), services);
     const of = (/** @type {string} */ id) => plan.filter((p) => p.entry.service === id && p.entry.kind !== 'db');
     const differs = (/** @type {any} */ p) => existsSync(p.target) && (p.entry.kind === 'dir' ? Snapshot.#hashDir(p.target) : Snapshot.#hashFile(p.target)) !== p.entry.sha256;
     const [auth, anchors] = [of('atc-auth'), of('atc-audit')];
+    const rules = plan.filter((p) => ['ROUTES_FILE', 'SERVICES_FILE'].includes(p.entry.setting));
     const audit = join(this.root, 'atc-audit');
     const previous = envVar(audit, 'ANCHOR_PREVIOUS_PUBLIC_KEY_PATH');
     const previousPath = previous && resolve(audit, previous);
     const pems = anchors.map((p) => readFileSync(p.src, 'utf8')).filter((pem) => pem.includes('PRIVATE KEY'));
     const anchorsKept = pems.length === 1 && Credentials.fitsAnchors(pems[0], previousPath && existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null);
     const labels = (/** @type {any[]} */ list) => list.map((p) => p.label);
-    return { access: labels(auth.filter(differs)), data: labels(anchors.filter(differs)), anchorsKept, keep: labels([...auth, ...(anchorsKept ? anchors : [])]) };
+    return { access: labels(auth.filter(differs)), data: labels(anchors.filter(differs)), anchorsKept, keep: labels([...auth, ...rules, ...(anchorsKept ? anchors : [])]), rules: labels(rules), changedRules: labels(rules.filter(differs)) };
   }
 
   /**

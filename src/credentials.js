@@ -46,7 +46,8 @@ export class Credentials {
   /** Where a service listens, and what is loosened because of it. */
   static REACH = ['HOST', 'PORT', 'ALLOW_INSECURE_URLS', ...Object.keys(InstallMode.RELAXED)];
   static FILES = ['JWT_PRIVATE_KEY_PATH', 'JWT_PREVIOUS_PUBLIC_KEY_PATH', 'ANCHOR_PRIVATE_KEY_PATH', 'ANCHOR_PREVIOUS_PUBLIC_KEY_PATH'];
-  static SERVICES_FILE = 'atc-console/services.json';
+  /** Files with access rules, which stay as they are; they name variables of their service. @type {Record<string, string>} */
+  static RULES = { 'atc-console': 'atc-console/services.json', 'atc-gateway': 'atc-gateway/routes.json' };
   /** Named like a credential, but none. */
   static OTHER = ['REDACT_KEYS', 'TLS_KEY_PATH'];
 
@@ -87,21 +88,20 @@ export class Credentials {
     return x.every((f) => y.includes(f) || flags.limits.includes(f)) && y.every((f) => x.includes(f) || flags.adds.includes(f));
   }
 
-  /** Variables (`atc-geo/.env:PORT`) and files that are not as the upgrade wrote them. @param {ConfigReader} written @param {ConfigReader} live @returns {string[]} */
+  /** Variables (`atc-geo/.env:PORT`) that are not as the upgrade wrote them. @param {ConfigReader} written @param {ConfigReader} live @returns {string[]} */
   static edits(written, live) {
-    const names = SERVICES.flatMap((s) => {
+    return SERVICES.flatMap((s) => {
       const file = `${s.id}/.env`;
       const [w, l] = [written, live].map((r) => EnvFile.parse(r(file) ?? '').toObject());
       return [...new Set([...Object.keys(w), ...Object.keys(l)])].filter((n) => w[n] !== l[n]).map((n) => `${file}:${n}`);
     });
-    return written(Credentials.SERVICES_FILE) === live(Credentials.SERVICES_FILE) ? names : [...names, Credentials.SERVICES_FILE];
   }
 
   /**
    * @param {{ anchorsKept: boolean, dataBack: boolean }} o `anchorsKept`: the anchor key in use verifies
    *   the older anchors too (see {@link fitsAnchors}); `dataBack`: replaced keys that protect stored data go back
    * @returns {{ texts: Map<string, string>, services: string[], unknown: { id: string, name: string }[], data: string[], problems: string[], notes: string[], replacedData: string[] }}
-   *   `texts`: the files that change; `services`: whose `.env` is another one than the older release ran
+   *   `texts`: the `.env` files that change; `services`: whose `.env` is another one than the older release ran
    *   with; `unknown`: set since, by variables the saved configuration did not have; `data`: replaced keys
    *   that protect stored data; `replacedData`: those that go although what was written since needs them
    */
@@ -113,6 +113,7 @@ export class Credentials {
       const [saved, live] = [this.#env(this.saved, s.id), this.#env(this.live, s.id)];
       if (!saved || !live) continue; // a service the upgrade added, or one taken out since
       const written = this.#env(this.written, s.id) ?? {};
+      const named = new Set([...(this.live(Credentials.RULES[s.id] ?? '') ?? '').matchAll(/"([A-Z][A-Z0-9_]+)"/g)].map((m) => m[1]));
       const untouched = (/** @type {string} */ n) => live[n] === written[n] && !this.edited.has(`${file}:${n}`);
       /** @type {Record<string, string|undefined>} */ const next = { ...live };
       /** @type {string[]} */ let dropped = [];
@@ -132,7 +133,7 @@ export class Credentials {
           if (live[n] !== undefined) next[n] = Credentials.#list(live[n]).filter((x) => ![...added, ...dropped].includes(Credentials.#name(x))).join(',');
         } else if (untouched(n)) {
           const inUse = saved[n] && live[n] && (Credentials.is(n, saved[n]) || [saved[n], live[n]].every((v) => /^https?:/.test(/** @type {string} */ (v))));
-          if (!inUse) next[n] = saved[n];
+          if (!inUse && !named.has(n)) next[n] = saved[n];
         }
       }
       for (const n of TrustedProxies.OLD) if (saved[n] !== undefined && live[n] === undefined && saved.HOST !== live.HOST) {
@@ -149,8 +150,6 @@ export class Credentials {
       if (env.toString() !== EnvFile.parse(/** @type {string} */ (this.live(file))).toString()) out.texts.set(file, env.toString());
       if (Object.keys({ ...saved, ...next }).some((n) => saved[n] !== next[n])) out.services.push(s.id);
     }
-    const [list, wrote, now] = [this.saved, this.written, this.live].map((r) => r(Credentials.SERVICES_FILE));
-    if (list !== null && now !== null && list !== now && now === wrote && !this.edited.has(Credentials.SERVICES_FILE)) out.texts.set(Credentials.SERVICES_FILE, list);
     return out;
   }
 
