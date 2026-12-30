@@ -189,6 +189,9 @@ test('restore: signing keys replaced since the snapshot do not come back unasked
     writeFileSync(anchor, k1.privateKey);
     audit('ANCHOR_PRIVATE_KEY_PATH=./keys/anchor-private.pem\n');
     const { dir } = await stack.backup({ dir: join(root, 'backups', 'keys') });
+    // No .env is in a snapshot: rights narrowed since stay as they are on both sides.
+    const auth = join(root, 'atc-auth', '.env');
+    writeFileSync(auth, `AUTH_API_KEYS=atc-gateway:${'a'.repeat(64)}:read`);
     await stack.restore(dir); // the same keys: nothing to ask
     writeFileSync(jwt, 'jwt two');
     writeFileSync(anchor, k2.privateKey);
@@ -210,6 +213,7 @@ test('restore: signing keys replaced since the snapshot do not come back unasked
 
     await stack.restore(dir, { credentials: 'old' });
     assert.deepEqual([readFileSync(jwt, 'utf8'), readFileSync(anchor, 'utf8')], ['jwt one', k1.privateKey]);
+    assert.match(readFileSync(auth, 'utf8'), /:read$/);
     // A lost key is no choice: it comes back.
     rmSync(join(root, 'atc-auth', 'keys'), { recursive: true });
     await stack.restore(dir, { credentials: 'keep' });

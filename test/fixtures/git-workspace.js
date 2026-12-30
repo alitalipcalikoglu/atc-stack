@@ -30,6 +30,7 @@ export class GitWorkspace {
     this.stack = stack;
     this.calls = calls;
     /** @type {string[]} */ this.lines = [];
+    /** What the older stack does when it starts. @type {(() => void)|undefined} */ this.reexec = undefined;
     /** Argument lists handed to the updated checkout. @type {string[][]} */ this.reexecs = [];
     this.remotes = join(root, '.remotes');
     mkdirSync(this.remotes);
@@ -130,7 +131,7 @@ export class Database {
   rollback(dir, o) {
     return new Rollback({
       root: this.root, stackDir: this.stackDir, stack: this.stack, exec: this.exec, log: (l) => this.lines.push(l),
-      repositories: REPOSITORIES, reexec: async (next) => { this.reexecs.push(next); return 0; },
+      repositories: REPOSITORIES, reexec: async (next) => { this.reexecs.push(next); this.reexec?.(); return 0; },
     }).run(dir, o);
   }
 

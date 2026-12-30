@@ -448,10 +448,11 @@ rollback stops before it changes anything and names the services, variables and 
 value. Then choose:
 
 - `--keep-credentials`: the old release runs with the credentials in use now, on the accepting and the
-  presenting side. A removed key stays removed. Keys of the stack's own services get the form the old
-  release wrote (no `enduser` flag before 1.46); keys of others stay as they are, and the old code reads
-  every changed configuration before any data is touched: when it does not accept one, everything is put
-  back and the service is named.
+  presenting side. A removed key stays removed, and no key gets more rights than it has now: role, scopes and
+  flags that were narrowed or changed stay, the MCP server stays read-only, and only rights the newer release added
+  go back to the older form. The old code reads every changed configuration before any data is touched: when it does
+  not accept one, or does not know a limit and would drop it, everything is put back and the key is named. If
+  the old stack widens a key while it starts, the command names it and exits 1.
 - `--old-credentials`: the old ones come back, **including any that leaked**. Rotate them afterwards.
 
 Keys that protect stored data are separate, because the restored data can only be read with the key it was

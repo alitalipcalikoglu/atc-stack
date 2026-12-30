@@ -2,7 +2,10 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Checkouts } from './checkouts.js';
 import { Credentials } from './credentials.js';
+import { EnvFile } from './env-file.js';
+import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
+import { SetupContext } from './setup-context.js';
 import { Snapshot } from './snapshot.js';
 import { Stack } from './stack.js';
 import { Upgrade } from './upgrade.js';
@@ -101,7 +104,7 @@ export class Rollback {
           this.journal.write(state);
         }
         this.journal.restoreConfig('config', choice?.merged?.texts);
-        if (choice?.merged && mode === 'keep') await this.#accepted(choice.merged.services.filter((id) => id !== 'atc-audit' || choice.anchorsKept), choice.secrets);
+        if (choice?.merged && mode === 'keep') await this.#accepted(choice.merged.services.filter((id) => id !== 'atc-audit' || choice.anchorsKept), choice.merged.texts, choice.secrets);
         state.applied = true;
         this.journal.write(state);
         this.log(`configuration: as it was before the upgrade${mode === 'keep' ? ', with the credentials in use now' : ''}`);
@@ -124,9 +127,14 @@ export class Rollback {
       this.journal.remove('replaced');
       this.log(`${state.replacedData.join(', ')} went back with the data. What was written since (the .before-restore copies) needs the replaced values, so the configuration before this rollback stays in ${join(this.journal.dir, 'replaced')}; delete it when you do not need those copies. The next upgrade removes it too.`);
     } else this.journal.remove();
+    const kept = state.credentials === 'keep' ? new Map(SERVICES.map((s) => [`${s.id}/.env`, this.journal.reader()(`${s.id}/.env`) ?? ''])) : null;
     const code = await this.reexec(['up', '--root', this.root, ...(state.splitWorkers ? ['--split-workers'] : [])]);
+    const widened = kept ? Credentials.widened(kept, this.journal.reader()) : [];
+    if (widened.length) {
+      this.log(`WARNING: while starting, the older stack issued keys again or gave them more rights than before the rollback: ${widened.join('; ')}. Limit them again and restart these services`);
+    }
     this.log(code === 0 ? 'rollback complete' : `the old release is in place, but not every service is ready; inspect "pm2 logs <id>" and run "npm run up${state.splitWorkers ? ' -- --split-workers' : ''}" again`);
-    return { code, plan };
+    return { code: code || (widened.length ? 1 : 0), plan };
   }
 
   /**
@@ -137,7 +145,8 @@ export class Rollback {
   #credentials(dir, { config, replaced, mode, dryRun }) {
     const files = this.snapshot.keyFiles(dir);
     const secrets = config ? new Credentials({ saved: this.journal.reader('config'), live: this.journal.reader(replaced ? 'replaced' : undefined) }) : null;
-    const env = secrets?.differences() ?? { access: [], data: [] };
+    const env = secrets?.differences() ?? { access: [], data: [], wider: [] };
+    if (env.wider.length) this.log(`keys the newer release gave more rights, which go back: ${env.wider.join('; ')}`);
     const [access, data] = [[...env.access, ...files.access], [...env.data, ...files.data]];
     if (access.length || data.length) {
       const text = `credentials were changed since: ${[...access, ...data.map((d) => `${d} (protects stored data)`)].join('; ')}`;
@@ -152,16 +161,31 @@ export class Rollback {
 
   /**
    * A key that was added or changed since may have a form the older release does not know. Its own
-   * configuration code reads the merged files before any data is changed.
-   * @param {string[]} services @param {Credentials|null} secrets
+   * configuration code reads the merged files before any data is changed, and has to see every key
+   * with the role and the limits it has: a limit that is silently dropped would widen it.
+   * @param {string[]} services @param {Map<string, string>} texts @param {Credentials|null} secrets
    */
-  async #accepted(services, secrets) {
+  async #accepted(services, texts, secrets) {
     for (const id of services) {
       const cwd = join(this.root, id);
       if (!existsSync(join(cwd, 'src', 'config.js'))) continue;
-      const script = "const { Config } = await import('./src/config.js'); if (Config?.fromEnv) Config.fromEnv();";
+      const script = "const { Config } = await import('./src/config.js'); const keys = Config?.fromEnv?.()?.apiKeys;"
+        + " if (Array.isArray(keys)) console.log('KEYS ' + JSON.stringify(keys.map((k) => [k.id, k.role, Object.values(k).find(Array.isArray) ?? null, Object.values(k).includes(true)])));";
       const r = await this.exec(cwd, ['node', '--env-file=.env', '--input-type=module', '-e', script], { stdio: 'pipe' });
-      if (r.code === 0) continue;
+      if (r.code === 0) {
+        const read = /^KEYS (.*)$/m.exec(r.out)?.[1];
+        const variable = SetupContext.service(id).keysVar;
+        if (!read || !variable) continue;
+        /** @type {Map<string, [string, string, string[]|null, boolean]>} */ const seen = new Map(JSON.parse(read).map((/** @type {any} */ k) => [k[0], k]));
+        const env = EnvFile.parse(texts.get(`${id}/.env`) ?? '');
+        const admins = (env.get('ADMIN_KEYS') ?? '').split(',').map((x) => x.trim());
+        const lost = SetupContext.keyEntries(env.get(variable)).filter((k) => {
+          const [, role, scopes, flag] = seen.get(k.holder) ?? [];
+          return role !== (admins.includes(k.holder) ? 'admin' : k.role || 'readwrite') || (k.scopes !== '' && (scopes ? scopes.join('+') !== k.scopes : !flag));
+        });
+        if (!lost.length) continue;
+        throw new RollbackError(`the older ${id} does not know the rights of ${lost.map((k) => `key "${k.holder}"`).join(', ')} and would give it others. Remove or replace that key first, or go back with --old-credentials`);
+      }
       const why = /^\w*Error: .*$/m.exec(r.out)?.[0] ?? 'no reason given';
       throw new RollbackError(`the older ${id} does not accept the credentials in use now (${secrets?.redact(why) ?? ''}). Remove or replace that key first, or go back with --old-credentials`);
     }

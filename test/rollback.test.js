@@ -259,3 +259,47 @@ test('the kept configuration is private, ignored by git, and removed when it is 
   assert.equal(new Upgrade({ root: other.ws.root, stackDir: other.ws.stackDir, stack: other.ws.stack }).accept(), true);
   assert.ok(!existsSync(other.journal.dir) && existsSync(other.dir));
 });
+
+/** Give an existing key other rights. @param {GitWorkspace} ws @param {string} id @param {string} name @param {string} holder @param {string} rights */
+function rights(ws, id, name, holder, rights) {
+  const path = join(ws.root, id, '.env');
+  const e = EnvFile.load(path);
+  writeFileSync(path, e.set(name, (e.get(name) ?? '').split(',').map((k) => (k.startsWith(`${holder}:`) ? `${k.split(':').slice(0, 2).join(':')}:${rights}` : k)).join(',')).toString());
+}
+
+test('rights narrowed since the upgrade stay narrow, on the issuing side and for the MCP server', async () => {
+  const { ws, dir } = await upgraded();
+  // The MCP server had write access before the upgrade.
+  const kept = join(ws.root, '.atc-upgrade', 'config', 'atc-stack', 'mcp.env');
+  writeFileSync(kept, readFileSync(kept, 'utf8').replace('READ_ONLY=true', 'READ_ONLY=false'));
+  rights(ws, 'atc-search', 'SEARCH_API_KEYS', 'atc-console', 'read:products');
+  await assert.rejects(ws.rollback(dir), /atc-search: key "atc-console" got narrower or other rights.*atc-stack: STACK_MCP_READ_ONLY/s);
+  assert.equal((await ws.rollback(dir, { credentials: 'keep' })).code, 0);
+  assert.match(keyOf(ws.envs()['atc-search'], 'SEARCH_API_KEYS', 'atc-console') ?? '', /:read:products$/);
+  assert.match(readFileSync(join(ws.stackDir, 'mcp.env'), 'utf8'), /^STACK_MCP_READ_ONLY=true$/m);
+  assert.ok(ws.lines.some((l) => /atc-search: key "atc-console" keeps its current rights \(read, products\)/.test(l)));
+});
+
+test('an older release that would drop a limit, or whose start widens a key, is not trusted', async () => {
+  const { ws, dir } = await upgraded();
+  rights(ws, 'atc-search', 'SEARCH_API_KEYS', 'atc-console', 'read:products');
+  const now = ws.envs();
+  mkdirSync(join(ws.root, 'atc-search', 'src'), { recursive: true });
+  const config = join(ws.root, 'atc-search', 'src', 'config.js');
+  // Reads the role and says nothing about the list behind it.
+  writeFileSync(config, "export class Config { static fromEnv(env = process.env) { return { apiKeys: env.SEARCH_API_KEYS.split(',').map((k) => k.split(':')).map(([id, secret, role]) => ({ id, secret, role: role || 'readwrite' })) }; } }\n");
+  const real = ws.exec;
+  ws.exec = async (cwd, argv, o) => {
+    if (argv[0] !== 'node') return real(cwd, argv, o);
+    const r = spawnSync(process.execPath, argv.slice(1), { cwd, encoding: 'utf8' });
+    return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
+  };
+  ws.stack.up = async () => ({ rows: [], failed: [], ok: true });
+  await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), /no data was changed: the older atc-search does not know the rights of key "atc-console" and would give it others/);
+  assert.deepEqual(ws.envs(), now);
+
+  rmSync(config);
+  ws.reexec = () => rights(ws, 'atc-search', 'SEARCH_API_KEYS', 'atc-console', 'admin');
+  assert.equal((await ws.rollback(dir, { credentials: 'keep' })).code, 1);
+  assert.ok(ws.lines.some((l) => /WARNING: while starting.*atc-search: key "atc-console"/.test(l)));
+});

@@ -21,6 +21,9 @@ import { SetupContext } from './setup-context.js';
  * - keys that protect stored data ({@link DATA}). They have to fit the data that comes back, so they
  *   follow it, except where the newer keys can read the older data as well.
  *
+ * A key that comes back never has more rights than the one in use: rights that were narrowed since, or
+ * changed to others, stay as they are now, also for the stack's own services and the MCP server.
+ *
  * What `setup` of the newer release generated (a key for one of the stack's own services, a random
  * secret for a variable that was empty) is no difference: the older release has no use for it.
  */
@@ -36,7 +39,9 @@ export class Credentials {
   };
 
   /** Names of keys with more rights: no secrets, but whoever was taken off must stay off. */
-  static NAMES = ['ACTOR_KEYS', 'ADMIN_KEYS'];
+  static NAMES = ['ACTOR_KEYS', 'ADMIN_KEYS', 'CONTENT_PUBLIC_NAMESPACES'];
+  /** Limits by key holder. A service refuses one for a key it does not have. */
+  static LIMITS = ['KEY_DAILY_LIMIT', 'KEY_MAX_UPLOAD_BYTES', 'KEY_QUOTA_BYTES'];
   /** `name:secret` lists on the presenting side. */
   static MAPS = ['BACKUP_KEYS', 'TARGET_KEYS'];
   static FILES = ['JWT_PRIVATE_KEY_PATH', 'JWT_PREVIOUS_PUBLIC_KEY_PATH', 'ANCHOR_PRIVATE_KEY_PATH', 'ANCHOR_PREVIOUS_PUBLIC_KEY_PATH'];
@@ -46,7 +51,16 @@ export class Credentials {
   static #NAME = /(^|_)(SECRET|TOKEN|PASSWORD|KEY|KEYS)(_PREVIOUS)?$/;
   /** What `setup` generates. */
   static #GENERATED = /^[0-9a-f]{64}$/;
-  static #STACK_HOLDERS = new Set([...SERVICES.map((s) => s.id), McpConfig.HOLDER]);
+  static #STACK_HOLDERS = new Set([...SERVICES.map((s) => s.id), McpConfig.HOLDER, 'atc-export-reader']);
+  static #MCP_FILES = ['atc-stack/mcp.env', 'atc-stack/.mcp.json'];
+  static #MCP_READ_ONLY = 'STACK_MCP_READ_ONLY';
+  /** What each role may do: the `GRANTS` of the services, read from the role's side. @type {Record<string, string[]>} */
+  static #ROLES = {
+    read: ['read'], check: ['check'], publish: ['publish'], write: ['write', 'publish'],
+    readwrite: ['read', 'write', 'readwrite', 'check', 'publish'], admin: ['read', 'write', 'readwrite', 'check', 'publish', 'admin'],
+  };
+  /** Issuers whose fourth field holds flags, not a list of what the key may touch. @type {Record<string, { adds: string[], limits: string[] }>} */
+  static #FLAGS = { 'atc-auth': { adds: ['proxy'], limits: [] }, 'atc-media': { adds: [], limits: ['enduser'] } };
 
   /** @param {{ saved: ConfigReader, live: ConfigReader }} o */
   constructor({ saved, live }) {
@@ -57,15 +71,32 @@ export class Credentials {
   /** @param {string} name @param {string} [value] a URL with a password in it is one too */
   static is(name, value = '') {
     if (Credentials.OTHER.includes(name)) return false;
-    return Credentials.#NAME.test(name) || Credentials.FILES.includes(name) || name === 'SMTP_URL' || /:\/\/[^/@\s]*:[^/@\s]+@/.test(value);
+    return Credentials.#NAME.test(name) || Credentials.NAMES.includes(name) || Credentials.FILES.includes(name) || name === 'SMTP_URL' || /:\/\/[^/@\s]*:[^/@\s]+@/.test(value);
+  }
+
+  /** Whether the stack issues a key to this holder. @param {string} holder */
+  static isStackHolder(holder) {
+    return Credentials.#STACK_HOLDERS.has(holder);
+  }
+
+  /** Whether key `a` of an issuer may do nothing that `b` may not. @param {string} issuer @param {Key} a @param {Key} b */
+  static within(issuer, a, b) {
+    const role = (/** @type {Key} */ k) => Credentials.#ROLES[k.role || 'readwrite'] ?? [k.role];
+    if (!role(a).every((x) => role(b).includes(x))) return false;
+    const [x, y] = [a, b].map((k) => k.scopes.split('+').filter(Boolean));
+    const flags = Credentials.#FLAGS[issuer];
+    if (!flags) return !y.length || (x.length > 0 && x.every((s) => y.includes(s)));
+    // A flag nobody here knows may add or limit: both have it, or they do not compare.
+    return x.every((f) => y.includes(f) || flags.limits.includes(f)) && y.every((f) => x.includes(f) || flags.adds.includes(f));
   }
 
   /**
    * What bringing the saved configuration back would undo.
-   * @returns {{ access: string[], data: string[] }} `data`: keys that protect stored data
+   * @returns {{ access: string[], data: string[], wider: string[] }} `data`: keys that protect stored
+   *   data; `wider`: the stack's own keys that got more rights since, which going back only takes away
    */
   differences() {
-    /** @type {{ access: string[], data: string[] }} */ const out = { access: [], data: [] };
+    /** @type {{ access: string[], data: string[], wider: string[] }} */ const out = { access: [], data: [], wider: [] };
     for (const s of SERVICES) {
       const saved = this.#env(this.saved, s.id);
       if (!saved) continue;
@@ -73,10 +104,15 @@ export class Credentials {
       for (const name of new Set([...Object.keys(saved), ...Object.keys(live)])) {
         const [a, b] = [saved[name] ?? '', live[name] ?? ''];
         if (a === b || !Credentials.is(name, a || b)) continue;
-        if (name === s.keysVar) out.access.push(...Credentials.#keyChanges(a, b).map((c) => `${s.id}: ${c}`));
+        if (name === s.keysVar) {
+          const changes = Credentials.#keyChanges(s.id, a, b);
+          out.access.push(...changes.access.map((c) => `${s.id}: ${c}`));
+          out.wider.push(...changes.wider.map((c) => `${s.id}: ${c}`));
+        }
         else if (Credentials.#changed(name, a, b)) (Credentials.DATA[s.id]?.includes(name) ? out.data : out.access).push(`${s.id}: ${name}`);
       }
     }
+    if (this.#mcpReadOnly(this.live) && this.saved(Credentials.#MCP_FILES[0]) !== null && !this.#mcpReadOnly(this.saved)) out.access.push(`atc-stack: ${Credentials.#MCP_READ_ONLY}`);
     return out;
   }
 
@@ -94,7 +130,7 @@ export class Credentials {
     /** @type {string[]} */ const problems = [];
     /** @type {string[]} */ const notes = [];
     /** @type {string[]} */ const replacedData = [];
-    /** Secrets of the MCP server, by the variable that carries them. @type {Map<string, { old: string, now: string }>} */ const mcp = new Map();
+    /** Variables of the MCP server that change; null removes one. @type {Map<string, string|null>} */ const mcp = new Map();
     for (const s of SERVICES) {
       const saved = this.#env(this.saved, s.id);
       if (!saved) continue;
@@ -103,10 +139,16 @@ export class Credentials {
       for (const name of new Set([...Object.keys(saved), ...Object.keys(live)])) {
         const [a, b] = [saved[name] ?? '', live[name] ?? ''];
         if (a === b || mode === 'old' || !Credentials.is(name, a || b) || Credentials.DATA[s.id]?.includes(name)) continue;
-        if (name === s.keysVar) next[name] = Credentials.#keptKeys(a, b);
+        if (name === s.keysVar) next[name] = Credentials.#keptKeys(s.id, a, b, notes);
         else if (Credentials.NAMES.includes(name)) next[name] = Credentials.#list(a).filter((x) => Credentials.#list(b).includes(x)).join(',');
         else if (Credentials.MAPS.includes(name)) next[name] = Credentials.#keptMap(a, b);
         else if (Credentials.#changed(name, a, b)) next[name] = b;
+      }
+      if (s.keysVar && next[s.keysVar] !== undefined) {
+        const holders = SetupContext.keyEntries(next[s.keysVar]).map((k) => k.holder);
+        for (const name of Credentials.LIMITS.filter((n) => saved[n] || live[n])) {
+          next[name] = [...new Map([...Credentials.#map(saved[name]), ...Credentials.#map(live[name])])].filter(([k]) => holders.includes(k)).map(([k, v]) => `${k}:${v}`).join(',');
+        }
       }
       this.#data(s.id, saved, live, { mode, anchorsKept, next, problems, notes, replacedData });
       const text = /** @type {string} */ (this.saved(`${s.id}/.env`));
@@ -117,16 +159,28 @@ export class Credentials {
       if (mode === 'keep' && s.keysVar) {
         const of = (/** @type {Record<string, string>} */ e) => SetupContext.keyEntries(e[/** @type {string} */ (s.keysVar)]).find((k) => k.holder === McpConfig.HOLDER)?.secret;
         const [old, now] = [of(saved), of(live)];
-        if (old && now && old !== now) mcp.set(`${McpConfig.prefix(s.id)}_API_KEY`, { old, now });
+        if (old && old !== now) mcp.set(`${McpConfig.prefix(s.id)}_API_KEY`, now ?? null);
       }
     }
-    for (const name of ['atc-stack/mcp.env', 'atc-stack/.mcp.json']) {
-      const text = this.saved(name);
-      if (text === null || !mcp.size) continue;
-      const next = [...mcp.values()].reduce((t, k) => t.replaceAll(k.old, k.now), text);
-      if (next !== text) texts.set(name, next);
+    if (mode === 'keep' && this.#mcpReadOnly(this.live) && !this.#mcpReadOnly(this.saved)) {
+      mcp.set(Credentials.#MCP_READ_ONLY, 'true');
+      notes.push('atc-stack: the MCP server stays read-only');
     }
+    if (mcp.size) this.#mcp(mcp, texts);
     return { texts, services, problems, notes, replacedData };
+  }
+
+  /**
+   * Keys that may do more than they should, after something else rewrote the lists.
+   * @param {Map<string, string>} texts what {@link merge} asked for @param {ConfigReader} now
+   * @returns {string[]}
+   */
+  static widened(texts, now) {
+    return SERVICES.flatMap((s) => {
+      const [want, is] = [texts.get(`${s.id}/.env`), now(`${s.id}/.env`)].map((t) => SetupContext.keyEntries(t && s.keysVar ? EnvFile.parse(t).get(s.keysVar) : ''));
+      if (!want.length) return [];
+      return is.filter((k) => !want.some((w) => w.holder === k.holder && Credentials.within(s.id, k, w))).map((k) => `${s.id}: key "${k.holder}"`);
+    });
   }
 
   /** Text without any credential of either configuration, for an error of a program that read them. @param {string} text */
@@ -181,6 +235,29 @@ export class Credentials {
     notes.push(`${id}: ${names.join(', ')} goes back with the data it protects; if it was replaced because it leaked, replace it again`);
   }
 
+  /** Whether a configuration limits the MCP server to reading. @param {ConfigReader} reader */
+  #mcpReadOnly(reader) {
+    return EnvFile.parse(reader(Credentials.#MCP_FILES[0]) ?? '').get(Credentials.#MCP_READ_ONLY) === 'true';
+  }
+
+  /** The two files of the MCP server with other values. @param {Map<string, string|null>} changes @param {Map<string, string>} texts */
+  #mcp(changes, texts) {
+    const [envName, jsonName] = Credentials.#MCP_FILES;
+    const [env, json] = [this.saved(envName), this.saved(jsonName)];
+    if (env !== null) {
+      const file = EnvFile.parse(env);
+      for (const [name, value] of changes) if (value === null) file.delete(name); else if (file.get(name) !== undefined || name === Credentials.#MCP_READ_ONLY) file.set(name, value);
+      texts.set(envName, file.toString());
+    }
+    if (json !== null) {
+      const doc = JSON.parse(json);
+      const own = doc.mcpServers?.[McpConfig.SERVER_NAME]?.env;
+      if (!own) return;
+      for (const [name, value] of changes) if (value === null) delete own[name]; else if (name in own || name === Credentials.#MCP_READ_ONLY) own[name] = value;
+      texts.set(jsonName, `${JSON.stringify(doc, null, 2)}\n`);
+    }
+  }
+
   /** @param {ConfigReader} reader @param {string} id @returns {Record<string, string>|null} */
   #env(reader, id) {
     const text = reader(`${id}/.env`);
@@ -200,32 +277,40 @@ export class Credentials {
     return live !== '' && !EnvFile.PLACEHOLDER.test(live) && (name.includes('PREVIOUS') || !Credentials.#GENERATED.test(live));
   }
 
-  /** @param {string} saved @param {string} live @returns {string[]} */
-  static #keyChanges(saved, live) {
+  /** @param {string} issuer @param {string} saved @param {string} live @returns {{ access: string[], wider: string[] }} */
+  static #keyChanges(issuer, saved, live) {
     const [a, b] = [SetupContext.keyEntries(saved), SetupContext.keyEntries(live)];
     /** @type {string[]} */ const out = [];
+    /** @type {string[]} */ const wider = [];
     for (const k of a) {
       const now = b.find((x) => x.holder === k.holder);
       if (!now) out.push(`key "${k.holder}" was removed`);
-      else if (now.secret !== k.secret) out.push(`key "${k.holder}" was replaced`);
-      else if (now.expires !== k.expires) out.push(`key "${k.holder}" got another expiry`);
-      else if (!Credentials.#STACK_HOLDERS.has(k.holder) && (now.role !== k.role || now.scopes !== k.scopes)) out.push(`key "${k.holder}" got other rights`);
+      else {
+        if (now.secret !== k.secret) out.push(`key "${k.holder}" was replaced`);
+        if (now.expires !== k.expires) out.push(`key "${k.holder}" got another expiry`);
+        const more = Credentials.within(issuer, k, now);
+        if (!more) out.push(`key "${k.holder}" got narrower or other rights`);
+        else if (!Credentials.within(issuer, now, k)) (Credentials.#STACK_HOLDERS.has(k.holder) ? wider : out).push(`key "${k.holder}" got wider rights`);
+      }
     }
     for (const k of b) if (!Credentials.#STACK_HOLDERS.has(k.holder) && !a.some((x) => x.holder === k.holder)) out.push(`key "${k.holder}" was added`);
-    return out;
+    return { access: out, wider };
   }
 
   /**
-   * The keys in use, each stack key in the form the older release wrote it (the newer may add a role
-   * or a flag the older does not know); a key somebody else holds stays as it is.
-   * @param {string} saved @param {string} live
+   * The keys in use. A key of the stack gets the form the older release wrote, as long as that gives
+   * it no right it does not have now; else, and for a key somebody else holds, the current form stays.
+   * @param {string} issuer @param {string} saved @param {string} live @param {string[]} notes
    */
-  static #keptKeys(saved, live) {
+  static #keptKeys(issuer, saved, live, notes) {
     const old = SetupContext.keyEntries(saved);
     return SetupContext.keyEntries(live).flatMap((k) => {
       if (!Credentials.#STACK_HOLDERS.has(k.holder)) return [k];
       const before = old.find((x) => x.holder === k.holder);
-      return before ? [{ ...before, secret: k.secret, expires: k.expires }] : [];
+      if (!before) return [];
+      if (Credentials.within(issuer, before, k)) return [{ ...before, secret: k.secret, expires: k.expires }];
+      notes.push(`${issuer}: key "${k.holder}" keeps its current rights (${[k.role || 'readwrite', k.scopes].filter(Boolean).join(', ')}); the older configuration gave it more or others`);
+      return [k];
     }).map(SetupContext.formatKey).join(',');
   }
 
