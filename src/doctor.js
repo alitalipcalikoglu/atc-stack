@@ -208,13 +208,14 @@ export class Doctor {
     return { name: 'signing keys', status: 'ok', detail: anchor ? 'JWT and audit anchor keys present' : 'JWT key present (audit anchoring off)' };
   }
 
-  /** Services behind the gateway that are reachable without it, see {@link ProxyHops.notices}. @returns {Check} */
+  /** See {@link ProxyHops.risks} and {@link ProxyHops.notices}. @returns {Check} */
   #clientAddresses() {
     const name = 'client addresses';
     if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return { name, status: 'warn', detail: 'skipped: not every service has a .env yet' };
     try {
-      const notices = ProxyHops.notices(new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('doctor runs no commands'); } }));
-      return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'no service behind the gateway is left to take its address for the client\'s' };
+      const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('doctor runs no commands'); } });
+      const notices = [...ProxyHops.risks(ctx), ...ProxyHops.notices(ctx)];
+      return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'no reachable service trusts a proxy header, and none behind the gateway is left to take its address for the client\'s' };
     } catch (err) {
       return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
     }

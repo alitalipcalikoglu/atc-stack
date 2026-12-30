@@ -217,7 +217,12 @@ export class Stack {
   /** See {@link ProxyHops.notices}; judged by the files on disk, empty until every service has one. */
   proxyNotices() {
     if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return [];
-    return ProxyHops.notices(new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('notices run no commands'); } }));
+    return ProxyHops.notices(this.#installedContext());
+  }
+
+  /** A context that judges by the files on disk and runs nothing. */
+  #installedContext() {
+    return new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('reading the installation runs no commands'); } });
   }
 
   /**
@@ -249,7 +254,7 @@ export class Stack {
       if (s.keysVar && computed.get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, computed.get(s.keysVar) ?? '');
       const hadTrustProxy = own.effective('TRUST_PROXY') !== undefined;
       if (hadTrustProxy) own.delete('TRUST_PROXY');
-      const decide = hadTrustProxy || keys.includes(ProxyHops.NAME) || (behind.has(s.id) && own.effective(ProxyHops.NAME) === undefined);
+      const decide = hadTrustProxy || keys.includes(ProxyHops.NAME) || ProxyHops.managed(own) || (behind.has(s.id) && own.effective(ProxyHops.NAME) === undefined);
       if (decide && s.id !== 'atc-gateway' && !ProxyHops.explicit(ctx, s.id)) ProxyHops.copy(computed, own);
       const variable = s.console?.actorSigningKeyEnv;
       if (variable && consoleEnv) {
@@ -292,6 +297,7 @@ export class Stack {
     if (key && key.role !== CONSOLE_ROLES['atc-auth']) return true;
     const gateway = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-gateway');
     if (gateway && !gateway.scopes.split('+').includes('proxy')) return true;
+    if (disk.size === SERVICES.length && ProxyHops.stale(this.#installedContext())) return true;
     return this.#consoleServicesWithSigning() !== null;
   }
 

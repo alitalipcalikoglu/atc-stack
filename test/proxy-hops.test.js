@@ -205,6 +205,43 @@ test('up on a --public install follows the routes.json on disk, not the generate
   assert.deepEqual(texts(ws.root), before);
 });
 
+test('up derives the stack\'s own counts again when HOST, routes.json or the gateway\'s count changed', async () => {
+  const ws = WorkspaceFixture.create(base);
+  await ws.stack.setup({ adminPassword: password });
+  assert.deepEqual([...ws.stack.missingEnvKeys()], []);
+  const count = (/** @type {string} */ id) => env(ws.root, id).get('TRUST_PROXY_HOPS');
+
+  edit(ws.root, 'atc-media', (e) => e.set('HOST', '0.0.0.0'));
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.deepEqual(['atc-media', 'atc-auth'].map(count), ['0', '1'], 'media became reachable directly');
+
+  edit(ws.root, 'atc-gateway', (e) => e.set('TRUST_PROXY_HOPS', '2'));
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.deepEqual(['atc-auth', 'atc-content'].map(count), ['3', '3']);
+
+  const path = join(ws.root, 'atc-gateway', 'routes.json');
+  const doc = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...doc, routes: doc.routes.filter((/** @type {any} */ r) => r.id !== 'status-page') }));
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.equal(count('atc-status'), '0', 'no route reaches it any more');
+
+  const before = texts(ws.root);
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.deepEqual(texts(ws.root), before, 'nothing left to derive');
+});
+
+test('doctor warns for any reachable service that trusts a proxy header, the operator\'s values included', async () => {
+  const ws = await publicInstall();
+  edit(ws.root, 'atc-auth', (e) => e.set('TRUST_PROXY_HOPS', '2'));
+  edit(ws.root, 'atc-audit', (e) => e.set('TRUST_PROXY_HOPS', '1'));
+  const before = texts(ws.root);
+  const { checks } = await new Doctor({ root: ws.root, stackDir: join(import.meta.dirname, '..'), exec: async () => ({ code: 0, out: '' }), probePort: async () => false, fetch: /** @type {any} */ (async () => new Response(null, { status: 200 })) }).run();
+  const check = checks.find((c) => c.name === 'client addresses');
+  assert.equal(check?.status, 'warn');
+  for (const id of ['atc-auth', 'atc-audit']) assert.match(check?.detail ?? '', new RegExp(`${id}: reachable over the network and TRUST_PROXY_HOPS=`), id);
+  assert.deepEqual(texts(ws.root), before);
+});
+
 test('compose: the env files carry hop counts, never TRUST_PROXY, and an unknown count stops the generation', async () => {
   const ws = await oldInstall({ 'atc-auth': 'true' });
   for (const s of SERVICES) {

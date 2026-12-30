@@ -71,6 +71,37 @@ export class ProxyHops {
   }
 
   /**
+   * Whether a value on disk is no longer what {@link ProxyHops.derive} computes: `HOST`, the routes or
+   * the gateway's own count changed after the stack wrote it. Operator values are never stale.
+   * @param {import('./setup-context.js').SetupContext} ctx
+   */
+  static stale(ctx) {
+    const gateway = ProxyHops.#count(ctx, 'atc-gateway') ?? 0;
+    const behind = ctx.gatewayUpstreams();
+    return SERVICES.some(({ id }) => {
+      if (id === 'atc-gateway' || ProxyHops.explicit(ctx, id)) return false;
+      const { hops, managed } = ctx.loaded(id);
+      if (!managed && !(behind.has(id) && hops === undefined)) return false;
+      return Number(hops ?? 0) !== (behind.has(id) && !ctx.exposed(id) ? gateway + 1 : 0);
+    });
+  }
+
+  /**
+   * One line for every service that is reachable over the network and trusts a proxy header, whoever
+   * wrote the number: a caller that reaches its port directly chooses its own address.
+   * @param {import('./setup-context.js').SetupContext} ctx
+   * @returns {string[]}
+   */
+  static risks(ctx) {
+    return SERVICES.flatMap(({ id }) => {
+      const hops = ProxyHops.#count(ctx, id) ?? 0;
+      return hops > 0 && ctx.exposed(id)
+        ? [`${id}: reachable over the network and TRUST_PROXY_HOPS=${hops}, so a caller that reaches its port directly chooses its own address. Let only the proxies reach the port, or set 0.`]
+        : [];
+    });
+  }
+
+  /**
    * One line for every service behind the gateway that is also reachable without it and whose count
    * the operator has not decided: it takes the gateway's address for the client's.
    * @param {import('./setup-context.js').SetupContext} ctx
