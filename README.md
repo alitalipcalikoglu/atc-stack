@@ -146,7 +146,7 @@ starts; `rollback` is the way back to that release. Both exit 1 when a service d
 Host checks and upgrades:
 
 ```bash
-npm run doctor                                   # node, pm2, docker, repositories, .env files, ports, disk, keys, versions, stack release, clock skew of the running services; exit 1 on a failing check
+npm run doctor                                   # node, pm2, docker, repositories, .env files and missing variables, file modes, unfinished upgrade, ports, /ready, disk, keys, versions, stack release, clock skew of the running services; exit 1 on a failing check
 npm run upgrade -- --dry-run                     # the plan: which repository moves from which commit to which
 npm run upgrade                                  # snapshot, fast-forward every repository to the supported release, setup, up, matrix
 npm run upgrade -- --ref main                    # the same against the current main heads (development workspaces)
@@ -379,21 +379,28 @@ A new service is part of the stack from its first release. In the same delivery:
 ## Releasing
 
 Every repository shares one version. A release runs locally in three resumable steps; progress is
-kept in `.release/v<version>.json` (untracked), so a failed step can simply be run again.
+kept in `.release/v<version>.json` (untracked), so a failed or killed step can simply be run again: commits it
+had not pushed are pushed, and files it was in the middle of bumping go into a git stash.
+
+`main` never names a tag that does not exist yet, so an install or upgrade works at any moment of a release.
+The candidate manifest names every tag; it stays on the branch `release/v<version>` of atc-stack until `publish` has
+pushed them, and then `main` and the tag of atc-stack arrive in one atomic push. The same for `atc-service-core`.
 
 1. Write the release notes to `releases/v<version>.md`.
 2. `npm run release:prepare -- <version>`: requires a version above the supported one and
    checks that all 22 repositories are clean and in sync on `main`; runs every repository's gate
    (`npm ci`, tests, typecheck, `npm audit --omit=dev`; the stack suite with `STACK_INTEGRATION=1`) before
    anything irreversible; then bumps `atc-service-core`, gates it again with the new lockfile, commits,
-   tags and pushes it (the first irreversible step, and the earliest possible one: every service pins
+   tags it and pushes commit and tag together (the first irreversible step, and the earliest possible one: every service pins
    that tag); bumps every service to that tag and runs its gate; then writes the candidate
    `installation-manifests/v<version>.json`, moves `supported.json`, removes the previous manifest
-   and release files and pushes the candidate commit. A gate that fails after a bump resets that
+   and release files and pushes the candidate commit to `release/v<version>`. The atc-stack checkout stays on that
+   branch until `publish`. A gate that fails after a bump resets that
    repository to `HEAD`, so the same command can be run again.
 
-   **Rerun after a late fix.** Commit the fix in the repository, push it, and run the same
-   `release:prepare` again; nothing is restored or committed by hand. The state file keeps, per
+   **Rerun after a late fix.** Commit the fix in the repository, push it (a fix in atc-stack goes on the
+   release branch; what reached its `main` meanwhile is merged there first, and the step says so), and run the same
+   `release:prepare` again, then `release:verify`; nothing is restored or committed by hand. The state file keeps, per
    repository, the `HEAD` sha its gate passed at: only repositories whose `HEAD` moved are gated
    again, and the gate after a bump is skipped when the bump touched nothing but `package.json` and
    `package-lock.json`. A service already at the version whose last commit is not `release: v<version>`
@@ -404,11 +411,11 @@ kept in `.release/v<version>.json` (untracked), so a failed step can simply be r
    move, so that needs the next version. `release:verify` then matches 21/21 manifest commits.
 3. `npm run release:verify -- <version>`: integration suite, contracts, client pilots, MCP E2E,
    every Console smoke, all 20 Docker images (healthy as `node`, exit 0 on SIGTERM), and a fresh
-   `install:all --ref main` from GitHub whose commits must match the candidate manifest. Stop the
+   `install:all --ref main` from GitHub, with atc-stack from the release branch, whose commits must match the candidate manifest. Stop the
    local stack first; the install uses ports 3000-3019 and the step refuses while any of them is open.
-4. `npm run release:publish -- <version>`: tags the 20 services and stack at the manifest commits,
-   checks the remote tags, runs a fresh default `install:all` (exact tags, three suites, reuse),
-   writes `releases/v<version>.json`, updates `PROJECT_STATE.md` and pushes. Existing tags are never
+4. `npm run release:publish -- <version>`: tags the 20 services at the manifest commits, then moves `main` of
+   atc-stack to the candidate together with its tag, checks the remote tags, runs a fresh default `install:all` (exact tags, three suites, reuse),
+   writes `releases/v<version>.json`, updates `PROJECT_STATE.md`, pushes and deletes the release branch. Existing tags are never
    moved.
 
 `test/docs-version.test.js` fails when a document still names an older suite version.

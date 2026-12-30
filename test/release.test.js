@@ -146,12 +146,13 @@ function prepareHarness({ failTests = {}, diffs = {}, subjects = {}, heads = {},
   const calls = [];
   /** @type {Record<string, number>} */
   const testRuns = {};
+  /** Repositories whose tag was pushed. @type {Set<string>} */
+  const pushed = new Set();
   const exec = async (/** @type {string} */ cwd, /** @type {string[]} */ argv) => {
     calls.push({ cwd, argv });
     const id = cwd.split('/').pop() ?? '';
     const a = argv.join(' ');
     if (a === 'git rev-parse --abbrev-ref HEAD') return { code: 0, out: 'main\n' };
-    if (a === 'git rev-list --count HEAD...origin/main') return { code: 0, out: '0\n' };
     if (a === 'git status --porcelain') return { code: 0, out: '' };
     if (a === 'git log -1 --format=%s') return { code: 0, out: `${subjects[id] ?? 'something else'}\n` };
     if (a === 'git rev-parse HEAD') return { code: 0, out: `${heads[id] ?? 'd'.repeat(40)}\n` };
@@ -159,7 +160,12 @@ function prepareHarness({ failTests = {}, diffs = {}, subjects = {}, heads = {},
     if (a === 'git rev-list -n 1 HEAD -- installation-manifests/v1.0.0.json') return { code: 0, out: 'abc123\n' };
     if (a === 'git show abc123:installation-manifests/v1.0.0.json') return { code: 128, out: 'fatal: path does not exist' };
     if (a === 'git show abc123^:installation-manifests/v1.0.0.json') return { code: 0, out: previousText };
-    if (argv[1] === 'ls-remote') return { code: 0, out: remoteTag && id === 'atc-service-core' ? `${remoteTag}\trefs/tags/v1.1.0^{}\n` : '' };
+    if (a === 'git rev-list --count HEAD..origin/main') return { code: 0, out: '0\n' };
+    if (argv[1] === 'ls-remote' && argv[3].startsWith('refs/tags/')) {
+      const tagged = pushed.has(id) ? heads[id] ?? 'd'.repeat(40) : id === 'atc-service-core' ? remoteTag : '';
+      return { code: 0, out: tagged ? `${tagged}\trefs/tags/v1.1.0^{}\n` : '' };
+    }
+    if (argv[1] === 'push' && argv.includes('refs/tags/v1.1.0')) pushed.add(id);
     if (a === 'npm test') {
       testRuns[id] = (testRuns[id] ?? 0) + 1;
       if (failTests[id] === testRuns[id]) return { code: 1, out: '# pass 3\n# fail 1\n' };
@@ -261,7 +267,7 @@ test('prepare: a rerun gates only the repositories whose HEAD moved since their 
       if (a === 'git rev-parse HEAD') return { code: 0, out: `${cwd.endsWith('/atc-geo') ? fixed : 'd'.repeat(40)}\n` };
       if (a === 'git log -1 --format=%s') return { code: 0, out: `${cwd.endsWith('/atc-geo') ? 'fix: late' : cwd === h.stackDir ? 'release: v1.1.0 candidate' : 'release: v1.1.0'}\n` };
       if (a === 'git rev-parse --abbrev-ref HEAD') return { code: 0, out: 'main\n' };
-      if (a === 'git rev-list --count HEAD...origin/main') return { code: 0, out: '0\n' };
+      if (a === 'git rev-list --count HEAD..origin/main') return { code: 0, out: '0\n' };
       if (a === 'npm test') return { code: 0, out: '# pass 1\n# fail 0\n' };
       return { code: 0, out: '' };
     }, log: () => {} });

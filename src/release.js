@@ -8,18 +8,26 @@ import { Stack } from './stack.js';
 
 /**
  * @typedef {(cwd: string, argv: string[], opts?: { stdio?: 'inherit'|'pipe', env?: Record<string, string> }) => Promise<{ code: number, out: string }>} Exec
- * @typedef {{ version: string, previous: string, tests: Record<string, number>, gated: Record<string, string>, steps: Record<string, unknown> }} Record_
+ * @typedef {{ version: string, previous: string, tests: Record<string, number>, gated: Record<string, string>, steps: Record<string, unknown>, bumping?: string }} Record_
+ * `bumping`: the repository whose files are being changed right now, for a run that is killed there.
  */
 
 export class ReleaseError extends Error {}
 
 /**
  * The local release flow for the whole suite, in three resumable commands:
- *   prepare  bump every repository, tag service-core, write the candidate manifest
- *   verify   integration, contracts, Console smokes, Docker images, candidate install from `main`
- *   publish  tag every repository, verify the default install, record the evidence
+ *   prepare  bump every repository, tag service-core, push the candidate manifest to `release/v<version>`
+ *   verify   integration, contracts, Console smokes, Docker images, candidate install from that branch
+ *   publish  tag every repository, move the stack's `main` to the candidate, verify the default install, record the evidence
+ *
+ * `main` never names a tag that does not exist yet, at any moment. The candidate manifest names the
+ * tags of all repositories, so it stays on the release branch until `publish` has pushed them; then the
+ * stack's `main` and tag go out in one atomic push. The same for service-core, whose README names its
+ * own tag. `main` of a service names only the service-core tag, which is out before.
+ *
  * Progress is kept in `.release/v<version>.json` inside stack (untracked), so a failed run can be
- * repeated without redoing finished steps. Pure text transformations are static and unit-tested.
+ * repeated without redoing finished steps; what an interrupted run had committed but not pushed is
+ * pushed by the next one, and files it was in the middle of bumping are put aside in a git stash. Pure text transformations are static and unit-tested.
  *
  * Nothing irreversible happens before every repository has passed its gate: `prepare` first runs
  * `npm ci`, tests, typecheck and the production audit in all of them (the stack suite with
@@ -53,14 +61,18 @@ export class Release {
    * @param {Exec} [o.exec]
    * @param {(line: string) => void} [o.log]
    * @param {(host: string, port: number) => Promise<boolean>} [o.probePort]
+   * @param {readonly { id: string, remote: string }[]} [o.repositories]
    */
-  constructor({ root, stackDir, version, exec = Release.exec, log = (line) => console.log(line), probePort = Stack.portOpen }) {
+  constructor({ root, stackDir, version, exec = Release.exec, log = (line) => console.log(line), probePort = Stack.portOpen, repositories = REPOSITORIES }) {
     if (!Release.SEMVER.test(version)) throw new ReleaseError(`version must be X.Y.Z, got "${version}"`);
     this.probePort = probePort;
+    this.repositories = repositories;
     this.root = root;
     this.stackDir = stackDir;
     this.version = version;
     this.tag = `v${version}`;
+    /** Where the stack candidate lives until its tags exist. */
+    this.branch = `release/${this.tag}`;
     this.exec = exec;
     this.log = log;
     this.statePath = join(stackDir, '.release', `${this.tag}.json`);
@@ -71,16 +83,18 @@ export class Release {
   async prepare() {
     const state = this.#state();
     const notes = join(this.stackDir, 'releases', `${this.tag}.md`);
+    await this.#onCandidate();
     if (!existsSync(notes)) throw new ReleaseError(`write the release notes first: releases/${this.tag}.md`);
     if (state.previous === this.version) throw new ReleaseError(`${this.version} is already the supported release`);
     if (!Release.greater(this.version, state.previous)) throw new ReleaseError(`${this.version} is not newer than the supported release ${state.previous}`);
+    await this.#putAside(state);
     await this.#preflight([`releases/${this.tag}.md`, `installation-manifests/${this.tag}.json`]);
     this.#save(state);
 
     // Every gate before the first irreversible step (the service-core tag push below). A repository
     // whose HEAD is the sha it last passed at is not gated again.
     this.log('gates: every repository as it stands, before anything is bumped, committed or tagged');
-    for (const { id } of REPOSITORIES) await this.#gateOnce(id, this.#dir(id), state);
+    for (const { id } of this.repositories) await this.#gateOnce(id, this.#dir(id), state);
     await this.#gateOnce('atc-stack', this.stackDir, state, { env: { STACK_INTEGRATION: '1' } });
 
     const core = this.#dir('atc-service-core');
@@ -89,7 +103,7 @@ export class Release {
       throw new ReleaseError(`atc-service-core ${this.tag} is already tagged on ${tagged} and HEAD has moved; tags are never moved, so a fix after the core tag needs the next version`);
     }
     if (!(await this.#done(core))) {
-      await this.#restoring(core, async () => {
+      await this.#restoring(core, state, async () => {
         this.#bump(core);
         for (const file of ['README.md', 'VERSIONING.md']) {
           const path = join(core, file);
@@ -100,15 +114,12 @@ export class Release {
       });
       await this.#commit(core, `release: ${this.tag}`, state);
     }
-    if (!(await this.#remoteTag(core))) {
-      await this.#run(core, ['git', 'tag', '-a', this.tag, '-m', `Release ${this.tag}`]);
-      await this.#run(core, ['git', 'push', '-q', 'origin', 'main', this.tag]);
-    }
+    await this.#pushTagged(core, await this.#git(core, ['rev-parse', 'HEAD']));
 
-    for (const { id } of REPOSITORIES.filter((r) => r.id !== 'atc-service-core')) {
+    for (const { id } of this.repositories.filter((r) => r.id !== 'atc-service-core')) {
       const dir = this.#dir(id);
-      if (await this.#done(dir)) continue;
-      await this.#restoring(dir, async () => {
+      if (await this.#done(dir)) { await this.#push(dir); continue; }
+      await this.#restoring(dir, state, async () => {
         this.#bump(dir);
         const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
         if (pkg.dependencies?.['@atc-web/atc-service-core']) {
@@ -119,11 +130,13 @@ export class Release {
         await this.#gateBumped(id, dir, state);
       });
       await this.#commit(dir, `release: ${this.tag}`, state);
+      await this.#push(dir);
     }
 
     const stack = this.stackDir;
+    if ((await this.#branch(stack)) !== this.branch) await this.#run(stack, ['git', 'checkout', '-q', '-b', this.branch]);
     if (!(await this.#done(stack, `release: ${this.tag} candidate`)) || !(await this.#candidateCurrent())) {
-      await this.#restoring(stack, async () => {
+      await this.#restoring(stack, state, async () => {
         this.#bump(stack);
         await this.#run(stack, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
         for (const path of this.#stackDocs()) writeFileSync(path, Release.retag(readFileSync(path, 'utf8'), state.previous, this.version));
@@ -131,8 +144,8 @@ export class Release {
         const previous = JSON.parse(await this.#fromHistory(`installation-manifests/v${state.previous}.json`));
         /** @type {Record<string, string>} */
         const commits = {};
-        for (const { id } of REPOSITORIES) commits[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
-        writeFileSync(join(manifests, `${this.tag}.json`), Release.manifest(previous, this.version, commits));
+        for (const { id } of this.repositories) commits[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
+        writeFileSync(join(manifests, `${this.tag}.json`), Release.manifest(previous, this.version, commits, this.repositories));
         writeFileSync(join(manifests, 'supported.json'), `${JSON.stringify({ schemaVersion: 1, release: this.version }, null, 2)}\n`);
         for (const old of [`installation-manifests/v${state.previous}.json`, `releases/v${state.previous}.md`, `releases/v${state.previous}.json`]) {
           if (existsSync(join(stack, old))) await this.#run(stack, ['git', 'rm', '-q', old]);
@@ -140,10 +153,12 @@ export class Release {
         await this.#gate('atc-stack', stack, state, { audit: false });
       });
       await this.#commit(stack, `release: ${this.tag} candidate`, state);
+      state.steps = {}; // what was verified is another candidate
     }
+    await this.#run(stack, ['git', 'push', '-q', 'origin', `HEAD:refs/heads/${this.branch}`]);
     state.steps.prepared = true;
     this.#save(state);
-    this.log(`prepare ${this.tag}: ${REPOSITORIES.length + 1} repositories bumped, service-core tagged, candidate manifest pushed`);
+    this.log(`prepare ${this.tag}: ${this.repositories.length + 1} repositories bumped, service-core tagged, candidate manifest pushed to ${this.branch}; atc-stack stays on that branch until publish`);
     return state;
   }
 
@@ -153,6 +168,8 @@ export class Release {
     const state = this.#state();
     if (!state.steps.prepared) throw new ReleaseError(`run release:prepare ${this.version} first`);
     const stack = this.stackDir;
+    if ((await this.#branch(stack)) !== this.branch) throw new ReleaseError(`atc-stack is not on ${this.branch}; run "git checkout ${this.branch}"`);
+    if ((await this.#remoteRef(stack, `refs/heads/${this.branch}`)) !== (await this.#git(stack, ['rev-parse', 'HEAD']))) throw new ReleaseError(`${this.branch} on origin is not the commit checked out here; run release:prepare ${this.version} again`);
     await this.#run(stack, ['node', 'bin/stack.js', 'setup']);
     const integration = { STACK_INTEGRATION: '1' };
     state.tests['atc-stack'] = Release.passed((await this.#run(stack, ['npm', 'test'], integration)).out);
@@ -168,7 +185,7 @@ export class Release {
     state.steps.consoleSmokes = Release.CONSOLE_SMOKES;
 
     state.steps.docker = await this.#docker();
-    state.steps.candidateInstall = await this.#install(['--ref', 'main']);
+    state.steps.candidateInstall = await this.#install(['--ref', 'main'], { branch: this.branch });
     this.#save(state);
     this.log(`verify ${this.tag}: integration, contracts, Console smokes, ${state.steps.docker} Docker images, candidate install OK`);
     return state;
@@ -179,19 +196,37 @@ export class Release {
   async publish() {
     const state = this.#state();
     if (!state.steps.candidateInstall) throw new ReleaseError(`run release:verify ${this.version} first`);
-    const manifest = JSON.parse(readFileSync(join(this.stackDir, 'installation-manifests', `${this.tag}.json`), 'utf8'));
-    const candidate = await this.#git(this.stackDir, ['log', '-1', '--format=%H', '--grep', `^release: ${this.tag} candidate$`]);
+    const stack = this.stackDir;
+    if (await this.#remoteTag(stack)) await this.#toMain(); // an earlier run got that far
+    const manifestPath = join(stack, 'installation-manifests', `${this.tag}.json`);
+    if (!existsSync(manifestPath)) throw new ReleaseError(`the candidate is not checked out; run "git checkout ${this.branch}" in atc-stack`);
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const candidate = await this.#git(stack, ['log', '-1', '--format=%H', '--grep', `^release: ${this.tag} candidate$`]);
     /** @type {[string, string, string][]} */
     const targets = Object.entries(manifest.repositories).map(([id, e]) => /** @type {[string, string, string]} */ ([id, this.#dir(id), e.commit]));
-    targets.push(['atc-stack', this.stackDir, candidate]);
+    targets.push(['atc-stack', stack, candidate]);
+    // Everything that could stop the last push is checked before the first tag goes out.
+    /** @type {[string, string][]} */
+    const missing = [];
     for (const [id, dir, commit] of targets) {
-      if (await this.#remoteTag(dir)) continue;
+      const tagged = await this.#remoteTag(dir);
+      if (tagged && tagged !== commit) throw new ReleaseError(`${id} ${this.tag} is already tagged on ${tagged}, the candidate names ${commit}; tags are never moved`);
+      if (tagged) continue;
       if ((await this.#git(dir, ['rev-parse', 'HEAD'])) !== commit) throw new ReleaseError(`${id} HEAD moved away from ${commit}`);
-      await this.#run(dir, ['git', 'tag', '-a', this.tag, '-m', `Release ${this.tag}`, commit]);
-      await this.#run(dir, ['git', 'push', '-q', 'origin', this.tag]);
-      if ((await this.#remoteTag(dir)) !== commit) throw new ReleaseError(`${id} remote tag does not peel to ${commit}`);
+      missing.push([dir, commit]);
     }
-    state.steps.defaultInstall = await this.#install([], { suites: true, reuse: true });
+    if (missing.some(([dir]) => dir === stack)) {
+      await this.#run(stack, ['git', 'fetch', '-q', 'origin', 'main']);
+      for (const main of ['main', 'origin/main']) if (!(await this.#contains(stack, main, candidate))) throw new ReleaseError(`${main} of atc-stack has commits the candidate does not; run "git merge ${main}" on ${this.branch}, then release:prepare and release:verify again`);
+    }
+    // The stack is the last entry: its main names every other tag.
+    for (const [dir, commit] of missing) await this.#pushTagged(dir, commit, dir === stack ? commit : null);
+    await this.#toMain();
+    // Once: with the evidence commit on it, `main` is no longer exactly the tag a rerun would look for.
+    if (!state.steps.defaultInstall) {
+      state.steps.defaultInstall = await this.#install([], { suites: true, reuse: true });
+      this.#save(state);
+    }
 
     /** @type {Record<string, { tagObject: string, commit: string }>} */
     const tags = {};
@@ -203,7 +238,11 @@ export class Release {
     const projectState = join(this.stackDir, 'PROJECT_STATE.md');
     writeFileSync(projectState, Release.projectState(readFileSync(projectState, 'utf8'), this.version, tags, today));
     await this.#run(this.stackDir, ['npm', 'test']);
-    await this.#commit(this.stackDir, `docs: record ${this.tag} release evidence`, state);
+    const evidence = `docs: record ${this.tag} release evidence`;
+    if ((await this.#git(stack, ['log', '-1', '--format=%s'])) !== evidence || (await this.#git(stack, ['status', '--porcelain']))) await this.#commit(stack, evidence, state);
+    await this.#push(stack);
+    if (await this.#remoteRef(stack, `refs/heads/${this.branch}`)) await this.#run(stack, ['git', 'push', '-q', 'origin', '--delete', this.branch]);
+    if (await this.#git(stack, ['branch', '--list', this.branch])) await this.#run(stack, ['git', 'branch', '-q', '-d', this.branch]);
     state.steps.published = true;
     this.#save(state);
     this.log(`publish ${this.tag}: ${targets.length} tags pushed, default install verified, evidence recorded`);
@@ -357,18 +396,80 @@ export class Release {
       ...(existsSync(docs) ? readdirSync(docs).filter((f) => f.endsWith('.md')).map((f) => join(docs, f)) : [])].filter((p) => existsSync(p));
   }
 
-  /** Every repository on a clean, synchronized `main`. @param {string[]} allowedInStack */
+  /**
+   * Every repository clean on `main` and in sync with origin. What an interrupted run left is
+   * accepted: its own release commits not pushed yet, and the stack on the release branch.
+   * @param {string[]} allowedInStack
+   */
   async #preflight(allowedInStack) {
-    for (const { id } of [...REPOSITORIES, { id: 'atc-stack' }]) {
+    for (const { id } of [...this.repositories, { id: 'atc-stack' }]) {
       const dir = this.#dir(id);
+      const stack = id === 'atc-stack';
       if (!existsSync(dir)) throw new ReleaseError(`${id} is missing from the workspace`);
-      if ((await this.#git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])) !== 'main') throw new ReleaseError(`${id} is not on main`);
+      const branch = await this.#branch(dir);
+      if (branch !== 'main' && !(stack && branch === this.branch)) throw new ReleaseError(`${id} is not on main`);
       const dirty = (await this.#git(dir, ['status', '--porcelain'])).split('\n').filter(Boolean)
-        .filter((line) => !(id === 'atc-stack' && allowedInStack.includes(line.slice(3))));
+        .filter((line) => !(stack && allowedInStack.includes(line.slice(3))));
       if (dirty.length) throw new ReleaseError(`${id} has uncommitted changes: ${dirty.join(', ')}`);
       await this.#run(dir, ['git', 'fetch', '-q', 'origin', 'main']);
-      if ((await this.#git(dir, ['rev-list', '--count', 'HEAD...origin/main'])) !== '0') throw new ReleaseError(`${id} is not in sync with origin/main`);
+      if (stack) {
+        const candidate = await this.#remoteRef(dir, `refs/heads/${this.branch}`);
+        if (branch === this.branch) {
+          if (!(await this.#contains(dir, 'origin/main', 'HEAD'))) throw new ReleaseError(`main of atc-stack has commits ${this.branch} does not; run "git merge origin/main" there`);
+          if (candidate) {
+            await this.#run(dir, ['git', 'fetch', '-q', 'origin', `refs/heads/${this.branch}`]);
+            if (!(await this.#contains(dir, candidate, 'HEAD'))) throw new ReleaseError(`${this.branch} on origin has commits this checkout does not; run "git pull --ff-only origin ${this.branch}"`);
+          }
+          continue;
+        }
+      }
+      if ((await this.#git(dir, ['rev-list', '--count', 'HEAD..origin/main'])) !== '0') throw new ReleaseError(`${id} is not in sync with origin/main`);
+      const unpushed = (await this.#git(dir, ['log', '--format=%s', 'origin/main..HEAD'])).split('\n').filter(Boolean);
+      if (unpushed.some((subject) => subject !== `release: ${this.tag}`)) throw new ReleaseError(`${id} is not in sync with origin/main`);
     }
+  }
+
+  /** Once there is a release branch, the work goes on there. */
+  async #onCandidate() {
+    const stack = this.stackDir;
+    if (!existsSync(join(stack, '.git')) || (await this.#branch(stack)) !== 'main') return;
+    if (!(await this.#remoteRef(stack, `refs/heads/${this.branch}`)) && !(await this.#git(stack, ['branch', '--list', this.branch]))) return;
+    throw new ReleaseError(`the candidate is on ${this.branch}; run "git checkout ${this.branch}" in atc-stack, and "git merge main" there for what was committed to main since`);
+  }
+
+  /** The candidate is `main` on origin: go back to `main` here as well. */
+  async #toMain() {
+    const stack = this.stackDir;
+    if ((await this.#branch(stack)) !== 'main') await this.#run(stack, ['git', 'checkout', '-q', 'main']);
+    await this.#run(stack, ['git', 'fetch', '-q', 'origin', 'main']);
+    await this.#run(stack, ['git', 'merge', '-q', '--ff-only', 'origin/main']);
+  }
+
+  /** @param {string} dir */
+  #branch(dir) {
+    return this.#git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  }
+
+  /** Whether `commit` has `ancestor` in its history. @param {string} dir @param {string} ancestor @param {string} commit */
+  async #contains(dir, ancestor, commit) {
+    return (await this.exec(dir, ['git', 'merge-base', '--is-ancestor', ancestor, commit], { stdio: 'pipe' })).code === 0;
+  }
+
+  /**
+   * A run that was killed between a bump and its commit left half-bumped files. They are put in a
+   * stash, not discarded: somebody may have worked there since.
+   * @param {Record_} state
+   */
+  async #putAside(state) {
+    if (!state.bumping) return;
+    const dir = this.#dir(state.bumping);
+    const dirty = (await this.#git(dir, ['status', '--porcelain', '--untracked-files=no']));
+    if (dirty) {
+      await this.#run(dir, ['git', 'stash', 'push', '-q', '-m', `release:prepare ${this.tag} was interrupted here`]);
+      this.log(`${state.bumping}: the previous run was interrupted while bumping it; its files are in "git stash list"`);
+    }
+    delete state.bumping;
+    this.#save(state);
   }
 
   /** Already released in this run: version bumped and committed. @param {string} dir @param {string} [subject] */
@@ -402,19 +503,23 @@ export class Release {
    * and working tree, `git reset --hard HEAD`) so the workspace is clean and `prepare` can simply be
    * run again. Untracked files stay: the release notes, the state file and a candidate manifest
    * written before the failure, which preflight allows.
-   * @param {string} dir @param {() => Promise<void>} step
+   * @param {string} dir @param {Record_} state @param {() => Promise<void>} step
    */
-  async #restoring(dir, step) {
+  async #restoring(dir, state, step) {
+    state.bumping = this.#id(dir);
+    this.#save(state);
     try {
       await step();
     } catch (err) {
       await this.exec(dir, ['git', 'reset', '-q', '--hard', 'HEAD'], { stdio: 'pipe' }).catch(() => null);
+      delete state.bumping;
+      this.#save(state);
       throw err;
     }
   }
 
   /**
-   * Commit everything and push. `--allow-empty`: a rerun after a late fix has nothing new to bump
+   * Commit everything. `--allow-empty`: a rerun after a late fix has nothing new to bump
    * but still needs its own `release: v<version>` commit on top of the fix. The gate passed on this
    * tree, so the new HEAD is recorded as gated.
    * @param {string} dir @param {string} message @param {Record_} state
@@ -422,9 +527,27 @@ export class Release {
   async #commit(dir, message, state) {
     await this.#run(dir, ['git', 'add', '-A']);
     await this.#run(dir, ['git', 'commit', '-q', '--allow-empty', '-m', message]);
-    await this.#run(dir, ['git', 'push', '-q', 'origin', 'main']);
     state.gated[this.#id(dir)] = await this.#git(dir, ['rev-parse', 'HEAD']);
+    delete state.bumping;
     this.#save(state);
+  }
+
+  /** @param {string} dir */
+  async #push(dir) {
+    await this.#run(dir, ['git', 'push', '-q', 'origin', 'main']);
+  }
+
+  /**
+   * Tag a commit and push the tag, together with `main` when `main` names it: both arrive or neither.
+   * A local tag of an interrupted run is made again, since nobody has seen it.
+   * @param {string} dir @param {string} commit @param {string|null} [main] the commit `main` of origin moves to
+   */
+  async #pushTagged(dir, commit, main = commit) {
+    if (!(await this.#remoteTag(dir))) {
+      await this.#run(dir, ['git', 'tag', '-f', '-a', this.tag, '-m', `Release ${this.tag}`, commit]);
+      await this.#run(dir, ['git', 'push', '-q', '--atomic', 'origin', ...(main ? [`${main}:refs/heads/main`] : []), `refs/tags/${this.tag}`]);
+    }
+    if ((await this.#remoteTag(dir)) !== commit) throw new ReleaseError(`${this.#id(dir)} remote tag does not peel to ${commit}`);
   }
 
   /** @param {string} dir */
@@ -461,7 +584,7 @@ export class Release {
     const path = join(this.stackDir, 'installation-manifests', `${this.tag}.json`);
     if (!existsSync(path)) return false;
     const manifest = JSON.parse(readFileSync(path, 'utf8'));
-    for (const { id } of REPOSITORIES) {
+    for (const { id } of this.repositories) {
       if (manifest.repositories?.[id]?.commit !== (await this.#git(this.#dir(id), ['rev-parse', 'HEAD']))) return false;
     }
     return true;
@@ -483,8 +606,13 @@ export class Release {
   }
 
   /** The commit the remote tag peels to, or null. @param {string} dir */
-  async #remoteTag(dir) {
-    const out = await this.#git(dir, ['ls-remote', 'origin', `refs/tags/${this.tag}^{}`]);
+  #remoteTag(dir) {
+    return this.#remoteRef(dir, `refs/tags/${this.tag}^{}`);
+  }
+
+  /** What a ref of origin points at, or null. @param {string} dir @param {string} ref */
+  async #remoteRef(dir, ref) {
+    const out = await this.#git(dir, ['ls-remote', 'origin', ref]);
     return out ? out.split('\t')[0] : null;
   }
 
@@ -553,9 +681,9 @@ export class Release {
   /**
    * Fresh `install:all` from GitHub into a scratch workspace with its own PM2 home.
    * @param {string[]} args
-   * @param {{ suites?: boolean, reuse?: boolean }} [o]
+   * @param {{ suites?: boolean, reuse?: boolean, branch?: string }} [o] `branch`: of atc-stack, whose manifest is installed
    */
-  async #install(args, { suites = false, reuse = false } = {}) {
+  async #install(args, { suites = false, reuse = false, branch = 'main' } = {}) {
     const busy = await Release.busyPorts(this.probePort);
     if (busy.length) throw new ReleaseError(`ports in use: ${busy.join(', ')}; stop the local stack ("npm run down") before verifying an install`);
     const scratch = mkdtempSync(join(tmpdir(), 'atc-release-install-'));
@@ -563,7 +691,7 @@ export class Release {
     const stack = join(scratch, 'atc-stack');
     const manifest = JSON.parse(readFileSync(join(this.stackDir, 'installation-manifests', `${this.tag}.json`), 'utf8'));
     try {
-      await this.#run(scratch, ['git', 'clone', '-q', `https://github.com/${Release.OWNER}/atc-stack.git`]);
+      await this.#run(scratch, ['git', 'clone', '-q', '--branch', branch, `https://github.com/${Release.OWNER}/atc-stack.git`]);
       await this.#run(stack, ['npm', 'ci', '--no-audit', '--no-fund']);
       const first = await this.#run(stack, ['node', 'bin/stack.js', 'install:all', ...args], env);
       const result = { mode: args.length ? args.join(' ') : 'release', readiness: Release.#ready(first.out) };
@@ -571,16 +699,16 @@ export class Release {
       for (const [id, entry] of Object.entries(manifest.repositories)) {
         if ((await this.#git(join(scratch, id), ['rev-parse', 'HEAD'])) === entry.commit) match += 1;
       }
-      if (match !== REPOSITORIES.length) throw new ReleaseError(`install matched ${match}/${REPOSITORIES.length} manifest commits`);
-      Object.assign(result, { manifestMatch: `${match}/${REPOSITORIES.length}` });
+      if (match !== this.repositories.length) throw new ReleaseError(`install matched ${match}/${this.repositories.length} manifest commits`);
+      Object.assign(result, { manifestMatch: `${match}/${this.repositories.length}` });
       if (suites) {
         let exact = 0;
-        for (const { id } of [...REPOSITORIES, { id: 'atc-stack' }]) {
+        for (const { id } of [...this.repositories, { id: 'atc-stack' }]) {
           const dir = join(scratch, id);
           const tag = (await this.exec(dir, ['git', 'describe', '--tags', '--exact-match'], { stdio: 'pipe' })).out.trim();
           if (tag === this.tag && !(await this.#git(dir, ['status', '--porcelain']))) exact += 1;
         }
-        if (exact !== REPOSITORIES.length + 1) throw new ReleaseError(`only ${exact} installed repositories sit cleanly on ${this.tag}`);
+        if (exact !== this.repositories.length + 1) throw new ReleaseError(`only ${exact} installed repositories sit cleanly on ${this.tag}`);
         /** @type {Record<string, number>} */
         const installedSuites = {};
         for (const id of Release.INSTALLED_SUITES) installedSuites[id] = Release.passed((await this.#run(join(scratch, id), ['npm', 'test'])).out);
@@ -588,9 +716,9 @@ export class Release {
       }
       if (reuse) {
         const again = await this.#run(stack, ['node', 'bin/stack.js', 'install:all', ...args], env);
-        const reused = `repositories: 0 clone, ${REPOSITORIES.length} reuse`;
+        const reused = `repositories: 0 clone, ${this.repositories.length} reuse`;
         if (!again.out.includes(reused)) throw new ReleaseError('the second install did not reuse every repository');
-        Object.assign(result, { reuse: `0 clone, ${REPOSITORIES.length} reuse, ${Release.#ready(again.out)} ready` });
+        Object.assign(result, { reuse: `0 clone, ${this.repositories.length} reuse, ${Release.#ready(again.out)} ready` });
       }
       return result;
     } finally {
