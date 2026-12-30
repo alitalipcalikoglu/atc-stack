@@ -126,7 +126,7 @@ export class Database {
   /** Every service's `.env`, by id. */
   envs() { return Object.fromEntries(SERVICES.map((s) => [s.id, readFileSync(join(this.root, s.id, '.env'), 'utf8')])); }
 
-  /** Run `rollback <dir>`; what it starts from the old checkout is recorded. @param {string} dir @param {{ dryRun?: boolean }} [o] */
+  /** Run `rollback <dir>`; what it starts from the old checkout is recorded. @param {string} dir @param {{ dryRun?: boolean, credentials?: 'keep'|'old' }} [o] */
   rollback(dir, o) {
     return new Rollback({
       root: this.root, stackDir: this.stackDir, stack: this.stack, exec: this.exec, log: (l) => this.lines.push(l),

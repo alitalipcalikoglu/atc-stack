@@ -19,6 +19,7 @@ import { McpConfig } from './mcp-config.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { KeyRotation } from './key-rotation.js';
 import { SecretFile } from './secret-file.js';
+import { UpgradeJournal } from './upgrade-journal.js';
 import { RouteRules } from './gateway-routes.js';
 
 /**
@@ -113,6 +114,8 @@ export class Stack {
    * @param {{ issuer: string, holder?: string, all?: boolean, expires?: string|null }} o
    */
   async rotateKey(o) {
+    const last = new UpgradeJournal(this).read();
+    if (last?.kind === 'rollback' && !last.completed) throw new Error(`a rollback is unfinished and would replace the new secret; finish it first: "npm run rollback -- ${last.snapshot}"`);
     return new KeyRotation({ root: this.root, stackDir: this.stackDir, log: this.log }).run(o);
   }
 
@@ -587,6 +590,13 @@ export class Stack {
         this.log(`pruned ${join(base, name)}`);
       }
     }
+    // The configuration kept for a rollback is of no use without its snapshot.
+    const journal = new UpgradeJournal(this);
+    const last = pruned.length ? journal.read() : null;
+    if (last?.kind === 'upgrade' && last.completed && last.snapshot && pruned.includes(resolve(last.snapshot))) {
+      journal.remove();
+      this.log(`removed ${journal.dir}: it belonged to a pruned snapshot`);
+    }
     return { dir: written, manifest, pruned };
   }
 
@@ -624,9 +634,12 @@ export class Stack {
    *   Throws with every affected item's exact state (`rolledBack` vs `rollbackFailed`) for the
    *   operator to check by hand before starting anything.
    * @param {string} dir
-   * @param {{ service?: string }} [o] Restrict to one service; default every service the snapshot covers.
+   * A snapshot carries the signing keys of atc-auth and atc-audit. Where those on disk are others by
+   * now, nothing happens until the operator says which ones to go on with.
+   * @param {{ service?: string, credentials?: import('./credentials.js').CredentialMode }} [o] `service`:
+   *   restrict to one; default every service the snapshot covers.
    */
-  async restore(dir, { service } = {}) {
+  async restore(dir, { service, credentials } = {}) {
     await this.#requirePm2();
     const snapshot = new Snapshot({ root: this.root, exec: this.exec, log: this.log });
     const services = service ? [service] : undefined;
@@ -634,6 +647,16 @@ export class Stack {
     const ids = services ?? [...new Set(manifest.entries.map((e) => e.service))];
     const older = manifest.entries.filter((e) => ids.includes(e.service) && existsSync(join(this.root, e.service, 'package.json')) && e.packageVersion !== undefined && e.packageVersion !== JSON.parse(readFileSync(join(this.root, e.service, 'package.json'), 'utf8')).version);
     if (older.length) this.log(`the snapshot is from another release (${[...new Set(older.map((e) => e.packageVersion))].join(', ')}); restore keeps the code, so the services migrate it when they start. To go back to that release run "npm run rollback -- ${resolve(dir)}" instead`);
+    let keys;
+    try {
+      keys = snapshot.keyFiles(dir, { services });
+    } catch (err) {
+      throw new Error(`restore refused, nothing was changed: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+    const changed = [...keys.access, ...keys.data.map((d) => `${d} (verifies the anchors in the database)`)];
+    if (changed.length && !credentials) throw new Error(`restore refused, nothing was changed: signing keys were replaced since the snapshot: ${changed.join('; ')}. Restoring would bring the old ones into use again, also any that leaked. Add --keep-credentials to restore the data and keep the keys in use now, or --old-credentials to bring the old ones back`);
+    const keep = credentials === 'keep' ? keys.keep : [];
+    if (credentials === 'keep' && keys.data.length && !keys.anchorsKept) this.log(`${keys.data.join(', ')}: goes back with the database, because the current anchor key does not verify its anchors; if it was replaced because it leaked, replace it again (atc-audit README, "Anchors")`);
     const names = (/** @type {string} */ id) => (SetupContext.service(id).splitWorkers ? [id, `${id}-api`, `${id}-worker`] : [id]);
     const managed = await this.managedApps({ running: true });
     if (!managed) throw new Error('restore refused, nothing was changed: PM2 does not say which apps it manages ("pm2 jlist"), so the stopped ones could not be started again');
@@ -660,7 +683,7 @@ export class Stack {
     }
     let result;
     try {
-      result = await snapshot.restore(dir, { services });
+      result = await snapshot.restore(dir, { services, keep });
     } catch (err) {
       // Refused by the validation, before any file was touched: the services go on as they were.
       const problem = await start();

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { after, test } from 'node:test';
 import { EnvFile } from '../src/env-file.js';
+import { Upgrade } from '../src/upgrade.js';
 import { UpgradeJournal } from '../src/upgrade-journal.js';
 import { GitWorkspace } from './fixtures/git-workspace.js';
 
@@ -67,7 +69,7 @@ test('rollback refuses a dirty repository, a damaged snapshot and an unknown com
   await assert.rejects(ws.rollback(dir), /checksum mismatch/);
   writeFileSync(join(dir, 'manifest.json'), manifest);
   // Without the journal of that upgrade the snapshot itself says where the code was.
-  new UpgradeJournal(ws).clear();
+  new UpgradeJournal(ws).remove();
   writeFileSync(join(dir, 'manifest.json'), manifest.replace(ws.commits['1.0.0']['atc-geo'], 'f'.repeat(40)));
   await assert.rejects(ws.rollback(dir), /atc-geo does not have commit ffffffffffff/);
   assert.ok(!existsSync(other) && !ws.calls.some((c) => c[1] === 'delete'));
@@ -76,7 +78,7 @@ test('rollback refuses a dirty repository, a damaged snapshot and an unknown com
 
 test('a snapshot of an older stack, without commits, goes to the release tag', async () => {
   const { ws, dir } = await upgraded();
-  new UpgradeJournal(ws).clear();
+  new UpgradeJournal(ws).remove();
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
   delete manifest.code;
   for (const e of manifest.entries) e.packageVersion = '1.0.0';
@@ -144,4 +146,116 @@ test('a port that stays open stops the rollback with everything as it was', asyn
   ws.stack.up = async () => ({ rows: [], failed: [], ok: false });
   await assert.rejects(ws.rollback(dir), /atc-geo still listens on 127\.0\.0\.1:3012.*not every service is ready/s);
   assert.deepEqual(ws.heads(), heads);
+});
+
+/** Every secret of a configuration, to prove that a message names none of them. @param {Record<string, string>} envs */
+const secrets = (envs) => new Set(Object.values(envs).flatMap((t) => t.match(/[0-9a-f]{64}/g) ?? []));
+const keyOf = (/** @type {string} */ env, /** @type {string} */ name, /** @type {string} */ holder) => (EnvFile.parse(env).get(name) ?? '').split(',').find((k) => k.startsWith(`${holder}:`));
+
+test('keys changed since the upgrade: refused with their names, then kept on both sides', async () => {
+  const { ws, envs, dir, journal } = await upgraded();
+  await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
+  await ws.stack.rotateKey({ issuer: 'atc-geo', holder: 'atc-mcp', all: false });
+  const path = join(ws.root, 'atc-notify', '.env');
+  const e = EnvFile.load(path);
+  const list = (e.get('NOTIFY_API_KEYS') ?? '').split(',').filter((k) => !k.startsWith('atc-export:'));
+  writeFileSync(path, e.set('NOTIFY_API_KEYS', [...list, `partner:${'p'.repeat(40)}:send`].join(',')).set('SMTP_URL', 'smtp://me:new-password@mail.example').toString());
+  const now = ws.envs();
+  const heads = ws.heads();
+  ws.calls.length = 0;
+
+  /** @type {string} */ let message = '';
+  await assert.rejects(ws.rollback(dir), (err) => {
+    message = /** @type {Error} */ (err).message;
+    for (const part of ['atc-media: key "atc-gateway" was replaced', 'atc-gateway: MEDIA_API_KEY', 'atc-geo: key "atc-mcp" was replaced', 'atc-notify: key "atc-export" was removed', 'atc-notify: key "partner" was added', 'atc-notify: SMTP_URL', '--keep-credentials', '--old-credentials']) assert.ok(message.includes(part), `${part} in ${message}`);
+    return /nothing was changed/.test(message);
+  });
+  assert.deepEqual([ws.heads(), ws.envs(), journal.read()?.kind], [heads, now, 'upgrade']);
+  assert.ok(!ws.calls.some((c) => c[1] === 'delete'), 'no service was stopped');
+
+  await ws.rollback(dir, { credentials: 'keep' });
+  const after = ws.envs();
+  assert.equal(keyOf(after['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'), keyOf(now['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'));
+  assert.equal(EnvFile.parse(after['atc-gateway']).get('MEDIA_API_KEY'), EnvFile.parse(now['atc-gateway']).get('MEDIA_API_KEY'));
+  assert.equal(keyOf(after['atc-notify'], 'NOTIFY_API_KEYS', 'atc-export'), undefined, 'a removed key stays removed');
+  assert.ok(keyOf(after['atc-notify'], 'NOTIFY_API_KEYS', 'partner'));
+  assert.match(after['atc-notify'], /new-password/);
+  assert.match(after['atc-notify'], /TRUST_PROXY_HOPS=0/, 'the rest is the old configuration');
+  assert.equal(after['atc-search'], envs['atc-search']);
+  const mcp = readFileSync(join(ws.stackDir, 'mcp.env'), 'utf8') + readFileSync(join(ws.stackDir, '.mcp.json'), 'utf8');
+  const [old, current] = [envs, now].map((c) => /** @type {string} */ (keyOf(c['atc-geo'], 'GEO_API_KEYS', 'atc-mcp')).split(':')[1]);
+  assert.ok(!mcp.includes(old) && mcp.split(current).length === 3);
+  const said = `${message}\n${ws.lines.join('\n')}`;
+  for (const s of [...secrets(now), ...secrets(envs), 'new-password', 'p'.repeat(40)]) assert.ok(!said.includes(s), 'no secret in a message');
+  assert.ok(!existsSync(journal.dir), 'the copies are gone');
+});
+
+test('--old-credentials brings the old ones back, and says so', async () => {
+  const { ws, envs, dir } = await upgraded();
+  await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
+  await ws.rollback(dir, { credentials: 'old' });
+  assert.deepEqual(ws.envs(), envs);
+  assert.ok(ws.lines.some((l) => /THE OLD ONES COME BACK/.test(l)));
+});
+
+test('a rollback choice of credentials survives an interruption, and no key is rotated meanwhile', async () => {
+  const { ws, dir } = await upgraded();
+  await ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false });
+  const now = ws.envs();
+  const real = ws.stack.down;
+  let killed = true;
+  const restore = ws.exec;
+  // Killed while the stack checkout moves back: configuration and data are the old ones already.
+  ws.exec = async (cwd, argv, o) => (killed && basename(cwd) === 'atc-stack' && argv[1] === 'checkout' ? { code: 1, out: 'killed' } : restore(cwd, argv, o));
+  await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), /killed/);
+  await assert.rejects(ws.stack.rotateKey({ issuer: 'atc-media', holder: 'atc-gateway', all: false }), /a rollback is unfinished/);
+  await assert.rejects(ws.rollback(dir, { credentials: 'old' }), /has put the configuration back already/);
+  killed = false;
+  ws.stack.down = real;
+  await ws.rollback(dir);
+  assert.equal(keyOf(ws.envs()['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'), keyOf(now['atc-media'], 'MEDIA_API_KEYS', 'atc-gateway'));
+});
+
+test('a key the older code does not accept stops the rollback before the data, and everything is put back', async () => {
+  const { ws, dir } = await upgraded();
+  const path = join(ws.root, 'atc-media', '.env');
+  const e = EnvFile.load(path);
+  const secret = 'f'.repeat(40);
+  writeFileSync(path, e.set('MEDIA_API_KEYS', `${e.get('MEDIA_API_KEYS')},app:${secret}:readwrite:newflag`).toString());
+  const now = ws.envs();
+  mkdirSync(join(ws.root, 'atc-media', 'src'), { recursive: true });
+  writeFileSync(join(ws.root, 'atc-media', 'src', 'config.js'), "export class Config { static fromEnv(env = process.env) { const bad = env.MEDIA_API_KEYS.split(',').find((k) => k.includes('newflag')); if (bad) throw new TypeError(`unknown flag in ${bad}`); } }\n");
+  const real = ws.exec;
+  ws.exec = async (cwd, argv, o) => {
+    if (argv[0] !== 'node') return real(cwd, argv, o);
+    const r = spawnSync(process.execPath, argv.slice(1), { cwd, encoding: 'utf8' });
+    return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
+  };
+  ws.stack.up = async () => ({ rows: [], failed: [], ok: true });
+  await assert.rejects(ws.rollback(dir, { credentials: 'keep' }), (err) => {
+    const { message } = /** @type {Error} */ (err);
+    assert.ok(!message.includes(secret) && !ws.lines.join('\n').includes(secret));
+    return /no data was changed: the older atc-media does not accept the credentials.*TypeError: unknown flag.*--old-credentials/s.test(message);
+  });
+  assert.deepEqual([ws.envs(), ws.heads(), ws.geo(note)], [now, ws.commits['1.1.0'], ['new', 'old']]);
+});
+
+test('the kept configuration is private, ignored by git, and removed when it is not needed', async () => {
+  const { ws, dir, journal } = await upgraded();
+  const files = readdirSync(journal.dir, { recursive: true, withFileTypes: true });
+  assert.ok(files.length > 20);
+  for (const f of files) assert.equal(statSync(join(f.parentPath, f.name)).mode & 0o777, f.isDirectory() ? 0o700 : 0o600, f.name);
+  assert.equal(statSync(journal.dir).mode & 0o777, 0o700);
+  execFileSync('git', ['init', '-q'], { cwd: ws.root });
+  assert.equal(execFileSync('git', ['status', '--porcelain', '--', '.atc-upgrade'], { cwd: ws.root, encoding: 'utf8' }), '');
+  rmSync(join(ws.root, '.git'), { recursive: true });
+
+  await ws.stack.backup({ keep: 5 });
+  assert.ok(journal.read(), 'its snapshot is still there');
+  await ws.stack.backup({ keep: 1 });
+  assert.ok(!existsSync(dir) && !existsSync(journal.dir), 'pruned with its snapshot');
+
+  const other = await upgraded();
+  assert.equal(new Upgrade({ root: other.ws.root, stackDir: other.ws.stackDir, stack: other.ws.stack }).accept(), true);
+  assert.ok(!existsSync(other.journal.dir) && existsSync(other.dir));
 });

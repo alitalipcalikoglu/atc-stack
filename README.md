@@ -164,8 +164,9 @@ version matrix. The installation keeps its host and mode (`--host`, `--public` a
 The services start in the topology they ran in (combined or `--split-workers`).
 
 An upgrade that stops on an error or is interrupted is continued by running it again: `<root>/.atc-upgrade` remembers the
-snapshot, what was moved and the generated configuration files as they were (it holds secrets: 0700, files 0600; the next
-upgrade replaces it). Or go back with `npm run rollback -- <snapshot dir>`, which every message names. `rollback --dry-run`
+snapshot, what was moved and the generated configuration files as they were, for a rollback. It holds secrets (0700, files
+0600, ignored by git). Remove it with `npm run upgrade -- --accept` once you will not go back; a finished rollback, `backup
+--keep` when it prunes that snapshot, and the next upgrade remove it too. Or go back with `npm run rollback -- <snapshot dir>`, which every message names. `rollback --dry-run`
 prints which repository goes to which commit.
 
 Operator maintenance (post-production Phase 4 — today: media only):
@@ -425,6 +426,7 @@ kept in `.release/v<version>.json` (untracked), so a failed step can simply be r
 | `Upgrade` | `src/upgrade.js` | `upgrade`: two-phase move of every repository to the supported release, then setup, up, matrix |
 | `Rollback` | `src/rollback.js` | `rollback`: old code, configuration and data together, started by the old stack |
 | `UpgradeJournal` | `src/upgrade-journal.js` | What `upgrade` and `rollback` remember between runs (`<root>/.atc-upgrade`) |
+| `Credentials` | `src/credentials.js` | Which keys changed since a configuration was kept, and how the two are merged for a rollback |
 | `Checkouts` | `src/checkouts.js` | The workspace's repositories as git checkouts |
 | `Release` | `src/release.js` | `release:prepare`, `release:verify`, `release:publish` |
 | `McpConfig` | `src/mcp-config.js` | `atc-mcp` keys per service, `mcp.env`, `.mcp.json` |

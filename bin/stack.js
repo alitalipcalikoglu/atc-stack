@@ -28,8 +28,9 @@ export const COMMANDS = [
   ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions, clock skew'],
   ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public | --local]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
   ['backup [--dir <snapshot dir>] [--keep <n>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>); --keep prunes older timestamped snapshots'],
-  ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore the data, start what ran, wait for /ready; the code stays'],
-  ['rollback <snapshot dir> [--dry-run]', 'back to the release the snapshot was taken on: code, configuration and data; undoes an upgrade'],
+  ['upgrade --accept', 'remove the old configuration kept for a rollback, once you will not go back'],
+  ['restore <snapshot dir> [--service <id>] [--keep-credentials | --old-credentials]', 'stop, check the ports are closed, restore the data, start what ran, wait for /ready; the code stays'],
+  ['rollback <snapshot dir> [--dry-run] [--keep-credentials | --old-credentials]', 'back to the release the snapshot was taken on: code, configuration and data; undoes an upgrade'],
   ['maintenance <service>', 'one-shot maintenance run; today: media only'],
   ['keys [list] | keys rotate <issuer> <holder> [--expires <date>|none] | keys rotate <issuer> --all', 'who may call what (no secrets); replace a key\'s secret on both sides, set or clear its expiry'],
   ['mcp:config [--read-only | --full] [--print]', 'MCP keys, mcp.env and .mcp.json'],
@@ -66,6 +67,12 @@ export class Cli {
     if (flags.public && flags.local) throw new Error('--public and --local exclude each other');
     if (flags.host === true) throw new Error('--host needs an address');
     return { host: flags.host === undefined ? undefined : String(flags.host), local: flags.public ? false : flags.local ? true : undefined };
+  }
+
+  /** @param {Record<string, string|boolean>} flags @returns {'keep'|'old'|undefined} */
+  static credentials(flags) {
+    if (flags['keep-credentials'] && flags['old-credentials']) throw new Error('--keep-credentials and --old-credentials exclude each other');
+    return flags['keep-credentials'] ? 'keep' : flags['old-credentials'] ? 'old' : undefined;
   }
 
   /** @param {Record<string, string|boolean>} flags */
@@ -135,14 +142,14 @@ export class Cli {
       }
       case 'restore': {
         if (!positional[0]) { console.error('usage: atc-stack restore <snapshot dir> [--root dir] [--service id]'); return 2; }
-        const r = await stack.restore(positional[0], { service: flags.service === undefined ? undefined : String(flags.service) });
+        const r = await stack.restore(positional[0], { service: flags.service === undefined ? undefined : String(flags.service), credentials: Cli.credentials(flags) });
         console.log(`\nrestored: ${r.restored.join(', ') || 'none'}`);
         if (r.skipped.length) console.log(`skipped (not in snapshot): ${r.skipped.join(', ')}`);
         return 0;
       }
       case 'rollback': {
         if (!positional[0]) { console.error('usage: atc-stack rollback <snapshot dir> [--dry-run] [--root dir]'); return 2; }
-        return (await new Rollback({ root, stackDir, stack }).run(positional[0], { dryRun: flags['dry-run'] === true })).code;
+        return (await new Rollback({ root, stackDir, stack }).run(positional[0], { dryRun: flags['dry-run'] === true, credentials: Cli.credentials(flags) })).code;
       }
       case 'doctor': {
         const doctor = new Doctor({ root, stackDir });
@@ -152,6 +159,7 @@ export class Cli {
       }
       case 'upgrade': {
         const upgrade = new Upgrade({ root, stackDir, stack });
+        if (flags.accept) { console.log(upgrade.accept() ? 'removed the configuration kept for a rollback; the snapshot stays' : 'nothing is kept for a rollback'); return 0; }
         const r = await upgrade.run(Cli.upgradeOptions(flags));
         return r.code;
       }

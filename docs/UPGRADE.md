@@ -440,6 +440,34 @@ After that point, and when putting back fails, everything stays stopped and the 
 where it stopped; `upgrade` refuses until it has finished. What the services wrote since the snapshot
 is not in the restored data; it stays next to it as `.before-restore-<runId>`.
 
+### Credentials changed since the upgrade
+
+The configuration that comes back holds the credentials of that time. When any was replaced, removed,
+limited or added since (`keys rotate`, an edited key list, a new `SMTP_URL`, a new JWT key), the
+rollback stops before it changes anything and names the services, variables and key holders, never a
+value. Then choose:
+
+- `--keep-credentials`: the old release runs with the credentials in use now, on the accepting and the
+  presenting side. A removed key stays removed. Keys of the stack's own services get the form the old
+  release wrote (no `enduser` flag before 1.46); keys of others stay as they are, and the old code reads
+  every changed configuration before any data is touched: when it does not accept one, everything is put
+  back and the service is named.
+- `--old-credentials`: the old ones come back, **including any that leaked**. Rotate them afterwards.
+
+Keys that protect stored data are separate, because the restored data can only be read with the key it was
+written with. With either option:
+
+| Key | What happens |
+|---|---|
+| `MFA_SECRETS_KEY` (atc-auth), `PUSH_SECRETS_KEY` (atc-queue), `SECRETS_KEY` (atc-webhook-out) | goes back with the data |
+| `SECRETS_KEY` (atc-console) | `--keep-credentials` keeps the current one when `SECRETS_PREVIOUS_KEY` is the key of the restored data; otherwise it goes back |
+| anchor key (atc-audit) | the same, with `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` |
+| `BACKUP_KEYS` (atc-backup) | the keys of both are kept, because existing backups are not rolled back; two different keys under one id stop the rollback |
+
+What was written since the snapshot stays readable only with the replaced key. In that case the configuration
+before the rollback stays in `<root>/.atc-upgrade/replaced`, and the command says so. Restored databases also bring
+back what they held then: passwords, sessions and API clients changed or revoked since are as they were at the snapshot.
+
 A backup taken *after* the upgrade already has the new schema and cannot be used to go back: the old
 code refuses it in step 4. `restore` alone is not a rollback either: it keeps the new code, which
 migrates the restored databases again.

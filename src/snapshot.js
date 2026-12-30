@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Credentials } from './credentials.js';
 import { EnvFile } from './env-file.js';
 import { DATA_FILES, SERVICES } from './manifest.js';
 
@@ -280,13 +281,15 @@ export class Snapshot {
 
   /**
    * @param {string} snapshotDir
-   * @param {{ services?: string[] }} [o] Restrict to these service ids; default every service the
-   *   manifest covers.
+   * @param {{ services?: string[], keep?: string[] }} [o] `services`: restrict to these service ids;
+   *   default every service the manifest covers. `keep`: entries that stay as they are on disk (see
+   *   {@link Snapshot#keyFiles}).
    * @returns {Promise<RestoreResult>}
    */
-  async restore(snapshotDir, { services } = {}) {
+  async restore(snapshotDir, { services, keep = [] } = {}) {
     const dir = resolve(snapshotDir);
-    const { plan, wanted } = this.#plan(dir, services);
+    const { plan: all, wanted } = this.#plan(dir, services);
+    const plan = all.filter((p) => !(keep.includes(p.label) && existsSync(p.target)));
     for (const { entry, src, serviceDir } of plan) {
       if (entry.kind !== 'db') continue;
       await this.#validateStagedDb(serviceDir, src, entry);
@@ -330,6 +333,29 @@ export class Snapshot {
    */
   check(snapshotDir) {
     return this.#plan(resolve(snapshotDir)).manifest;
+  }
+
+  /**
+   * The signing keys a snapshot carries, compared with those on disk. Restoring one that was replaced
+   * since brings a possibly leaked key back into use.
+   * @param {string} snapshotDir @param {{ services?: string[] }} [o]
+   * @returns {{ access: string[], data: string[], anchorsKept: boolean, keep: string[] }} Entries that
+   *   differ: `access` (atc-auth, whose tokens are not part of the data) and `data` (the anchor key of
+   *   atc-audit, which has to verify the anchors in the restored database). `anchorsKept`: the current
+   *   anchor key verifies those too, through the configured previous one. `keep`: what may stay on disk.
+   */
+  keyFiles(snapshotDir, { services } = {}) {
+    const { plan } = this.#plan(resolve(snapshotDir), services);
+    const of = (/** @type {string} */ id) => plan.filter((p) => p.entry.service === id && p.entry.kind !== 'db');
+    const differs = (/** @type {any} */ p) => existsSync(p.target) && (p.entry.kind === 'dir' ? Snapshot.#hashDir(p.target) : Snapshot.#hashFile(p.target)) !== p.entry.sha256;
+    const [auth, anchors] = [of('atc-auth'), of('atc-audit')];
+    const audit = join(this.root, 'atc-audit');
+    const previous = envVar(audit, 'ANCHOR_PREVIOUS_PUBLIC_KEY_PATH');
+    const previousPath = previous && resolve(audit, previous);
+    const pems = anchors.map((p) => readFileSync(p.src, 'utf8')).filter((pem) => pem.includes('PRIVATE KEY'));
+    const anchorsKept = pems.length === 1 && Credentials.fitsAnchors(pems[0], previousPath && existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null);
+    const labels = (/** @type {any[]} */ list) => list.map((p) => p.label);
+    return { access: labels(auth.filter(differs)), data: labels(anchors.filter(differs)), anchorsKept, keep: labels([...auth, ...(anchorsKept ? anchors : [])]) };
   }
 
   /**

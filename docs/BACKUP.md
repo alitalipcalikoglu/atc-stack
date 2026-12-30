@@ -102,6 +102,15 @@ stop/start and a readiness wait; the validation and apply/rollback logic below i
 starts. To go back to that release use `stack rollback <snapshot-dir>` ([UPGRADE.md](UPGRADE.md), "Rollback
 decision"). A snapshot records the commit of every repository (`code` in the manifest) for it.
 
+A snapshot holds two signing keys: `keys/` of atc-auth and the anchor key of atc-audit. When those on
+disk were replaced since, restore refuses before it stops anything, because it would bring a possibly
+leaked key back into use. `--keep-credentials` restores the data and keeps the keys in use (users with an
+access token of the old key sign in again or refresh); the anchor key still goes back unless
+`ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` names the public half of the older one, since the anchors in the restored
+database could not be verified. `--old-credentials` brings both back. A missing key is restored without asking.
+`.env` files are not in a snapshot, so no API key comes back; passwords, sessions and clients in the restored
+databases are as they were at the snapshot.
+
 Before the snapshot is opened, every affected app PM2 runs is stopped (the combined app, or for
 notify, scheduler and webhook-out the `-api`/`-worker` pair, whichever is running; restore refuses
 when `pm2 jlist` cannot tell) and the stack then

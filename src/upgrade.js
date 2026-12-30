@@ -109,6 +109,7 @@ export class Upgrade {
     } else {
       const snapshot = backup ? (await this.stack.backup()).dir : null;
       if (snapshot) this.log(`snapshot before the upgrade: ${snapshot} (way back: "stack rollback ${snapshot}")`);
+      this.journal.remove(); // what an earlier upgrade kept
       state = { version: 1, kind: 'upgrade', snapshot, splitWorkers: splitWorkers || await this.stack.splitRunning(), from: Object.fromEntries(plan.map((p) => [p.id, p.from])), to, done: [], config: false, completed: false };
       this.journal.write(state);
     }
@@ -171,8 +172,18 @@ export class Upgrade {
     state.completed = true;
     this.journal.write(state);
     await this.stack.matrix();
+    if (state.snapshot) this.log(`the configuration before the upgrade, with its secrets, is kept in ${this.journal.dir} for "npm run rollback -- ${state.snapshot}"; once you will not go back, remove it with "npm run upgrade -- --accept"`);
     this.log(`upgrade complete: ${Object.keys(state.to).filter((id) => state.from[id] !== undefined && state.from[id] !== state.to[id]).length} repositories moved, every service ready`);
     return { phase: /** @type {2} */ (2), code: 0, plan };
+  }
+
+  /** The operator will not go back: remove the configuration kept for a rollback. @returns {boolean} whether there was any */
+  accept() {
+    const state = this.#unfinished();
+    if (state) throw new UpgradeError('the upgrade is not finished; run "npm run upgrade" again to continue it');
+    if (!existsSync(this.journal.dir)) return false;
+    this.journal.remove();
+    return true;
   }
 
   /** The upgrade an earlier run left unfinished. An unfinished rollback has to be finished first. */

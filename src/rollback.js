@@ -1,5 +1,7 @@
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { Checkouts } from './checkouts.js';
+import { Credentials } from './credentials.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { Snapshot } from './snapshot.js';
 import { Stack } from './stack.js';
@@ -16,6 +18,8 @@ export class RollbackError extends Error {}
  * 1. Check, changing nothing: the snapshot, a clean tree in every repository, the commits to go to.
  *    They come from the upgrade that took the snapshot ({@link UpgradeJournal}), else from the
  *    snapshot itself, else from the release tag of the version it was taken on.
+ *    Where credentials were changed since, the operator has to say which ones to go on with
+ *    ({@link Credentials}).
  * 2. Stop every service and wait until the ports are closed.
  * 3. Check out the old commits (detached) and install their dependencies; put back the
  *    configuration files the upgrade had changed.
@@ -25,6 +29,7 @@ export class RollbackError extends Error {}
  *
  * Up to step 4 a failure puts code and configuration back and starts the services again. After it the
  * only way is forward: everything stays stopped, and running the same command again continues.
+ * The copies of the configuration are removed at the end.
  */
 export class Rollback {
   /**
@@ -50,10 +55,12 @@ export class Rollback {
   }
 
   /**
-   * @param {string} snapshotDir @param {{ dryRun?: boolean }} [o] `dryRun`: print the plan and change nothing.
+   * @param {string} snapshotDir @param {{ dryRun?: boolean, credentials?: import('./credentials.js').CredentialMode }} [o]
+   *   `dryRun`: print the plan and change nothing. `credentials`: which ones to go on with where those
+   *   in use differ from the saved ones; without it such a rollback is refused.
    * @returns {Promise<{ code: number, plan: { id: string, from: string, to: string }[] }>}
    */
-  async run(snapshotDir, { dryRun = false } = {}) {
+  async run(snapshotDir, { dryRun = false, credentials } = {}) {
     const dir = resolve(snapshotDir);
     const manifest = this.snapshot.check(dir);
     const last = this.journal.read();
@@ -66,14 +73,18 @@ export class Rollback {
     const plan = await this.#plan(resumed?.to ?? { ...manifest.code, ...upgrade?.from }, manifest);
     this.log(`rollback to the snapshot of ${manifest.createdAt}${resumed ? '; continues the unfinished rollback' : ''}`);
     for (const p of plan) this.log(`  ${p.id.padEnd(Stack.ID_WIDTH)} ${p.from === p.to ? 'unchanged' : `${p.from.slice(0, 12)} -> ${p.to.slice(0, 12)}`}`);
+    const mode = credentials ?? resumed?.credentials;
+    if (resumed?.applied && credentials && credentials !== resumed.credentials) throw new RollbackError('the unfinished rollback has put the configuration back already; continue it without another choice of credentials, then use "npm run keys -- rotate"');
+    const choice = resumed?.applied ? null : this.#credentials(dir, { config: resumed?.config ?? upgrade?.config ?? false, replaced: resumed?.replaced ?? false, mode, dryRun });
     if (dryRun) return { code: 0, plan };
 
     /** @type {import('./upgrade-journal.js').JournalState} */
     const state = resumed ?? {
       version: 1, kind: 'rollback', snapshot: dir, splitWorkers: upgrade?.splitWorkers || await this.stack.splitRunning(),
-      from: Object.fromEntries(plan.map((p) => [p.id, p.from])), to: Object.fromEntries(plan.map((p) => [p.id, p.to])), done: [], config: upgrade?.config ?? false, previous: last, completed: false,
+      from: Object.fromEntries(plan.map((p) => [p.id, p.from])), to: Object.fromEntries(plan.map((p) => [p.id, p.to])), done: [], config: upgrade?.config ?? false, credentials: mode, previous: last, completed: false,
     };
     if (!state.config) this.log('the snapshot belongs to no upgrade that changed the configuration, so the .env files stay as they are');
+    if (choice) Object.assign(state, { credentials: mode, anchorsKept: choice.anchorsKept, keepFiles: choice.keepFiles, replacedData: choice.merged?.replacedData ?? [] });
     this.journal.write(state);
 
     const again = `Every service is stopped. After fixing the cause run "npm run rollback -- ${dir}" again, it continues here`;
@@ -83,14 +94,18 @@ export class Rollback {
       const open = await this.stack.busyPorts(undefined, Stack.PORT_CLOSE_WAIT_MS);
       if (open.length) throw new RollbackError(`${open.map((b) => `${b.id} still listens on ${b.host}:${b.port}`).join(', ')}; stop that process`);
       for (const p of plan) if (p.id !== 'atc-stack') await this.#move(state, p);
-      if (state.config) {
+      if (state.config && !state.applied) {
         if (!state.replaced) {
           this.journal.saveConfig('replaced');
           state.replaced = true;
           this.journal.write(state);
         }
-        this.journal.restoreConfig('config');
-        this.log('configuration: as it was before the upgrade');
+        this.journal.restoreConfig('config', choice?.merged?.texts);
+        if (choice?.merged && mode === 'keep') await this.#accepted(choice.merged.services.filter((id) => id !== 'atc-audit' || choice.anchorsKept), choice.secrets);
+        state.applied = true;
+        this.journal.write(state);
+        this.log(`configuration: as it was before the upgrade${mode === 'keep' ? ', with the credentials in use now' : ''}`);
+        for (const note of choice?.merged?.notes ?? []) this.log(note);
       }
     } catch (err) {
       if (state.data) throw new RollbackError(`rollback stopped: ${Rollback.#message(err)}. ${again}.`, { cause: err });
@@ -105,11 +120,51 @@ export class Rollback {
       throw new RollbackError(`rollback stopped: the data and every service are back, but ${Rollback.#message(err)}. ${again}.`, { cause: err });
     }
     // The old stack knows no journal: from here on "up" is all that is left, and it can be repeated.
-    state.completed = true;
-    this.journal.write(state);
+    if (state.replacedData?.length) {
+      this.journal.remove('replaced');
+      this.log(`${state.replacedData.join(', ')} went back with the data. What was written since (the .before-restore copies) needs the replaced values, so the configuration before this rollback stays in ${join(this.journal.dir, 'replaced')}; delete it when you do not need those copies. The next upgrade removes it too.`);
+    } else this.journal.remove();
     const code = await this.reexec(['up', '--root', this.root, ...(state.splitWorkers ? ['--split-workers'] : [])]);
     this.log(code === 0 ? 'rollback complete' : `the old release is in place, but not every service is ready; inspect "pm2 logs <id>" and run "npm run up${state.splitWorkers ? ' -- --split-workers' : ''}" again`);
     return { code, plan };
+  }
+
+  /**
+   * Compare the credentials in use with those that would come back, changing nothing.
+   * @param {string} dir
+   * @param {{ config: boolean, replaced: boolean, mode?: import('./credentials.js').CredentialMode, dryRun: boolean }} o
+   */
+  #credentials(dir, { config, replaced, mode, dryRun }) {
+    const files = this.snapshot.keyFiles(dir);
+    const secrets = config ? new Credentials({ saved: this.journal.reader('config'), live: this.journal.reader(replaced ? 'replaced' : undefined) }) : null;
+    const env = secrets?.differences() ?? { access: [], data: [] };
+    const [access, data] = [[...env.access, ...files.access], [...env.data, ...files.data]];
+    if (access.length || data.length) {
+      const text = `credentials were changed since: ${[...access, ...data.map((d) => `${d} (protects stored data)`)].join('; ')}`;
+      if (mode) this.log(`${text}. ${mode === 'keep' ? 'Those in use now stay; keys that protect stored data go back where the restored data needs them' : 'THE OLD ONES COME BACK, also any that were replaced because they leaked'}`);
+      else if (dryRun) this.log(`${text}. The rollback will ask for --keep-credentials or --old-credentials`);
+      else throw new RollbackError(`rollback refused, nothing was changed: ${text}. Going back would bring the old ones into use again, also any that leaked. Add --keep-credentials to go back with those in use now (keys that protect stored data follow the data where it needs them), or --old-credentials to bring the old ones back`);
+    }
+    const merged = secrets?.merge(mode ?? 'old', { anchorsKept: files.anchorsKept }) ?? null;
+    if (merged?.problems.length && mode) throw new RollbackError(`rollback refused, nothing was changed: ${merged.problems.join('; ')}`);
+    return { secrets, merged, anchorsKept: files.anchorsKept, keepFiles: mode === 'keep' ? files.keep : [] };
+  }
+
+  /**
+   * A key that was added or changed since may have a form the older release does not know. Its own
+   * configuration code reads the merged files before any data is changed.
+   * @param {string[]} services @param {Credentials|null} secrets
+   */
+  async #accepted(services, secrets) {
+    for (const id of services) {
+      const cwd = join(this.root, id);
+      if (!existsSync(join(cwd, 'src', 'config.js'))) continue;
+      const script = "const { Config } = await import('./src/config.js'); if (Config?.fromEnv) Config.fromEnv();";
+      const r = await this.exec(cwd, ['node', '--env-file=.env', '--input-type=module', '-e', script], { stdio: 'pipe' });
+      if (r.code === 0) continue;
+      const why = /^\w*Error: .*$/m.exec(r.out)?.[0] ?? 'no reason given';
+      throw new RollbackError(`the older ${id} does not accept the credentials in use now (${secrets?.redact(why) ?? ''}). Remove or replace that key first, or go back with --old-credentials`);
+    }
   }
 
   /**
@@ -122,7 +177,7 @@ export class Rollback {
     this.journal.write(state);
     let result;
     try {
-      result = await this.snapshot.restore(dir);
+      result = await this.snapshot.restore(dir, { keep: state.keepFiles ?? [] });
     } catch (err) {
       // Refused by the validation, before this run touched a file.
       if (!first) throw new RollbackError(`rollback stopped: ${Rollback.#message(err)}. ${again}.`, { cause: err });
@@ -157,9 +212,10 @@ export class Rollback {
         if (install) await this.#install(id);
       }
       if (state.replaced) this.journal.restoreConfig('replaced');
+      this.journal.dropReplaced();
       // As if this run had not been: the upgrade can still be continued, or rolled back.
       if (state.previous) this.journal.write(state.previous);
-      else this.journal.clear();
+      else this.journal.remove();
     } catch (err) {
       throw new RollbackError(`rollback failed: ${Rollback.#message(cause)}. Putting the code back failed too: ${Rollback.#message(err)}. No data was changed. Every service is stopped; after fixing the cause run the same command again.`, { cause });
     }

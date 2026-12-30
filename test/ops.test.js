@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -95,8 +95,10 @@ test('dev: refuses to spawn anything while a service port is in use, and names t
 
 test('restore: refuses while an affected port is still open, restarts what it stopped, and changes nothing', async () => {
   const snapshot = join(root, 'backups', 'snap');
-  mkdirSync(snapshot, { recursive: true });
-  writeFileSync(join(snapshot, 'manifest.json'), JSON.stringify({ manifestVersion: 1, entries: [{ service: 'atc-geo', kind: 'db', path: 'data/geo.db' }, { service: 'atc-notify', kind: 'db', path: 'data/notify.db' }] }));
+  const sha256 = createHash('sha256').update('no database').digest('hex');
+  const entries = ['geo', 'notify'].map((n) => ({ service: `atc-${n}`, kind: 'db', path: `data/${n}.db`, sha256 }));
+  for (const e of entries) { mkdirSync(join(snapshot, e.service, 'data'), { recursive: true }); writeFileSync(join(snapshot, e.service, e.path), 'no database'); }
+  writeFileSync(join(snapshot, 'manifest.json'), JSON.stringify({ manifestVersion: 1, entries }));
   const running = ['atc-geo', 'atc-notify-api', 'atc-notify-worker'];
   const { stack, calls } = harness({ busy: [3012], managed: [...running, 'someone-elses-app'] });
   const origin = Stack.PORT_CLOSE_WAIT_MS;
@@ -109,6 +111,11 @@ test('restore: refuses while an affected port is still open, restarts what it st
   const stops = calls.filter((a) => a[1] === 'stop').map((a) => a[2]);
   assert.deepEqual(stops, running, 'the topology that runs is stopped');
   assert.deepEqual(calls.filter((a) => a[1] === 'start').map((a) => a[2]), stops, 'everything stopped is started again before the refusal is reported');
+
+  // The same when the service's own code cannot open a database of the snapshot.
+  const closed = harness({ managed: running });
+  await assert.rejects(closed.stack.restore(snapshot), /restore refused, nothing was changed/);
+  assert.deepEqual(closed.calls.filter((a) => a[1] === 'start').map((a) => a[2]), running);
 });
 
 /** A snapshot of routes.json alone: restoring it needs no service code. @param {string} name @param {object} [entry] */
@@ -162,11 +169,54 @@ test('restore: starts exactly what ran, in its topology, and fails when a servic
 test('restore: a snapshot the validation refuses leaves the services running, and one of another release names rollback', async () => {
   const { stack, calls, lines } = harness({ managed: ['atc-gateway'] });
   await assert.rejects(stack.restore(routesSnapshot('damaged', { sha256: '00' })), /restore refused, nothing was changed: .*checksum mismatch/);
-  assert.deepEqual(calls.filter((a) => a[1] === 'start').map((a) => a[2]), ['atc-gateway']);
+  assert.deepEqual(calls.filter((a) => ['stop', 'start'].includes(a[1])), []);
   mkdirSync(join(root, 'atc-gateway'), { recursive: true });
   writeFileSync(join(root, 'atc-gateway', 'package.json'), '{"version":"2.0.0"}');
   try { await stack.restore(routesSnapshot('older')); } finally { rmSync(join(root, 'atc-gateway', 'package.json')); }
   assert.ok(lines.some((l) => /another release \(1\.0\.0\).*npm run rollback/.test(l)));
+});
+
+test('restore: signing keys replaced since the snapshot do not come back unasked', async () => {
+  const { stack, calls, lines } = harness({ managed: [] });
+  const pair = () => generateKeyPairSync('ed25519', { privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const [k1, k2] = [pair(), pair()];
+  const jwt = join(root, 'atc-auth', 'keys', 'jwt-private.pem');
+  const [anchor, previous] = ['anchor-private.pem', 'anchor-previous.pem'].map((f) => join(root, 'atc-audit', 'keys', f));
+  const audit = (/** @type {string} */ env) => writeFileSync(join(root, 'atc-audit', '.env'), env);
+  for (const id of ['atc-auth', 'atc-audit']) { mkdirSync(join(root, id, 'keys'), { recursive: true }); writeFileSync(join(root, id, 'package.json'), '{"version":"1.0.0"}'); }
+  try {
+    writeFileSync(jwt, 'jwt one');
+    writeFileSync(anchor, k1.privateKey);
+    audit('ANCHOR_PRIVATE_KEY_PATH=./keys/anchor-private.pem\n');
+    const { dir } = await stack.backup({ dir: join(root, 'backups', 'keys') });
+    await stack.restore(dir); // the same keys: nothing to ask
+    writeFileSync(jwt, 'jwt two');
+    writeFileSync(anchor, k2.privateKey);
+    calls.length = 0;
+    await assert.rejects(stack.restore(dir), /nothing was changed: .*atc-auth\/keys; atc-audit\/keys\/anchor-private\.pem .*--keep-credentials.*--old-credentials/);
+    assert.equal(calls.filter((c) => c[1] === 'stop').length, 0);
+    assert.equal(readFileSync(jwt, 'utf8'), 'jwt two');
+
+    // The current anchor key cannot verify the restored anchors: it goes back with them.
+    await stack.restore(dir, { credentials: 'keep' });
+    assert.deepEqual([readFileSync(jwt, 'utf8'), readFileSync(anchor, 'utf8')], ['jwt two', k1.privateKey]);
+    assert.ok(lines.some((l) => /anchor-private\.pem: goes back with the database/.test(l)));
+    // It can, through the configured previous key: it stays.
+    writeFileSync(anchor, k2.privateKey);
+    writeFileSync(previous, k1.publicKey);
+    audit('ANCHOR_PRIVATE_KEY_PATH=./keys/anchor-private.pem\nANCHOR_PREVIOUS_PUBLIC_KEY_PATH=./keys/anchor-previous.pem\n');
+    await stack.restore(dir, { credentials: 'keep' });
+    assert.equal(readFileSync(anchor, 'utf8'), k2.privateKey);
+
+    await stack.restore(dir, { credentials: 'old' });
+    assert.deepEqual([readFileSync(jwt, 'utf8'), readFileSync(anchor, 'utf8')], ['jwt one', k1.privateKey]);
+    // A lost key is no choice: it comes back.
+    rmSync(join(root, 'atc-auth', 'keys'), { recursive: true });
+    await stack.restore(dir, { credentials: 'keep' });
+    assert.equal(readFileSync(jwt, 'utf8'), 'jwt one');
+  } finally {
+    for (const id of ['atc-auth', 'atc-audit']) rmSync(join(root, id), { recursive: true, force: true });
+  }
 });
 
 test('portOpen: a listening socket is open, a closed port is not', async () => {
