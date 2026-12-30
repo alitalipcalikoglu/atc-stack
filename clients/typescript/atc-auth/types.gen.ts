@@ -163,7 +163,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a user
-         * @description Requires an API key with the `write` role.
+         * @description Requires an API key with the `admin` role.
          */
         delete: operations["atc-auth.users.delete"];
         options?: never;
@@ -587,7 +587,7 @@ export interface paths {
         put?: never;
         /**
          * Erase the person, keep the account row (irreversible)
-         * @description Requires an API key with the `write` role. The address becomes `anonymized-<id>-<random>@anonymized.invalid`, the name, password, sessions, tokens, queued mails and stored `Idempotency-Key` answers are removed, the account is disabled and the addresses and details recorded in the user's events are cleared. The id stays, so events and references in other services still resolve.
+         * @description Requires an API key with the `admin` role. The address becomes `anonymized-<id>-<random>@anonymized.invalid`, the name, password, sessions, tokens, queued mails and stored `Idempotency-Key` answers are removed, the account is disabled and the addresses and details recorded in the user's events are cleared. The id stays, so events and references in other services still resolve.
          */
         post: operations["atc-auth.users.anonymize"];
         delete?: never;

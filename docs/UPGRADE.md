@@ -28,6 +28,7 @@ Identity and access from the 2026-12-30 review. Contracts are replaced outright,
 - The console's atc-auth key has role `admin` (`setup` and `up` change it in place; the secret stays): changing a user's e-mail and removing MFA need it. Give other keys that do this the same role.
 
 **atc-auth**
+- Deleting and anonymizing a user need an `admin` key; give backends that do either that role.
 - Changing a user's e-mail and removing MFA need an `admin` key (above); a change that keeps colliding with concurrent ones answers `409 ACCOUNT_CHANGED`.
 - The event `password.reset_failed` no longer exists; a reset link of a disabled account answers `INVALID_TOKEN`.
 - Requested link mails are queued (migration 6); new metrics `auth_mail_pending` and `auth_mail_total`.
