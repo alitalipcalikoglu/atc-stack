@@ -49,6 +49,7 @@ npm run upgrade
 **atc-webhook-out**
 - `POST /v1/subscriptions/:id/replay` works a page at a time: at most `limit` events (default 200, at most 1000) per call, `202 { scanned, queued, nextCursor }`. **A caller that sends one request now replays only the first page**; repeat with `cursor` until `nextCursor` is `null`.
 - `Retry-After` of a receiver postpones the retry, up to `MAX_BACKOFF_CAP_SEC`.
+- `BODY_LIMIT` must be at least `MAX_EVENT_BYTES` + 4096 or the service does not start (the stack writes 131072 and 65536). Check it if you raised `MAX_EVENT_BYTES`.
 
 **atc-status**
 - A heartbeat monitor alerts after one missed ping: `failThreshold` defaults to 1. **The migration turns 2 into 1 for every heartbeat**, also where 2 was chosen on purpose, because the two cannot be told apart. Set it to 2 again where you want to wait one more whole interval.

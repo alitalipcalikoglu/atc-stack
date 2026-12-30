@@ -62,7 +62,6 @@ test('compute writes a missing knob with its default and never touches a key the
 /** Knobs whose written default differs, on purpose, from what the service does without the variable. */
 const DIFFERS = /** @type {Record<string, string>} */ ({
   'atc-auth JWT_PRIVATE_KEY_PATH': 'required by the service, which has no default; the stack generates the key there',
-  'atc-webhook-out BODY_LIMIT': 'the service default equals MAX_EVENT_BYTES, so an event of that size and its envelope would not fit',
 });
 
 test('a knob\'s default is what the service does without the variable, unless the difference has a stated reason', { skip: !present && 'sibling repositories are not checked out' }, async () => {
