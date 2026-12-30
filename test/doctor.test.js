@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -60,6 +60,17 @@ test('a healthy workspace passes every check; docker missing is only a warning',
   assert.deepEqual(r.checks.filter((c) => c.status === 'warn').map((c) => c.name), ['docker']);
   assert.equal(r.checks.find((c) => c.name === 'ports')?.detail, `all ${SERVICES.length} service ports free (stack down)`);
   assert.match(r.checks.find((c) => c.name === 'versions')?.detail ?? '', /every repository at 1\.0\.0 \(the supported release\)/);
+});
+
+test('a setting of a local installation on a service other hosts can reach fails', async () => {
+  const w = workspace('exposed', (root) => {
+    writeFileSync(join(root, 'atc-status', '.env'), `${readFileSync(join(root, 'atc-status', '.env'), 'utf8').replace('HOST=127.0.0.1', 'HOST=0.0.0.0')}TARGET_ALLOW_PRIVATE=true\n`);
+  });
+  const r = await doctor(w).run();
+  assert.equal(r.ok, false);
+  const check = r.checks.find((c) => c.name === 'exposure');
+  assert.equal(check?.status, 'fail');
+  assert.match(check?.detail ?? '', /atc-status \(HOST=0\.0\.0\.0\): TARGET_ALLOW_PRIVATE=true/);
 });
 
 test('node too old, missing repository, missing .env and low disk fail', async () => {

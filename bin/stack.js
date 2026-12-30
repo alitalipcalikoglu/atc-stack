@@ -66,6 +66,15 @@ export class Cli {
     return { host: flags.host === undefined ? undefined : String(flags.host), local: flags.public ? false : flags.local ? true : undefined };
   }
 
+  /** @param {Record<string, string|boolean>} flags */
+  static upgradeOptions(flags) {
+    return {
+      ref: flags.ref === undefined ? undefined : String(flags.ref), dryRun: flags['dry-run'] === true, backup: flags['no-backup'] !== true,
+      splitWorkers: flags['split-workers'] === true, ...Cli.mode(flags), asGiven: flags['as-given'] === true,
+      continue: flags.continue === true, backupDir: flags['backup-dir'] === undefined ? undefined : String(flags['backup-dir']),
+    };
+  }
+
   /** @param {string[]} argv */
   static async main(argv) {
     const { command, flags, positional } = Cli.parse(argv);
@@ -137,11 +146,7 @@ export class Cli {
       }
       case 'upgrade': {
         const upgrade = new Upgrade({ root, stackDir, stack });
-        const r = await upgrade.run({
-          ref: flags.ref === undefined ? undefined : String(flags.ref), dryRun: flags['dry-run'] === true, backup: flags['no-backup'] !== true,
-          splitWorkers: flags['split-workers'] === true, ...Cli.mode(flags),
-          continue: flags.continue === true, backupDir: flags['backup-dir'] === undefined ? undefined : String(flags['backup-dir']),
-        });
+        const r = await upgrade.run(Cli.upgradeOptions(flags));
         return r.code;
       }
       case 'deps:check': {

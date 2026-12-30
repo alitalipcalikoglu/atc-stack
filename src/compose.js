@@ -15,7 +15,7 @@ import { TrustedProxies } from './trusted-proxies.js';
 export class ComposeContext extends SetupContext {
   /** @param {{ root: string, portOffset?: number, gatewayAddress?: string }} o */
   constructor({ root, portOffset = 0, gatewayAddress = Compose.network().gatewayAddress }) {
-    super({ root, host: '0.0.0.0', local: true, run: () => { throw new Error('compose generation runs no commands; run "npm run setup" first'); } });
+    super({ root, host: '0.0.0.0', local: true, keepKind: true, run: () => { throw new Error('compose generation runs no commands; run "npm run setup" first'); } });
     this.portOffset = portOffset;
     this.gatewayAddress = gatewayAddress;
   }

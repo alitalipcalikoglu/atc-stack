@@ -96,6 +96,8 @@ export class Stack {
     this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
     for (const line of [...TrustedProxies.notices(ctx), ...this.routeWarnings()]) this.log(line);
+    const exposed = InstallMode.exposed(this.root);
+    if (exposed.length) this.log(`WARNING: settings of a local installation are on in services other hosts can reach: ${exposed.join('; ')}; set HOST=127.0.0.1 there or turn them off`);
     const admin = await this.#firstAdmin(adminUsername, adminPassword);
     return { services: SERVICES.map((s) => ({ id: s.id, url: ctx.url(s.id) })), admin };
   }

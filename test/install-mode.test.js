@@ -103,6 +103,52 @@ test('an older install whose files disagree about the mode stops setup before a 
   assert.equal(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_HTTP'), 'true', 'the operator\'s value stays');
 });
 
+test('--local on an installation with a service off loopback is refused until an address is given, before a change', async () => {
+  const everywhere = await install(PUBLIC);
+  const single = await install({ local: false });
+  edit(single.root, 'atc-scheduler', (e) => e.set('HOST', '0.0.0.0'));
+  for (const [ws, named] of /** @type {const} */ ([[everywhere, /atc-gateway \(HOST=10\.9\.8\.7\)/], [single, /elsewhere: atc-scheduler \(HOST=0\.0\.0\.0\)\./]])) {
+    const before = texts(ws.root);
+    await assert.rejects(ws.stack.setup({ local: true }), (err) => err instanceof InstallModeError && named.test(err.message) && /--host 127\.0\.0\.1/.test(err.message));
+    assert.deepEqual(texts(ws.root), before);
+    await ws.stack.setup({ local: true, host: '127.0.0.1' });
+    for (const s of SERVICES) assert.equal(env(ws.root, s.id).get('HOST'), '127.0.0.1', s.id);
+    assert.equal(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'true');
+    assert.deepEqual(InstallMode.exposed(ws.root), []);
+  }
+});
+
+test('RELAXED names every value a local setup loosens, and each is found on a service that is not on loopback', async () => {
+  const server = await install({ local: false });
+  const values = () => new Map(SERVICES.map(({ id }) => [id, env(server.root, id).toObject()]));
+  const strict = values();
+  await server.stack.setup({ local: true });
+  const loose = values();
+  const loosened = new Set(SERVICES.flatMap(({ id }) => Object.entries(loose.get(id) ?? {}).filter(([k, v]) => strict.get(id)?.[k] !== v).map(([k]) => k)));
+  assert.deepEqual([...loosened].sort(), [...Object.keys(InstallMode.RELAXED), 'TARGET_ALLOWED_HOSTS'].sort());
+  assert.deepEqual(InstallMode.exposed(server.root), []);
+
+  edit(server.root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOWED_HOSTS', '127.0.0.1,localhost,hooks.shop.test'));
+  await server.stack.setup({ local: false });
+  strict.set('atc-webhook-out', { ...strict.get('atc-webhook-out'), TARGET_ALLOW_HTTP: 'true', TARGET_ALLOW_PRIVATE: 'true', TARGET_ALLOWED_HOSTS: 'hooks.shop.test' });
+  assert.deepEqual(values(), strict, 'back to a public installation: all of it ends, except where the operator allowed a receiver');
+
+  edit(server.root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOW_HTTP', 'false').set('TARGET_ALLOW_PRIVATE', 'false'));
+  edit(server.root, 'atc-console', (e) => e.set('COOKIE_SECURE', '').set('HOST', '0.0.0.0'));
+  assert.deepEqual(InstallMode.exposed(server.root), [], 'empty means the strict default');
+  edit(server.root, 'atc-console', (e) => e.set('HOST', '127.0.0.1'));
+  /** @type {string[]} */ const lines = [];
+  server.stack.log = (l) => lines.push(l);
+  for (const [id, name, value] of [['atc-console', 'COOKIE_SECURE', 'false'], ['atc-status', 'TARGET_ALLOW_HTTP', 'true'], ['atc-audit', 'TARGET_ALLOW_PRIVATE', '1']]) {
+    edit(server.root, id, (e) => e.set(name, value));
+    assert.deepEqual(InstallMode.exposed(server.root), []);
+    edit(server.root, id, (e) => e.set('HOST', '10.9.8.7'));
+    assert.deepEqual(InstallMode.exposed(server.root), [`${id} (HOST=10.9.8.7): ${name}=${value}`]);
+    if (id === 'atc-status') { await server.stack.setup(); assert.ok(lines.some((l) => l.startsWith('WARNING') && l.includes('atc-status (HOST=10.9.8.7)'))); }
+    edit(server.root, id, (e) => e.set('HOST', '127.0.0.1'));
+  }
+});
+
 test('the command line passes on only what was typed', () => {
   assert.deepEqual(Cli.mode({}), { host: undefined, local: undefined });
   assert.deepEqual(Cli.mode({ public: true, host: '10.0.0.1' }), { host: '10.0.0.1', local: false });

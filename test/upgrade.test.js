@@ -66,7 +66,7 @@ test('phase 1: verifies, plans, backs up, fast-forwards only the stack checkout 
   assert.deepEqual(merges, ['atc-stack: git merge -q --ff-only stack-new'], 'only the stack moves in phase 1');
   assert.ok(h.calls.indexOf('atc-stack: git merge -q --ff-only stack-new') > h.calls.findIndex((c) => c.includes('git fetch')), 'fetch before merge');
   assert.ok(h.calls.some((c) => c === 'atc-stack: npm ci --no-audit --no-fund'));
-  assert.deepEqual(h.reexecs, [['upgrade', '--continue', '--root', h.root, '--host', '10.0.0.5', '--public', '--split-workers', '--backup-dir', join(h.root, 'backups', 'snap')]]);
+  assert.deepEqual(h.reexecs, [['upgrade', '--continue', '--as-given', '--root', h.root, '--host', '10.0.0.5', '--public', '--split-workers', '--backup-dir', join(h.root, 'backups', 'snap')]]);
   const backupAt = h.lines.findIndex((l) => l.startsWith('snapshot before the upgrade'));
   assert.ok(backupAt >= 0 && h.lines.slice(0, backupAt).every((l) => !l.includes('fast-forward')), 'the snapshot is taken before anything moves');
 });
@@ -127,5 +127,5 @@ test('phase 2: a proxy count setup cannot derive stops the upgrade and says how 
   const h = harness('phase2-hops', { manifestOnDisk: true });
   h.stack.setup = async () => { throw new TrustedProxiesError('In atc-gateway/.env set TRUSTED_PROXIES.'); };
   await assert.rejects(h.upgrade.run({ continue: true, host: '10.0.0.5', local: false, backupDir: '/b/snap' }),
-    /atc-gateway\/\.env.*npm run setup -- --public --host 10\.0\.0\.5.*npm run up.*stack restore \/b\/snap/s);
+    /atc-gateway\/\.env.*npm run setup -- --host 10\.0\.0\.5 --public.*npm run up.*stack restore \/b\/snap/s);
 });

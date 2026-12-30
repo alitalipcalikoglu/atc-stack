@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
+import { InstallMode } from './install-mode.js';
 import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { RouteRules } from './gateway-routes.js';
@@ -68,6 +69,7 @@ export class Doctor {
     checks.push(this.#signingKeys());
     checks.push(...this.#apiKeys());
     checks.push(this.#clientAddresses());
+    checks.push(this.#exposure());
     checks.push(this.#gatewayRoutes());
     checks.push(this.#versions());
     checks.push(await this.#clock());
@@ -221,6 +223,14 @@ export class Doctor {
     } catch (err) {
       return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /** See {@link InstallMode.RELAXED}. @returns {Check} */
+  #exposure() {
+    const name = 'exposure';
+    const exposed = InstallMode.exposed(this.root);
+    if (exposed.length) return { name, status: 'fail', detail: `settings that are only safe on loopback are on in services other hosts can reach: ${exposed.join('; ')}; set HOST=127.0.0.1 there or turn them off` };
+    return { name, status: 'ok', detail: `no service other hosts can reach has ${Object.keys(InstallMode.RELAXED).join(', ')} loosened` };
   }
 
   /** See {@link RouteRules.findings}: an open auth route fails, a key shared between users warns. @returns {Check} */

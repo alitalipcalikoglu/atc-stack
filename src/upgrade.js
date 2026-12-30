@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { InstallMode } from './install-mode.js';
 import { TrustedProxiesError } from './trusted-proxies.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { Stack } from './stack.js';
@@ -33,9 +34,11 @@ export class Upgrade {
    * @param {(cwd: string, argv: string[], opts?: { stdio?: 'inherit'|'pipe' }) => Promise<{ code: number, out: string }>} [o.exec]
    * @param {(line: string) => void} [o.log]
    * @param {readonly { id: string, remote: string }[]} [o.repositories]
+   * @param {string} [o.stackRemote] The official remote of this checkout.
    * @param {(argv: string[]) => Promise<number>} [o.reexec] Runs `bin/stack.js` from the updated checkout; the real one spawns Node.
    */
-  constructor({ root, stackDir, stack, exec = Stack.exec, log = (line) => console.log(line), repositories = REPOSITORIES, reexec }) {
+  constructor({ root, stackDir, stack, exec = Stack.exec, log = (line) => console.log(line), repositories = REPOSITORIES, stackRemote = 'https://github.com/alitalipcalikoglu/atc-stack.git', reexec }) {
+    this.stackRemote = stackRemote;
     this.root = root;
     this.stackDir = stackDir;
     this.stack = stack;
@@ -51,15 +54,20 @@ export class Upgrade {
    * @param {boolean} [o.dryRun] Print the plan (target per repository) and change nothing.
    * @param {boolean} [o.backup] Take a snapshot before moving anything (default true).
    * @param {boolean} [o.splitWorkers] Forwarded to `up`.
-   * @param {string} [o.host] @param {boolean} [o.local] Forwarded to `setup`; use the same values as your original setup.
+   * @param {string} [o.host] @param {boolean} [o.local] What the operator typed, handed to `setup` as
+   *   it is; undefined keeps the installation's own ({@link InstallMode}).
+   * @param {boolean} [o.asGiven] Phase 2: phase 1 passed on only what was typed. A stack up to 1.46
+   *   always passes `--host`, its default included, and never says so.
    * @param {boolean} [o.continue] Phase 2, run by the re-executed new checkout; not for operators.
    * @param {string} [o.backupDir] Phase 2: the snapshot phase 1 wrote, named in the rollback hint.
    * @returns {Promise<{ phase: 1|2, code: number, plan: { id: string, from: string, to: string }[], backupDir?: string }>}
    */
-  async run({ ref, dryRun = false, backup = true, splitWorkers = false, host = '127.0.0.1', local = true, continue: cont = false, backupDir } = {}) {
+  async run({ ref, dryRun = false, backup = true, splitWorkers = false, host, local, asGiven = false, continue: cont = false, backupDir } = {}) {
     if (ref !== undefined && ref !== 'main') throw new UpgradeError('only the explicit development ref "main" is supported; omit --ref for the supported release');
     const mode = ref === undefined ? 'release' : 'development';
-    if (cont) return this.#phase2({ mode, splitWorkers, host, local, backupDir });
+    const typed = { host: cont && !asGiven && host === InstallMode.DEFAULT_HOST ? undefined : host, local };
+    InstallMode.resolve(this.root, typed); // stops here, before anything moves, when setup would
+    if (cont) return this.#phase2({ mode, splitWorkers, typed, backupDir });
 
     await this.#preflight();
     const stackTarget = await this.#stackTarget(mode);
@@ -85,13 +93,13 @@ export class Upgrade {
       await this.#run(this.stackDir, ['git', 'merge', '-q', '--ff-only', plan[0].to]);
       await this.#run(this.stackDir, ['npm', 'ci', '--no-audit', '--no-fund']);
     }
-    const argv = ['upgrade', '--continue', '--root', this.root, '--host', host, ...(local ? [] : ['--public']), ...(mode === 'development' ? ['--ref', 'main'] : []), ...(splitWorkers ? ['--split-workers'] : []), ...(written ? ['--backup-dir', written] : [])];
+    const argv = ['upgrade', '--continue', '--as-given', '--root', this.root, ...Upgrade.modeFlags(typed), ...(mode === 'development' ? ['--ref', 'main'] : []), ...(splitWorkers ? ['--split-workers'] : []), ...(written ? ['--backup-dir', written] : [])];
     const code = await this.reexec(argv);
     return { phase: 1, code, plan, backupDir: written };
   }
 
-  /** @param {{ mode: 'release'|'development', splitWorkers: boolean, host: string, local: boolean, backupDir?: string }} o */
-  async #phase2({ mode, splitWorkers, host, local, backupDir }) {
+  /** @param {{ mode: 'release'|'development', splitWorkers: boolean, typed: { host?: string, local?: boolean }, backupDir?: string }} o */
+  async #phase2({ mode, splitWorkers, typed, backupDir }) {
     const rollback = backupDir ? ` Roll back with "stack restore ${backupDir}" after fixing the cause.` : '';
     /** @type {Record<string, string>} */
     let targets = {};
@@ -115,11 +123,12 @@ export class Upgrade {
     }
     this.log('setup');
     try {
-      await this.stack.setup({ host, local, install: false });
+      await this.stack.setup({ ...typed, install: false });
     } catch (err) {
       if (!(err instanceof TrustedProxiesError)) throw err;
+      const flags = Upgrade.modeFlags(typed);
       // Rerunning "upgrade" would find every repository at its target and do nothing.
-      throw new UpgradeError(`upgrade stopped before setup wrote anything; the running services were not restarted. ${err.message} Then run "npm run setup${local ? '' : ` -- --public --host ${host}`}" and "npm run up".${rollback}`);
+      throw new UpgradeError(`upgrade stopped before setup wrote anything; the running services were not restarted. ${err.message} Then run "${['npm run setup', ...(flags.length ? ['--', ...flags] : [])].join(' ')}" and "npm run up".${rollback}`);
     }
     this.log('up');
     const up = await this.stack.up({ splitWorkers });
@@ -129,11 +138,16 @@ export class Upgrade {
     return { phase: /** @type {2} */ (2), code: 0, plan };
   }
 
+  /** The mode as command line flags; nothing for what was not typed. @param {{ host?: string, local?: boolean }} typed */
+  static modeFlags({ host, local }) {
+    return [...(host === undefined ? [] : ['--host', host]), ...(local === undefined ? [] : [local ? '--local' : '--public'])];
+  }
+
   /** Every repository present, on `main`, clean and pointing at the official remote; PM2 available. */
   async #preflight() {
     const pm2 = await this.exec(this.root, ['pm2', '--version'], { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
     if (pm2.code !== 0) throw new UpgradeError('pm2 is not installed; "upgrade" restarts the services under PM2');
-    for (const { id, remote } of [...this.repositories, { id: 'atc-stack', remote: `https://github.com/alitalipcalikoglu/atc-stack.git` }]) {
+    for (const { id, remote } of [...this.repositories, { id: 'atc-stack', remote: this.stackRemote }]) {
       const dir = id === 'atc-stack' ? this.stackDir : join(this.root, id);
       if (!existsSync(join(dir, 'package.json'))) throw new UpgradeError(`${id} is missing from the workspace; run "install:all" for a fresh workspace`);
       if ((await this.#git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])) !== 'main') throw new UpgradeError(`${id} is not on main; upgrade moves main forward only`);

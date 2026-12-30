@@ -24,9 +24,10 @@ export class SetupContext {
    * @param {(line: string) => void} [o.log]
    * @param {boolean} [o.installed]       The command writes no routes: judge by the routes.json on disk.
    * @param {boolean} [o.keepHosts]       Every service keeps the `HOST` its `.env` has and is reached there.
+   * @param {boolean} [o.closing]         A local installation becomes a public one: undo what only a local one may have.
    * @param {boolean} [o.keepKind]        `local` is what the installation already is, not a change to it.
    */
-  constructor({ root, host, local, run, log = () => {}, installed = false, keepHosts = false, keepKind = false }) {
+  constructor({ root, host, local, run, log = () => {}, installed = false, keepHosts = false, keepKind = false, closing = false }) {
     this.root = root;
     this.host = host;
     this.local = local;
@@ -35,6 +36,7 @@ export class SetupContext {
     this.installed = installed;
     this.keepHosts = keepHosts;
     this.keepKind = keepKind;
+    this.closing = closing;
     /** Where the gateway connects from, when that is not told by the address it connects to. @type {string|undefined} */
     this.gatewayAddress = undefined;
     /** @type {Map<string, { host: string|undefined, fresh: boolean }>} */
@@ -217,9 +219,20 @@ export class SetupContext {
    * @returns {Record<string, string>}
    */
   outbound(id) {
+    if (this.closing) return this.#closed(id);
     if (!this.local) return {};
-    void id;
     return { TARGET_ALLOW_HTTP: 'true', TARGET_ALLOW_PRIVATE: 'true', TARGET_ALLOWED_HOSTS: [...new Set([this.host, ...SERVICES.map((s) => this.hostOf(s.id)), 'localhost'])].join(',') };
+  }
+
+  /**
+   * The outbound settings when a local installation becomes a public one: this host's names leave the
+   * list, and when nothing of the operator's is left on it, the exceptions a local setup made end too.
+   * @param {string} id @returns {Record<string, string>}
+   */
+  #closed(id) {
+    const own = new Set([this.host, 'localhost', ...SERVICES.map((s) => this.loaded(s.id).host)]);
+    const kept = (this.env(id).effective('TARGET_ALLOWED_HOSTS') ?? '').split(',').map((h) => h.trim()).filter((h) => h && !own.has(h) && !InstallMode.loopback(h));
+    return kept.length ? { TARGET_ALLOWED_HOSTS: kept.join(',') } : { TARGET_ALLOW_HTTP: 'false', TARGET_ALLOW_PRIVATE: 'false', TARGET_ALLOWED_HOSTS: '' };
   }
 
   /**
