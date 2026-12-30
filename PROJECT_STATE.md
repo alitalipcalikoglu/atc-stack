@@ -73,17 +73,17 @@ state update is necessarily newer.
   `v1.47.0` peels to `c50a50ebceb5304b49f2c6d93b5a878a8d7656c8`.
 - `installation-manifests/supported.json` selects the install matrix; `releases/` holds the current
   release notes and verification evidence. Tags are never moved.
-- `main` is ahead of the release with the v1.45 money and data fixes; `docs/UPGRADE.md` lists what
-  changes for an operator.
+- `main` is ahead of the release with new console screens and an atc-backup fix; `docs/UPGRADE.md`
+  ("Upgrading to 1.48") lists what changes for an operator.
 
 ## Current suite contract
 
 Counted on `main`.
 
-- 20 canonical `openapi.yaml` files, all OpenAPI 3.1.0. Console: 262 paths, 333 operations. Suite:
-  824 operations.
-- Generated TypeScript clients: 20/20, 824/824 operations, no regeneration drift.
-- MCP: 824 operations classified, 193 tools (reads everywhere plus safe writes; nothing destructive; atc-auth read-only), STDIO transport only.
+- 20 canonical `openapi.yaml` files, all OpenAPI 3.1.0. Console: 274 paths, 345 operations. Suite:
+  836 operations.
+- Generated TypeScript clients: 20/20, 836/836 operations, no regeneration drift.
+- MCP: 836 operations classified, 193 tools (reads everywhere plus safe writes; nothing destructive; atc-auth read-only), STDIO transport only.
 
 Boundaries:
 
@@ -108,7 +108,7 @@ One full-stack SvelteKit 3 application on adapter-node 6 (Node 22.17+): one Node
 filesystem router, SSR pages and filesystem API/operational endpoints. Root `server.mjs` wraps the
 adapter handler with HTTP/HTTPS, IPC readiness and graceful shutdown. `src/hooks.server.ts` owns the
 request, security and session lifecycle; the process-scoped runtime owns SQLite, maintenance,
-clients, documentation and audit forwarding. All 333 API operations (262 `+server` endpoints) and 63 pages live in
+clients, documentation and audit forwarding. All 345 API operations (274 `+server` endpoints) and 67 pages live in
 `src/routes/`. The service worker caches only its own static assets and owns only its own
 `atc-console-static-` caches; SvelteKit version polling is off. CSRF is the required
 `X-Console-Request` header on every API mutation (login/TOTP: JSON only); SvelteKit's origin check

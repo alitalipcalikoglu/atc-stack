@@ -13,6 +13,33 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.48
+
+New console screens and one atc-backup fix. 836 operations, 193 tools. No database migrations and no new environment variables in this release, and `setup` issues the same keys and roles: run `stack upgrade` as usual.
+
+**Console API: reconcile takes a body**
+- `POST /api/services/:sid/atc-backup/reconcile` needs a JSON body. **A caller that sends none gets `400`**; send `{}` with `Content-Type: application/json` for the comparison alone. `{"deleteOrphans":["<file id>"]}` (1 to 100 ids) also deletes the named orphaned files in atc-media, for good. The generated TypeScript client requires the body. atc-backup's own `/v1/reconcile` is unchanged.
+
+**New in the console**
+
+"Admin" operations need the console's `admin` role; "read" ones are open to viewers too. All ids start with `atc-console.`; none of them is an MCP tool.
+
+| Screen | What it does | Operations |
+|---|---|---|
+| Undelivered events (notify, media, payments) | Lists events that used up their attempts towards atc-webhook-out; an admin queues some or all again | `atc-notify.outbox.listDead`, `.requeueDead` (admin); the same pair under `atc-media.outbox` and `atc-payments.outbox` |
+| Ledger (payments) | Money movements with the balance per currency | `atc-payments.ledger.list` (read) |
+| Customer page, Anonymize (payments) | Removes the person from the customer and all their payments, here and at Stripe. Irreversible; repeat while payments remain | `atc-payments.customers.anonymize` (admin) |
+| Files (media) | Usage and quota of the console's own key; change a file's key or end user; filter by end user (`endUser`, `unassigned` on `atc-media.files.list`) | `atc-media.usage.get` (read), `atc-media.files.assign` (admin) |
+| Sync content (search) | Mirrors a content namespace's newest release into its index now | `atc-search.content.sync` (admin) |
+| Import backup files (backup) | Registers files in the backup folder that have no record, for example after atc-backup lost its database. Files without a valid signature only when asked for | `atc-backup.backups.import` (admin) |
+| Compare with media (backup) | Pick orphaned files in the result and delete them | `atc-backup.copies.reconcile` (admin) |
+
+Also: a message page names the recipients the mail server refused or deferred, the sources table shows each source's media copy state, and the backup history filters by safety copy and authentication (`safety`, `authenticated` on `atc-backup.backups.list`). The console now asks before it changes an admin's service access, blocks a rate-limit subject or suppresses an address.
+
+**atc-backup: its copies in atc-media are recognised again**
+- atc-media names a file after its content: a `.db` copy is listed there as `.sqlite`, an `.enc` copy as `.atcbk` (`.tar.gz` stays). Until now reconcile compared the listed name with the local one. For those files it could not adopt a copy that no record named, so it uploaded the backup again, and it refused to delete them as orphans (`not a backup file of this service`).
+- After upgrading, run **Compare with media** once: copies left over from before are listed as orphans and can now be deleted. The backup key must not be limited to one source (the key the console gets from `setup` is not).
+
 ## Upgrading to 1.47
 
 Availability, from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 824 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`. Stored data is migrated forward on start: atc-audit migration 5, atc-queue 4, atc-notify 8, atc-status 5, atc-render 7. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").

@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-30",
-  "totalOperations": 824,
+  "totalOperations": 836,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -1382,6 +1382,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-backup.backups.import",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-backup/import",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-backup.backups.list",
       "method": "GET",
       "path": "/api/services/{sid}/atc-backup/backups",
@@ -2560,6 +2572,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-media.files.assign",
+      "method": "PUT",
+      "path": "/api/services/{sid}/atc-media/files/{id}/owner",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-media.files.bytes",
       "method": "GET",
       "path": "/api/services/{sid}/atc-media/files/{id}/bytes/{sub}",
@@ -2656,6 +2680,30 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-media.outbox.listDead",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-media/outbox/dead",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-media.outbox.requeueDead",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-media/outbox/dead/requeue",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-media.quarantine.delete",
       "method": "DELETE",
       "path": "/api/services/{sid}/atc-media/quarantine/{id}",
@@ -2740,6 +2788,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-media.usage.get",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-media/usage",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-notify.messages.cancel",
       "method": "POST",
       "path": "/api/services/{sid}/atc-notify/messages/{id}/cancel",
@@ -2804,6 +2864,30 @@
       "operationId": "atc-console.atc-notify.messages.send",
       "method": "POST",
       "path": "/api/services/{sid}/atc-notify/messages",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.outbox.listDead",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-notify/outbox/dead",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-notify.outbox.requeueDead",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-notify/outbox/dead/requeue",
       "flags": [
         "MUTATION",
         "OPERATOR",
@@ -2921,6 +3005,18 @@
     },
     {
       "service": "atc-console",
+      "operationId": "atc-console.atc-payments.customers.anonymize",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-payments/customers/{id}/anonymize",
+      "flags": [
+        "MUTATION",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
       "operationId": "atc-console.atc-payments.customers.detachMethod",
       "method": "DELETE",
       "path": "/api/services/{sid}/atc-payments/customers/{id}/payment-methods/{sub}",
@@ -2998,6 +3094,42 @@
       "path": "/api/services/{sid}/atc-payments/provider-events",
       "flags": [
         "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.ledger.list",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/ledger",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.outbox.listDead",
+      "method": "GET",
+      "path": "/api/services/{sid}/atc-payments/outbox/dead",
+      "flags": [
+        "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-payments.outbox.requeueDead",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-payments/outbox/dead/requeue",
+      "flags": [
+        "MUTATION",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
@@ -3881,6 +4013,18 @@
       "path": "/api/services/{sid}/atc-scheduler/timezones",
       "flags": [
         "READ_SAFE",
+        "OPERATOR",
+        "POOR_MCP_FIT"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-console",
+      "operationId": "atc-console.atc-search.content.sync",
+      "method": "POST",
+      "path": "/api/services/{sid}/atc-search/sync/content/{namespace}",
+      "flags": [
+        "MUTATION",
         "OPERATOR",
         "POOR_MCP_FIT"
       ],
