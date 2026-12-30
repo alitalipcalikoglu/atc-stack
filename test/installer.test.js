@@ -136,6 +136,14 @@ test('correct clean existing repository is reused and clean main fast-forwards i
   assert.equal(result.commits[f.id], next);
 });
 
+test('a host only a public installation may have is refused before anything is cloned', async () => {
+  const f = fixture();
+  const { installer, calls } = harness(f);
+  await assert.rejects(installer.install({ start: false, host: '10.9.8.7' }), /PREFLIGHT.*--public/s);
+  assert.equal(existsSync(join(f.root, f.id)), false);
+  assert.deepEqual(calls.setup, []);
+});
+
 test('dirty repository fails closed', async () => {
   const f = fixture();
   command(f.root, ['git', 'clone', f.origin, f.id]);

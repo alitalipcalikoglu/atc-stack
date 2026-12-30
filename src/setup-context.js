@@ -24,7 +24,7 @@ export class SetupContext {
    * @param {(line: string) => void} [o.log]
    * @param {boolean} [o.installed]       The command writes no routes: judge by the routes.json on disk.
    * @param {boolean} [o.keepHosts]       Every service keeps the `HOST` its `.env` has and is reached there.
-   * @param {boolean} [o.closing]         A local installation becomes a public one: undo what only a local one may have.
+   * @param {boolean} [o.closing]         An installation not known to be public becomes a public one: undo what only a local one may have.
    * @param {boolean} [o.keepKind]        `local` is what the installation already is, not a change to it.
    */
   constructor({ root, host, local, run, log = () => {}, installed = false, keepHosts = false, keepKind = false, closing = false }) {
@@ -49,13 +49,13 @@ export class SetupContext {
 
   /**
    * A context for an existing installation that writes no routes: the hosts, the mode and the routes
-   * are the ones on disk. Undecidable modes count as public, which writes the least.
+   * are the ones on disk. An undecidable mode, and a local one with a service off loopback, count as
+   * public, which loosens nothing.
    * @param {string} root
    * @param {{ run: (id: string, argv: string[]) => Promise<void>, log?: (line: string) => void }} o
    */
   static forInstallation(root, { run, log }) {
-    const { host, local } = InstallMode.read(root);
-    return new SetupContext({ root, host, local: local ?? false, run, log, installed: true, keepHosts: true, keepKind: true });
+    return new SetupContext({ root, host: InstallMode.read(root).host, local: InstallMode.relaxed(root), run, log, installed: true, keepHosts: true, keepKind: true });
   }
 
   /** @param {string} id */
@@ -225,14 +225,18 @@ export class SetupContext {
   }
 
   /**
-   * The outbound settings when a local installation becomes a public one: this host's names leave the
-   * list, and when nothing of the operator's is left on it, the exceptions a local setup made end too.
+   * The outbound settings when an installation not known to be public becomes a public one. Both
+   * exceptions end, whoever made them: whether a host left on the list is a receiver of the operator's
+   * or an address this installation had before cannot be told. The list keeps it, and the log says what
+   * to turn on again on purpose. Later runs leave the operator's values alone.
    * @param {string} id @returns {Record<string, string>}
    */
   #closed(id) {
     const own = new Set([this.host, 'localhost', ...SERVICES.map((s) => this.loaded(s.id).host)]);
     const kept = (this.env(id).effective('TARGET_ALLOWED_HOSTS') ?? '').split(',').map((h) => h.trim()).filter((h) => h && !own.has(h) && !InstallMode.loopback(h));
-    return kept.length ? { TARGET_ALLOWED_HOSTS: kept.join(',') } : { TARGET_ALLOW_HTTP: 'false', TARGET_ALLOW_PRIVATE: 'false', TARGET_ALLOWED_HOSTS: '' };
+    const was = ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE'].filter((name) => /^(1|true)$/.test(this.env(id).effective(name) ?? ''));
+    if (was.length) this.log(`${id}: .env: ${was.join(' and ')} turned off, this is a public installation now. ${kept.length ? `Still on TARGET_ALLOWED_HOSTS: ${kept.join(', ')}; if` : 'If'} a target needs plain http or a private address, turn on the setting it needs again${kept.length ? '' : ' and list its host in TARGET_ALLOWED_HOSTS'}`);
+    return { TARGET_ALLOW_HTTP: 'false', TARGET_ALLOW_PRIVATE: 'false', TARGET_ALLOWED_HOSTS: kept.join(',') };
   }
 
   /**
@@ -417,9 +421,15 @@ export class SetupContext {
     return this.url('atc-gateway').startsWith('http:') ? { ALLOW_INSECURE_URLS: 'true' } : {};
   }
 
-  /** Write every `.env` and extra file. @param {(path: string, text: string) => void} write */
+  /**
+   * Write every `.env` and extra file. The console's `.env` records the mode, so in a run that is
+   * interrupted here it must not say "public" while a service is still loosened: it is written last
+   * when an installation becomes public, and first otherwise.
+   * @param {(path: string, text: string) => void} write
+   */
   save(write) {
-    for (const [id, e] of this.envs) write(join(this.dir(id), '.env'), e.toString());
+    const records = (/** @type {[string, EnvFile]} */ [id]) => Number(id === 'atc-console') * (this.closing ? 1 : -1);
+    for (const [id, e] of [...this.envs].sort((a, b) => records(a) - records(b))) write(join(this.dir(id), '.env'), e.toString());
     for (const [id, files] of this.files) for (const [rel, text] of Object.entries(files)) write(join(this.dir(id), rel), text);
   }
 

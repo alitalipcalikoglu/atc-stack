@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -100,22 +100,156 @@ test('an older install whose files disagree about the mode stops setup before a 
   assert.deepEqual(texts(ws.root), before);
   await ws.stack.setup({ local: false });
   assert.equal(InstallMode.read(ws.root).local, false);
-  assert.equal(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_HTTP'), 'true', 'the operator\'s value stays');
+  assert.equal(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_HTTP'), 'false', 'nobody can tell who turned it on');
 });
 
-test('--local on an installation with a service off loopback is refused until an address is given, before a change', async () => {
-  const everywhere = await install(PUBLIC);
-  const single = await install({ local: false });
-  edit(single.root, 'atc-scheduler', (e) => e.set('HOST', '0.0.0.0'));
-  for (const [ws, named] of /** @type {const} */ ([[everywhere, /atc-gateway \(HOST=10\.9\.8\.7\)/], [single, /elsewhere: atc-scheduler \(HOST=0\.0\.0\.0\)\./]])) {
-    const before = texts(ws.root);
-    await assert.rejects(ws.stack.setup({ local: true }), (err) => err instanceof InstallModeError && named.test(err.message) && /--host 127\.0\.0\.1/.test(err.message));
-    assert.deepEqual(texts(ws.root), before);
-    await ws.stack.setup({ local: true, host: '127.0.0.1' });
-    for (const s of SERVICES) assert.equal(env(ws.root, s.id).get('HOST'), '127.0.0.1', s.id);
-    assert.equal(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'true');
-    assert.deepEqual(InstallMode.exposed(ws.root), []);
-  }
+const [LOOP, NET] = ['127.0.0.1', '10.9.8.7'];
+const was = /** @type {const} */ (['none', 'local', 'public', 'undecided']);
+/**
+ * Every transition: what the installation was, what was typed, and the result, or the refusal.
+ * `mixed`: one service listens on another address than loopback.
+ * @type {[was: string, hosts: string, typed: { local?: boolean, host?: string }, result: string][]}
+ */
+const TRANSITIONS = [
+  // Not installed: local on loopback unless it is said to be a server.
+  ['none', '-', {}, 'local loopback'],
+  ['none', '-', { host: LOOP }, 'local loopback'],
+  ['none', '-', { host: NET }, 'refused'],
+  ['none', '-', { local: true }, 'local loopback'],
+  ['none', '-', { local: true, host: LOOP }, 'local loopback'],
+  ['none', '-', { local: true, host: NET }, 'refused'],
+  ['none', '-', { local: false }, 'public loopback'],
+  ['none', '-', { local: false, host: LOOP }, 'public loopback'],
+  ['none', '-', { local: false, host: NET }, 'public other'],
+  // Recorded as local.
+  ['local', 'loopback', {}, 'local loopback'],
+  ['local', 'loopback', { host: LOOP }, 'local loopback'],
+  ['local', 'loopback', { host: NET }, 'refused'],
+  ['local', 'loopback', { local: true }, 'local loopback'],
+  ['local', 'loopback', { local: true, host: LOOP }, 'local loopback'],
+  ['local', 'loopback', { local: true, host: NET }, 'refused'],
+  ['local', 'loopback', { local: false }, 'public loopback'],
+  ['local', 'loopback', { local: false, host: LOOP }, 'public loopback'],
+  ['local', 'loopback', { local: false, host: NET }, 'public other'],
+  ['local', 'mixed', {}, 'refused'],
+  ['local', 'mixed', { host: LOOP }, 'local loopback'],
+  ['local', 'mixed', { host: NET }, 'refused'],
+  ['local', 'mixed', { local: true }, 'refused'],
+  ['local', 'mixed', { local: true, host: LOOP }, 'local loopback'],
+  ['local', 'mixed', { local: true, host: NET }, 'refused'],
+  ['local', 'mixed', { local: false }, 'public mixed'],
+  ['local', 'mixed', { local: false, host: LOOP }, 'public loopback'],
+  ['local', 'mixed', { local: false, host: NET }, 'public other'],
+  // Recorded as public: what the operator turned on stays, unless it is made local.
+  ['public', 'loopback', {}, 'public loopback, untouched'],
+  ['public', 'loopback', { host: LOOP }, 'public loopback, untouched'],
+  ['public', 'loopback', { host: NET }, 'public other, untouched'],
+  ['public', 'loopback', { local: true }, 'local loopback'],
+  ['public', 'loopback', { local: true, host: LOOP }, 'local loopback'],
+  ['public', 'loopback', { local: true, host: NET }, 'refused'],
+  ['public', 'loopback', { local: false }, 'public loopback, untouched'],
+  ['public', 'loopback', { local: false, host: LOOP }, 'public loopback, untouched'],
+  ['public', 'loopback', { local: false, host: NET }, 'public other, untouched'],
+  ['public', 'mixed', {}, 'public mixed, untouched'],
+  ['public', 'mixed', { host: LOOP }, 'public loopback, untouched'],
+  ['public', 'mixed', { host: NET }, 'public other, untouched'],
+  ['public', 'mixed', { local: true }, 'refused'],
+  ['public', 'mixed', { local: true, host: LOOP }, 'local loopback'],
+  ['public', 'mixed', { local: true, host: NET }, 'refused'],
+  ['public', 'mixed', { local: false }, 'public mixed, untouched'],
+  ['public', 'mixed', { local: false, host: LOOP }, 'public loopback, untouched'],
+  ['public', 'mixed', { local: false, host: NET }, 'public other, untouched'],
+  // The files disagree and nothing is recorded: only a typed kind decides, and public closes everything.
+  ['undecided', 'loopback', {}, 'refused'],
+  ['undecided', 'loopback', { host: LOOP }, 'refused'],
+  ['undecided', 'loopback', { host: NET }, 'refused'],
+  ['undecided', 'loopback', { local: true }, 'local loopback'],
+  ['undecided', 'loopback', { local: true, host: LOOP }, 'local loopback'],
+  ['undecided', 'loopback', { local: true, host: NET }, 'refused'],
+  ['undecided', 'loopback', { local: false }, 'public loopback'],
+  ['undecided', 'loopback', { local: false, host: LOOP }, 'public loopback'],
+  ['undecided', 'loopback', { local: false, host: NET }, 'public other'],
+  ['undecided', 'mixed', {}, 'refused'],
+  ['undecided', 'mixed', { host: LOOP }, 'refused'],
+  ['undecided', 'mixed', { host: NET }, 'refused'],
+  ['undecided', 'mixed', { local: true }, 'refused'],
+  ['undecided', 'mixed', { local: true, host: LOOP }, 'local loopback'],
+  ['undecided', 'mixed', { local: true, host: NET }, 'refused'],
+  ['undecided', 'mixed', { local: false }, 'public mixed'],
+  ['undecided', 'mixed', { local: false, host: LOOP }, 'public loopback'],
+  ['undecided', 'mixed', { local: false, host: NET }, 'public other'],
+];
+
+test('the transition table has every combination once', () => {
+  const typed = [undefined, true, false].flatMap((local) => [undefined, LOOP, NET].map((host) => ({ ...(local === undefined ? {} : { local }), ...(host === undefined ? {} : { host }) })));
+  const key = (/** @type {unknown[]} */ row) => JSON.stringify(row);
+  const wanted = was.flatMap((w) => (w === 'none' ? ['-'] : ['loopback', 'mixed']).flatMap((hosts) => typed.map((t) => key([w, hosts, t]))));
+  assert.deepEqual(TRANSITIONS.map((r) => key(r.slice(0, 3))).sort(), wanted.sort());
+});
+
+for (const [before, hosts, typed, expected] of TRANSITIONS) {
+  test(`${before} (${hosts}) and ${JSON.stringify(typed)}: ${expected}`, async () => {
+    const { root, stack } = before === 'none' ? WorkspaceFixture.create(base) : await install({ local: before === 'local' });
+    /** @type {string[]} */ const lines = [];
+    stack.log = (/** @type {string} */ l) => lines.push(l);
+    if (before !== 'none') {
+      edit(root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOWED_HOSTS', 'hooks.shop.test').set('TARGET_ALLOW_HTTP', 'true').set('TARGET_ALLOW_PRIVATE', 'true'));
+      // 10.1.1.1 is an address this installation had once; nothing tells it from a receiver.
+      if (before !== 'public') edit(root, 'atc-scheduler', (e) => e.set('TARGET_ALLOWED_HOSTS', '10.1.1.1,127.0.0.1,localhost').set('TARGET_ALLOW_HTTP', 'true').set('TARGET_ALLOW_PRIVATE', 'true'));
+      if (before === 'undecided') forget(root);
+      if (hosts === 'mixed') edit(root, 'atc-scheduler', (e) => e.set('HOST', '0.0.0.0'));
+    }
+    const files = before === 'none' ? null : texts(root);
+    const run = () => stack.setup({ adminPassword, ...typed });
+    if (expected === 'refused') {
+      await assert.rejects(run(), InstallModeError);
+      if (files) assert.deepEqual(texts(root), files);
+      else for (const s of SERVICES) assert.equal(existsSync(join(root, s.id, '.env')), false);
+      return;
+    }
+    await run();
+    const [kind, where] = /** @type {string[]} */ (/^(\w+) (\w+)/.exec(expected)).slice(1);
+    assert.equal(InstallMode.read(root).local, kind === 'local');
+    for (const s of SERVICES) assert.equal(env(root, s.id).get('HOST'), where === 'other' ? NET : where === 'mixed' && s.id === 'atc-scheduler' ? '0.0.0.0' : LOOP, s.id);
+    const relaxed = Object.fromEntries(['atc-scheduler', 'atc-webhook-out'].map((id) => [id, ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE'].map((k) => env(root, id).get(k))]));
+    assert.equal(env(root, 'atc-console').get('COOKIE_SECURE'), String(kind === 'public'));
+    const [on, off] = [['true', 'true'], ['false', 'false']];
+    if (kind === 'local') assert.deepEqual(relaxed, { 'atc-scheduler': on, 'atc-webhook-out': on });
+    else assert.deepEqual(relaxed, { 'atc-scheduler': off, 'atc-webhook-out': expected.endsWith('untouched') ? on : off });
+    if (kind === 'public' && before !== 'none') {
+      assert.equal(env(root, 'atc-webhook-out').get('TARGET_ALLOWED_HOSTS'), 'hooks.shop.test', 'the list keeps the operator\'s host');
+      assert.equal(lines.some((l) => /atc-webhook-out.*TARGET_ALLOW_HTTP and TARGET_ALLOW_PRIVATE turned off.*hooks\.shop\.test/.test(l)), !expected.endsWith('untouched'), 'said when, and only when, it happened');
+      // Turned on again on purpose, it stays.
+      edit(root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOW_HTTP', 'true'));
+      await stack.setup();
+      await stack.setup({ local: false });
+      assert.equal(env(root, 'atc-webhook-out').get('TARGET_ALLOW_HTTP'), 'true');
+    }
+    if (!expected.endsWith('untouched')) assert.deepEqual(InstallMode.exposed(root).filter((l) => !/webhook-out/.test(l)), []);
+  });
+}
+
+for (const [title, first, second] of /** @type {const} */ ([
+  ['a change to public', { local: true }, { local: false }],
+  ['a change to local, taken back,', { local: false }, { local: true }],
+])) {
+  test(`${title} interrupted between two files leaves nothing loosened that a later run takes for the operator's`, async () => {
+    const ws = await install(first);
+    const locked = join(ws.root, 'atc-webhook-out');
+    chmodSync(locked, 0o500);
+    try { await assert.rejects(ws.stack.setup(second), /EACCES/); } finally { chmodSync(locked, 0o700); }
+    await ws.stack.setup({ local: false });
+    for (const id of ['atc-scheduler', 'atc-webhook-out']) for (const k of ['TARGET_ALLOW_HTTP', 'TARGET_ALLOW_PRIVATE']) assert.equal(env(ws.root, id).get(k), 'false', `${id} ${k}`);
+    assert.equal(env(ws.root, 'atc-console').get('COOKIE_SECURE'), 'true');
+  });
+}
+
+test('up loosens nothing on a local installation with a service off loopback', async () => {
+  const ws = await install();
+  edit(ws.root, 'atc-search', (e) => e.set('HOST', '0.0.0.0'));
+  edit(ws.root, 'atc-scheduler', (e) => e.delete('TARGET_ALLOW_PRIVATE'));
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.notEqual(env(ws.root, 'atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'true');
 });
 
 test('RELAXED names every value a local setup loosens, and each is found on a service that is not on loopback', async () => {
@@ -130,10 +264,9 @@ test('RELAXED names every value a local setup loosens, and each is found on a se
 
   edit(server.root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOWED_HOSTS', '127.0.0.1,localhost,hooks.shop.test'));
   await server.stack.setup({ local: false });
-  strict.set('atc-webhook-out', { ...strict.get('atc-webhook-out'), TARGET_ALLOW_HTTP: 'true', TARGET_ALLOW_PRIVATE: 'true', TARGET_ALLOWED_HOSTS: 'hooks.shop.test' });
-  assert.deepEqual(values(), strict, 'back to a public installation: all of it ends, except where the operator allowed a receiver');
+  strict.set('atc-webhook-out', { ...strict.get('atc-webhook-out'), TARGET_ALLOWED_HOSTS: 'hooks.shop.test' });
+  assert.deepEqual(values(), strict, 'back to a public installation: all of it ends, only the host the operator listed stays');
 
-  edit(server.root, 'atc-webhook-out', (e) => e.set('TARGET_ALLOW_HTTP', 'false').set('TARGET_ALLOW_PRIVATE', 'false'));
   edit(server.root, 'atc-console', (e) => e.set('COOKIE_SECURE', '').set('HOST', '0.0.0.0'));
   assert.deepEqual(InstallMode.exposed(server.root), [], 'empty means the strict default');
   edit(server.root, 'atc-console', (e) => e.set('HOST', '127.0.0.1'));

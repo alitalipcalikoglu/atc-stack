@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { InstallMode } from './install-mode.js';
 import { REPOSITORIES } from './repository-catalog.js';
 
 /** @typedef {{ id: string, remote: string }} Repository */
@@ -61,6 +62,11 @@ export class Installer {
     if (ref !== undefined && ref !== 'main') throw new InstallError('PREFLIGHT', 'only the explicit development ref "main" is supported; omit --ref for the supported release');
     await this.#preflight({ start: start && !dryRun });
     this.#validateCatalog(mode);
+    try {
+      InstallMode.resolve(this.root, { host, local }); // stops here, before anything is cloned, when setup would
+    } catch (error) {
+      throw this.#phaseError('PREFLIGHT', error);
+    }
 
     /** @type {string[]} */ const cloned = [];
     /** @type {string[]} */ const reused = [];

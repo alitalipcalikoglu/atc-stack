@@ -47,25 +47,46 @@ export class InstallMode {
   }
 
   /**
-   * The mode a writing command uses: what the operator typed, else the installation's own.
+   * The mode a writing command uses: what the operator typed, else the installation's own. Judged by
+   * the result, never by which flag led to it (every combination is a row in test/install-mode.test.js):
+   *
+   * | resulting kind                         | every resulting `HOST` on loopback | one elsewhere |
+   * | -------------------------------------- | ---------------------------------- | ------------- |
+   * | local (typed, recorded, first setup)   | local, {@link InstallMode.RELAXED} | refused       |
+   * | public, and it was one before          | public, the operator's values stay | the same      |
+   * | public, and it was not known to be one | public, everything relaxed closed  | the same      |
+   * | undecided (nothing typed)              | refused                            | refused       |
+   *
+   * A typed `--host` is the `HOST` of every service; without it each keeps its own.
    * @param {string} root @param {{ host?: string, local?: boolean }} asked
-   * Making an installation local loosens the settings in {@link InstallMode.RELAXED}. With a service on
-   * another address than loopback that needs the address too: neither moving it to loopback nor leaving
-   * it reachable with loosened settings may come as a surprise.
    * @returns {{ host: string, local: boolean, keepHosts: boolean, keepKind: boolean, closing: boolean }}
    *   `keepHosts`: every service keeps the `HOST` it has; `keepKind`: `local` was not asked for;
-   *   `closing`: a local installation becomes a public one.
+   *   `closing`: an installation not known to be public becomes a public one.
    */
   static resolve(root, { host, local }) {
     const own = InstallMode.read(root);
     const kind = local ?? own.local;
-    if (kind === null) throw new InstallModeError('it cannot be told whether this installation is a local or a public one: COOKIE_SECURE in atc-console/.env and TARGET_ALLOW_HTTP in atc-scheduler/.env disagree. Nothing was changed. Run "npm run setup -- --public" or "npm run setup -- --local" once; the answer is then recorded.');
-    if (local && host === undefined && own.installed) {
-      const open = InstallMode.#envs(root).filter(([, env]) => !InstallMode.loopback(env.effective('HOST'))).map(([id, env]) => `${id} (HOST=${env.effective('HOST') ?? ''})`);
-      if (open.length) throw new InstallModeError(`--local loosens settings that are only safe on loopback, and these services listen elsewhere: ${open.join(', ')}. Nothing was changed. Add --host 127.0.0.1 to move every service to loopback, or set HOST=127.0.0.1 in the .env of the ones that may move.`);
-      return { host: InstallMode.DEFAULT_HOST, local: true, keepHosts: true, keepKind: false, closing: false };
-    }
-    return { host: host ?? own.host, local: kind, keepHosts: host === undefined && own.installed, keepKind: local === undefined, closing: own.installed && own.local === true && !kind };
+    if (kind === null) throw new InstallModeError('it cannot be told whether this installation is a local or a public one: COOKIE_SECURE in atc-console/.env and TARGET_ALLOW_HTTP in atc-scheduler/.env disagree. Nothing was changed. Run the same command once with "-- --public" or "-- --local"; the answer is then recorded.');
+    const mode = { host: host ?? own.host, local: kind, keepHosts: host === undefined && own.installed, keepKind: local === undefined, closing: own.installed && own.local !== false && !kind };
+    if (!kind) return mode;
+    if (host !== undefined && !InstallMode.loopback(host)) throw new InstallModeError(`--host ${host} makes the services reachable from other hosts, but this is a local installation, whose settings are only safe on loopback. Nothing was changed. Add --public for a server, or use --host 127.0.0.1.`);
+    const open = host === undefined ? InstallMode.#elsewhere(root) : [];
+    if (open.length) throw new InstallModeError(`a local installation loosens settings that are only safe on loopback, and these services listen elsewhere: ${open.join(', ')}. Nothing was changed. Add --public if this is a server, --host 127.0.0.1 to move every service to loopback, or set HOST=127.0.0.1 in the .env of the ones named.`);
+    // The recorded address is of no use when every service has been moved off it.
+    return { ...mode, host: InstallMode.loopback(mode.host) ? mode.host : InstallMode.DEFAULT_HOST };
+  }
+
+  /**
+   * Whether settings may be loosened as the files are now: a local installation, all of it on loopback.
+   * @param {string} root
+   */
+  static relaxed(root) {
+    return InstallMode.read(root).local === true && InstallMode.#elsewhere(root).length === 0;
+  }
+
+  /** The services that do not listen on loopback only. @param {string} root */
+  static #elsewhere(root) {
+    return InstallMode.#envs(root).filter(([, env]) => !InstallMode.loopback(env.effective('HOST'))).map(([id, env]) => `${id} (HOST=${env.effective('HOST') ?? ''})`);
   }
 
   /** @param {import('./env-file.js').EnvFile} env @param {{ host: string, local: boolean }} mode */
