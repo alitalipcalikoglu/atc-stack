@@ -42,7 +42,7 @@ npm run upgrade
 - An installation remembers whether it is local or public and which host it uses (a comment in `atc-console/.env`). `upgrade`, `setup` and `up` without `--host`, `--public` or `--local` keep that. Where the files of an older installation disagree, the command stops and asks for one of the flags once.
 - A local installation must listen on loopback only: with a service on another `HOST`, `setup` stops. Add `--public` for a server.
 - `stack rollback` is new and replaces the manual sequence: code, configuration and data go back together, and no service starts before the old code has accepted the schema. It starts from the configuration in use now, so keys and limits you changed since stay.
-- `restore` starts what ran before, split workers included, and exits 1 when a service does not become ready. Where a signing key was replaced since the snapshot it asks for `--keep-credentials` or `--old-credentials`.
+- `restore` starts what ran before, split workers included, and exits 1 when a service does not become ready. Where a signing key was replaced since the snapshot it asks for `--keep-credentials` or `--old-credentials`. `routes.json` and `services.json` stay as they are now, unless `--old-credentials` is given.
 - `doctor` also checks file modes, missing variables, an interrupted upgrade or rollback, and `/ready` of every running service.
 - Limits in atc-notify that still have the old default move: `MAX_ATTEMPTS` 8 to 16, `LOCK_TTL_MS` 120000 to 30000. Your own values stay. New: `SOFT_BOUNCE_WINDOW_DAYS` (30) and, in atc-audit, `CHAIN_FULL_CHECK_DAYS` (7).
 
