@@ -407,3 +407,11 @@ test('setup gives the console the atc-auth admin role on an existing install and
   assert.equal(ctx.env('atc-auth').get('AUTH_API_KEYS'), `atc-console:${'a'.repeat(64)}:admin:proxy@2027-05-01,shop:${'b'.repeat(64)}:readwrite:proxy`);
   rmSync(ws, { recursive: true, force: true });
 });
+
+test('the generated gateway routes follow the gateway rules: subject "key" only with auth "user", no retry that would buffer uploads', () => {
+  const { routes } = new SetupContext({ root, host: '127.0.0.1', local: true, run: async () => {} }).gatewayRoutes();
+  for (const route of /** @type {any[]} */ (routes)) {
+    if (route.policy?.subject === 'key') assert.equal(route.auth, 'user', route.id);
+    assert.equal(route.retry, undefined, route.id);
+  }
+});

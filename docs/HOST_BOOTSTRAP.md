@@ -46,6 +46,11 @@ events the service is still draining and leaves deliveries to be retried.
 
 ## 4. Reverse proxy and TLS
 
+When you edit the gateway's `routes.json`: do not add `retry` to an upload route. A retryable request
+(`Idempotency-Key`) has its body read into memory before the first attempt, up to the route's
+`bodyLimit` (25 MiB on the media route), for every request in flight. A `policy` with `subject: "key"`
+loads only on a route with `auth: "user"`.
+
 Only three things face the internet: the gateway (3000), the console (3004) and, when files are
 served directly, media (3003). Terminate TLS at the proxy and set `TRUST_PROXY_HOPS=1` in
 `atc-gateway/.env` and `atc-console/.env` (the number of proxies in front; 2 with a CDN before the

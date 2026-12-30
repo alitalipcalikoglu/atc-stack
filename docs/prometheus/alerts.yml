@@ -77,6 +77,11 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.job }} cannot deliver events to atc-webhook-out" }
+      - alert: AtcAuthMailBacklog
+        expr: auth_mail_pending > 10 and delta(auth_mail_pending[15m]) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "Sign-up and password mails queue up in atc-auth: atc-notify is not accepting them" }
       - alert: AtcAuditSilent
         expr: audit_events_received_last_hour == 0
         for: 2h

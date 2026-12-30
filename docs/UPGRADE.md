@@ -27,6 +27,21 @@ Identity and access from the 2026-12-30 review. Contracts are replaced outright,
 - `ACTOR_KEYS` and `ACTOR_SIGNING_KEY` come together or the service does not start. The console signs `X-Actor` for these services as it already did for atc-flags; a new console needs new services and the other way round. `setup` and `up` generate one secret per service and add `CONTENT_ACTOR_SIGNING_KEY`, `EXPORT_ACTOR_SIGNING_KEY`, `RENDER_ACTOR_SIGNING_KEY` and `actorSigningKeyEnv` to the console. An unsigned `X-Actor` from the console's key is `400 ACTOR_REQUIRED`.
 - The console's atc-auth key has role `admin` (`setup` and `up` change it in place; the secret stays): changing a user's e-mail and removing MFA need it. Give other keys that do this the same role.
 
+**atc-auth**
+- Changing a user's e-mail and removing MFA need an `admin` key (above); a change that keeps colliding with concurrent ones answers `409 ACCOUNT_CHANGED`.
+- The event `password.reset_failed` no longer exists; a reset link of a disabled account answers `INVALID_TOKEN`.
+- Requested link mails are queued (migration 6); new metrics `auth_mail_pending` and `auth_mail_total`.
+
+**atc-gateway**
+- A `policy` with `subject: "key"` is accepted only on a route with `auth: "user"`; a `routes.json` with it elsewhere does not load. The generated routes follow this.
+- Do not put a `retry` policy on an upload route: it holds each retryable request body in memory, up to the route's `bodyLimit`.
+
+**atc-flags, atc-media, atc-webhook-out, atc-shortlink**
+- atc-flags: an environment-scoped key cannot create, archive, delete or reshuffle flags (nor change prerequisites or segments). Migration 6.
+- atc-media: routes that take JSON are limited to 64 KiB (`413 TOO_LARGE`); uploads are not affected.
+- atc-webhook-out: moving a receiver to another origin drops its custom headers, like its credential, unless the request sends `headers` again.
+- atc-shortlink: every `BLOCKED_HOSTS` entry must be a bare host name, or the service does not start.
+
 **MCP**
 - A tool is offered only when the `atc-mcp` key may call it: `atc-media.quarantine.list`, `atc-media.outbox.listDead` and `atc-search.indexes.integrity` are gone (admin routes); they answered 403.
 - In read-only mode (`STACK_MCP_READ_ONLY=true`, the default) the server registers only reads a `read` key can make; write tools are no longer listed.

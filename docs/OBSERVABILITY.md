@@ -175,7 +175,7 @@ scrape_configs:
     authorization: { credentials_file: /etc/prometheus/keys/atc-queue }   # the console's key for that service
 ```
 
-[`prometheus/alerts.yml`](prometheus/alerts.yml) holds ready rules: service down, status monitor down and open incidents, backup failed / stale / restore drill failed, queue backlog age and dead letters, webhook backlog, stopped workers, payments outbox, audit and event forwarding backlogs, a silent audit service, and a stale IP database. Thresholds are starting points; the 12-hour backup rule assumes the default `BACKUP_INTERVAL_MIN=360`. Check the file with `promtool check rules docs/prometheus/alerts.yml`.
+[`prometheus/alerts.yml`](prometheus/alerts.yml) holds ready rules: service down, status monitor down and open incidents, backup failed / stale / restore drill failed, queue backlog age and dead letters, webhook backlog, stopped workers, payments outbox, audit and event forwarding backlogs, the auth mail queue, a silent audit service, and a stale IP database. Thresholds are starting points; the 12-hour backup rule assumes the default `BACKUP_INTERVAL_MIN=360`. Check the file with `promtool check rules docs/prometheus/alerts.yml`.
 
 Dashboard panels worth building first (Grafana or any other tool that reads PromQL):
 
@@ -197,6 +197,7 @@ Gauges that mean an operator has to act. Set an alert on each; [`prometheus/aler
 | Gauge | Exposed by | Meaning and what to do |
 |---|---|---|
 | `audit_forward_refused_status` | every service that forwards audit events, the gateway included (not atc-audit; the console has no `/metrics`, watch its log) | HTTP status with which atc-audit refuses this service; 0 = none. Events are kept: fix `AUDIT_API_KEY` (401/403) or `AUDIT_URL` (404, redirect). The gateway buffers in memory, so a restart while refused loses what waits |
+| `auth_mail_pending` | atc-auth | Verification and reset mails requested but not yet accepted by atc-notify. A growing queue means notify is down or refuses the key: check `NOTIFY_URL`, `NOTIFY_API_KEY` and `auth_mail_total{result="failed"}`; mails that expire are dropped |
 | `payments_orphan_intents` | atc-payments | Stripe intents that hold or moved money without a payment here. Run `POST /v1/reconciliation` with `repair` |
 | `backup_media_copy_refused{source}` | atc-backup | 1 = the tree holds the receiving atc-media's own storage, so it is not copied there. List the source in `MEDIA_COPY_EXCLUDE` (setup does this for the stack's media trees) |
 
