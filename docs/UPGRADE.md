@@ -1,10 +1,11 @@
 # Upgrading a running stack
 
 `stack upgrade` runs the sequence below in one command: preflight (every repository present, on
-`main`, clean, official `origin`, fast-forwardable), `backup`, fast-forward of the stack checkout
-and re-execution from the new code, fast-forward plus `npm ci` of every other repository to the
-commits the new supported manifest records (`--ref main`: to the `main` heads), `setup`, `up` with
-a readiness check that stops the upgrade and names the snapshot to `restore`, and `status --matrix`.
+`main` or detached at a release, clean, official `origin`, an ancestor of the target), `backup`, move
+of the stack checkout and re-execution from the new code, move plus `npm ci` of every other
+repository to the commits the new supported manifest records (`--ref main`: to the `main` heads),
+`setup`, `up` with a readiness check, and `status --matrix`. When it stops on the way, run it again
+to continue, or `stack rollback <snapshot dir>` to go back.
 `stack upgrade --dry-run` prints the plan and changes nothing; `stack doctor` checks the host before
 and after. The sections below explain each step, what it relies on in the services, and how to do
 the same by hand (`git`/`npm ci` per service and the `backup`/`restore`/`status`/`up`/`down`
@@ -304,10 +305,10 @@ schema does not start. **This applies even if a given migration happens to be ad
 would, in principle, tolerate the old code reading around the new column/table** — the guard doesn't
 inspect what a migration actually changed, only the version number, so it refuses uniformly. Do not
 special-case a "safe" migration in an upgrade runbook on that basis. **The supported rollback path
-is restoring the pre-migration backup** — either the automatic `<DB_PATH>.pre-v<N>-<timestamp>` copy
+is `stack rollback` to the pre-migration snapshot** (see "Rollback decision") — or, for one service by hand, the automatic `<DB_PATH>.pre-v<N>-<timestamp>` copy
 `Database` itself writes just before applying the first pending migration (`#backup`,
 `atc-service-core/src/db.js:109-122`, skipped for `:memory:` and for a brand-new database with nothing
-to protect), or an `atc-stack backup` snapshot taken beforehand — not simply checking out the old
+to protect) — not simply checking out the old
 code and pointing it at the now-migrated file. See [BACKUP.md](BACKUP.md) for the full restore
 procedure and its outcome states.
 
@@ -411,24 +412,37 @@ than aborting the whole command — every other row still reports normally (`Sta
 
 ## Rollback decision
 
-**None of the migrations are reversible.** If the upgrade needs to be rolled back:
+**None of the migrations are reversible.** The way back is one command, with the snapshot the upgrade
+took and named:
 
-1. Decide whether any migration actually ran during this upgrade (check the matrix output's
-   `schemaVersion` against your preflight snapshot, or that service's own
-   `<DB_PATH>.pre-v<N>-<timestamp>` file appearing). If none did, checking out the previous code and
-   restarting is sufficient — there's no schema mismatch to worry about.
-2. If a migration did run: **do not** just check out the previous version of that service's code and
-   start it — per "DB migration implications" above, the old binary's `Database` constructor will
-   refuse to open a database whose `user_version` is ahead of what it supports. Instead:
-   - `atc-stack restore <snapshot-dir>` from the `atc-stack backup` you took in the Backup step
-     above (or, as a last resort if that snapshot is unavailable, restore that service's own
-     automatic `<DB_PATH>.pre-v<N>-<timestamp>` copy by hand) — see [BACKUP.md](BACKUP.md) for the
-     full restore procedure, validation, and the exact `restored`/`rolled_back`/`rollback_incomplete`
-     outcomes it can produce.
-   - Then check out the previous version of that service's code and restart it against the restored
-     file.
-3. A backup taken *after* the upgrade already reflects the new schema and cannot be used to go back
-   to the old code — the rollback backup has to predate the migration that ran.
+```bash
+npm run rollback -- ../backups/<timestamp> --dry-run   # which repository goes to which commit
+npm run rollback -- ../backups/<timestamp>
+```
+
+It brings back code, configuration and data together, in this order:
+
+1. **Check, changing nothing.** The snapshot's checksums, a clean tree in every repository, and the
+   commits to go to: from the upgrade that took the snapshot, else from the snapshot itself (since
+   1.47 it records them), else from the tag of the release it was taken on.
+2. **Stop** every service and wait until its port is closed.
+3. **Code and configuration.** Every repository is checked out (detached) at its old commit, with
+   `npm ci`; the console is built. The `.env` files, `routes.json`, `services.json` and the MCP files
+   are put back as they were before `setup` of the new release ran. For a snapshot that belongs to no upgrade
+   they stay as they are.
+4. **Data.** The old code opens a copy of every database first and refuses a schema it does not know;
+   then the snapshot is restored as `stack restore` does it. A database the newer release created is
+   moved aside when its schema is unknown to the old code. No service starts before this has passed.
+5. **Start.** The stack checkout goes back too, and the old stack runs `up` in the topology that ran before.
+
+A failure before step 4 has changed data puts everything back and starts the newer release again.
+After that point, and when putting back fails, everything stays stopped and the same command continues
+where it stopped; `upgrade` refuses until it has finished. What the services wrote since the snapshot
+is not in the restored data; it stays next to it as `.before-restore-<runId>`.
+
+A backup taken *after* the upgrade already has the new schema and cannot be used to go back: the old
+code refuses it in step 4. `restore` alone is not a rollback either: it keeps the new code, which
+migrates the restored databases again.
 
 See [BACKUP.md](BACKUP.md) for secret/key semantics that also matter on a rollback (a restored
 database and a mismatched signing/sealing key can break verification even when the schema itself

@@ -1,0 +1,228 @@
+import { resolve } from 'node:path';
+import { Checkouts } from './checkouts.js';
+import { REPOSITORIES } from './repository-catalog.js';
+import { Snapshot } from './snapshot.js';
+import { Stack } from './stack.js';
+import { Upgrade } from './upgrade.js';
+import { UpgradeJournal } from './upgrade-journal.js';
+
+export class RollbackError extends Error {}
+
+/**
+ * `stack rollback <snapshot dir>`: back to the release a snapshot was taken on, code, configuration
+ * and data together. `restore` alone cannot do that: it keeps the code, which migrates the restored
+ * databases again when it starts.
+ *
+ * 1. Check, changing nothing: the snapshot, a clean tree in every repository, the commits to go to.
+ *    They come from the upgrade that took the snapshot ({@link UpgradeJournal}), else from the
+ *    snapshot itself, else from the release tag of the version it was taken on.
+ * 2. Stop every service and wait until the ports are closed.
+ * 3. Check out the old commits (detached) and install their dependencies; put back the
+ *    configuration files the upgrade had changed.
+ * 4. Restore the data, which the old code opens first, from copies: it refuses a schema it does not
+ *    know. Then compare every database on disk with the code once more.
+ * 5. Move this checkout back too, and let the old stack start the services in the topology they had.
+ *
+ * Up to step 4 a failure puts code and configuration back and starts the services again. After it the
+ * only way is forward: everything stays stopped, and running the same command again continues.
+ */
+export class Rollback {
+  /**
+   * @param {object} o
+   * @param {string} o.root @param {string} o.stackDir
+   * @param {Pick<Stack, 'down'|'up'|'busyPorts'|'splitRunning'>} o.stack
+   * @param {import('./checkouts.js').Checkouts['exec']} [o.exec]
+   * @param {(line: string) => void} [o.log]
+   * @param {readonly { id: string }[]} [o.repositories]
+   * @param {(argv: string[]) => Promise<number>} [o.reexec] Runs `bin/stack.js` from the old checkout.
+   * @param {Snapshot} [o.snapshot]
+   */
+  constructor({ root, stackDir, stack, exec = Stack.exec, log = (line) => console.log(line), repositories = REPOSITORIES, reexec, snapshot }) {
+    this.root = root;
+    this.stack = stack;
+    this.exec = exec;
+    this.log = log;
+    this.repositories = repositories;
+    this.checkouts = new Checkouts({ root, stackDir, exec });
+    this.journal = new UpgradeJournal({ root, stackDir });
+    this.snapshot = snapshot ?? new Snapshot({ root, exec, log });
+    this.reexec = reexec ?? ((argv) => Upgrade.spawnStack(stackDir, argv));
+  }
+
+  /**
+   * @param {string} snapshotDir @param {{ dryRun?: boolean }} [o] `dryRun`: print the plan and change nothing.
+   * @returns {Promise<{ code: number, plan: { id: string, from: string, to: string }[] }>}
+   */
+  async run(snapshotDir, { dryRun = false } = {}) {
+    const dir = resolve(snapshotDir);
+    const manifest = this.snapshot.check(dir);
+    const last = this.journal.read();
+    const resumed = last?.kind === 'rollback' && !last.completed ? last : null;
+    if (resumed && resumed.snapshot !== dir) throw new RollbackError(`a rollback to ${resumed.snapshot} is unfinished; finish that one first: "npm run rollback -- ${resumed.snapshot}"`);
+    const upgrade = last?.kind === 'upgrade' && last.snapshot !== null && resolve(last.snapshot) === dir ? last : null;
+
+    const pm2 = await this.exec(this.root, ['pm2', '--version'], { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
+    if (pm2.code !== 0) throw new RollbackError('pm2 is not installed; "rollback" stops and starts the services under PM2');
+    const plan = await this.#plan(resumed?.to ?? { ...manifest.code, ...upgrade?.from }, manifest);
+    this.log(`rollback to the snapshot of ${manifest.createdAt}${resumed ? '; continues the unfinished rollback' : ''}`);
+    for (const p of plan) this.log(`  ${p.id.padEnd(Stack.ID_WIDTH)} ${p.from === p.to ? 'unchanged' : `${p.from.slice(0, 12)} -> ${p.to.slice(0, 12)}`}`);
+    if (dryRun) return { code: 0, plan };
+
+    /** @type {import('./upgrade-journal.js').JournalState} */
+    const state = resumed ?? {
+      version: 1, kind: 'rollback', snapshot: dir, splitWorkers: upgrade?.splitWorkers || await this.stack.splitRunning(),
+      from: Object.fromEntries(plan.map((p) => [p.id, p.from])), to: Object.fromEntries(plan.map((p) => [p.id, p.to])), done: [], config: upgrade?.config ?? false, previous: last, completed: false,
+    };
+    if (!state.config) this.log('the snapshot belongs to no upgrade that changed the configuration, so the .env files stay as they are');
+    this.journal.write(state);
+
+    const again = `Every service is stopped. After fixing the cause run "npm run rollback -- ${dir}" again, it continues here`;
+    try {
+      this.log('stopping every service');
+      await this.stack.down();
+      const open = await this.stack.busyPorts(undefined, Stack.PORT_CLOSE_WAIT_MS);
+      if (open.length) throw new RollbackError(`${open.map((b) => `${b.id} still listens on ${b.host}:${b.port}`).join(', ')}; stop that process`);
+      for (const p of plan) if (p.id !== 'atc-stack') await this.#move(state, p);
+      if (state.config) {
+        if (!state.replaced) {
+          this.journal.saveConfig('replaced');
+          state.replaced = true;
+          this.journal.write(state);
+        }
+        this.journal.restoreConfig('config');
+        this.log('configuration: as it was before the upgrade');
+      }
+    } catch (err) {
+      if (state.data) throw new RollbackError(`rollback stopped: ${Rollback.#message(err)}. ${again}.`, { cause: err });
+      return this.#undo(state, err);
+    }
+    await this.#data(dir, manifest, state, again);
+
+    try {
+      const own = plan.find((p) => p.id === 'atc-stack');
+      if (own) await this.#move(state, own);
+    } catch (err) {
+      throw new RollbackError(`rollback stopped: the data and every service are back, but ${Rollback.#message(err)}. ${again}.`, { cause: err });
+    }
+    // The old stack knows no journal: from here on "up" is all that is left, and it can be repeated.
+    state.completed = true;
+    this.journal.write(state);
+    const code = await this.reexec(['up', '--root', this.root, ...(state.splitWorkers ? ['--split-workers'] : [])]);
+    this.log(code === 0 ? 'rollback complete' : `the old release is in place, but not every service is ready; inspect "pm2 logs <id>" and run "npm run up${state.splitWorkers ? ' -- --split-workers' : ''}" again`);
+    return { code, plan };
+  }
+
+  /**
+   * Restore the data and check that the code fits all of it.
+   * @param {string} dir @param {any} manifest @param {import('./upgrade-journal.js').JournalState} state @param {string} again
+   */
+  async #data(dir, manifest, state, again) {
+    const first = !state.data;
+    state.data = true;
+    this.journal.write(state);
+    let result;
+    try {
+      result = await this.snapshot.restore(dir);
+    } catch (err) {
+      // Refused by the validation, before this run touched a file.
+      if (!first) throw new RollbackError(`rollback stopped: ${Rollback.#message(err)}. ${again}.`, { cause: err });
+      return this.#undo(state, err);
+    }
+    if (result.outcome === 'rolled_back' && first) return this.#undo(state, new Error(`restoring ${result.failed?.service}/${result.failed?.path} failed: ${result.failed?.error}`));
+    if (result.outcome !== 'restored') {
+      throw new RollbackError(`rollback stopped: restoring ${result.failed?.service}/${result.failed?.path} failed: ${result.failed?.error}${result.rollbackFailed.length ? `, and the state of ${result.rollbackFailed.map((r) => `${r.service}/${r.path}`).join(', ')} is unknown: compare it with its .before-restore-${result.runId} copy` : ''}. ${again}.`);
+    }
+    const { moved, unfit } = await this.snapshot.fitToCode(manifest);
+    for (const line of moved) this.log(line);
+    if (unfit.length) throw new RollbackError(`rollback stopped, the data does not fit the code: ${unfit.join('; ')}. ${again}.`);
+    this.log(`data: ${result.restored.length} items restored; the replaced ones are kept as .before-restore-${result.runId}`);
+  }
+
+  /**
+   * Nothing of the data was changed: put code and configuration back and start the services again.
+   * @param {import('./upgrade-journal.js').JournalState} state @param {unknown} cause @returns {Promise<never>}
+   */
+  async #undo(state, cause) {
+    this.log(`rollback failed: ${Rollback.#message(cause)}; putting everything back`);
+    try {
+      state.data = false;
+      this.journal.write(state);
+      for (const { id } of this.repositories) {
+        if (!state.from[id] || state.from[id] === state.to[id]) continue;
+        const moved = await this.checkouts.head(id) !== state.from[id];
+        const install = moved || state.done.includes(id);
+        state.done = state.done.filter((d) => d !== id);
+        this.journal.write(state);
+        if (moved) await this.checkouts.git(id, ['checkout', '-q', ...(await this.#mainIsAt(id, state.from[id]) ? ['main'] : ['--detach', state.from[id]])]);
+        if (install) await this.#install(id);
+      }
+      if (state.replaced) this.journal.restoreConfig('replaced');
+      // As if this run had not been: the upgrade can still be continued, or rolled back.
+      if (state.previous) this.journal.write(state.previous);
+      else this.journal.clear();
+    } catch (err) {
+      throw new RollbackError(`rollback failed: ${Rollback.#message(cause)}. Putting the code back failed too: ${Rollback.#message(err)}. No data was changed. Every service is stopped; after fixing the cause run the same command again.`, { cause });
+    }
+    const up = await this.stack.up({ splitWorkers: state.splitWorkers });
+    throw new RollbackError(`rollback failed, no data was changed: ${Rollback.#message(cause)}. The newer release is in place again${up.ok ? ' and every service is ready' : ', but not every service is ready; inspect "pm2 logs <id>"'}.`, { cause });
+  }
+
+  /**
+   * Where every repository goes, after checking that it can: nothing is changed here.
+   * @param {Record<string, string>} wanted @param {any} manifest
+   */
+  async #plan(wanted, manifest) {
+    const versions = [...new Set(manifest.entries.map((/** @type {any} */ e) => e.packageVersion))];
+    const inSnapshot = new Set(manifest.entries.map((/** @type {any} */ e) => e.service));
+    /** @type {{ id: string, from: string, to: string }[]} */ const plan = [];
+    /** @type {string[]} */ const problems = [];
+    for (const id of [...this.repositories.map((r) => r.id), 'atc-stack']) {
+      const from = await this.checkouts.head(id);
+      const changes = await this.checkouts.changes(id);
+      if (changes.length) { problems.push(`${id} has uncommitted changes: ${changes.join(', ')}`); continue; }
+      let to = wanted[id];
+      if (to === undefined && versions.length === 1) {
+        const tag = `refs/tags/v${versions[0]}`;
+        if (!await this.checkouts.has(id, tag)) await this.checkouts.fetch(id).catch(() => {});
+        if (await this.checkouts.has(id, tag)) to = await this.checkouts.git(id, ['rev-parse', `${tag}^{commit}`]);
+      }
+      if (to === undefined && !inSnapshot.has(id) && !['atc-service-core', 'atc-stack'].includes(id)) {
+        this.log(`${id}: the snapshot knows nothing of it, so it was added later; it stays as it is and the older stack does not start it`);
+        continue;
+      }
+      if (to === undefined) { problems.push(`${id}: neither the snapshot nor a release tag says which commit it was on`); continue; }
+      if (!await this.checkouts.has(id, to)) await this.checkouts.fetch(id).catch(() => {});
+      if (!await this.checkouts.has(id, to)) { problems.push(`${id} does not have commit ${to.slice(0, 12)}, also after a fetch`); continue; }
+      plan.push({ id, from, to });
+    }
+    if (problems.length) throw new RollbackError(`rollback refused, nothing was changed: ${problems.join('; ')}`);
+    return plan;
+  }
+
+  /** @param {import('./upgrade-journal.js').JournalState} state @param {{ id: string, from: string, to: string }} p */
+  async #move(state, p) {
+    if (state.done.includes(p.id) || state.from[p.id] === p.to) return;
+    this.log(`${p.id}: checkout ${p.to.slice(0, 12)} and npm ci`);
+    if (p.from !== p.to) await this.checkouts.detach(p.id, p.to);
+    await this.#install(p.id);
+    state.done.push(p.id);
+    this.journal.write(state);
+  }
+
+  /** Dependencies, and for the console the build it is served from. @param {string} id */
+  async #install(id) {
+    await this.checkouts.install(id);
+    if (id === 'atc-console') await this.checkouts.run(id, ['npm', 'run', 'build']);
+  }
+
+  /** @param {string} id @param {string} commit */
+  async #mainIsAt(id, commit) {
+    const main = await this.exec(this.checkouts.dir(id), ['git', 'rev-parse', '--verify', '-q', 'refs/heads/main'], { stdio: 'pipe' });
+    return main.code === 0 && main.out.trim() === commit;
+  }
+
+  /** @param {unknown} err */
+  static #message(err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}

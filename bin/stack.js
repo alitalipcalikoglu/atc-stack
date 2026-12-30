@@ -2,6 +2,7 @@
 import './../src/quiet.js';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Rollback } from '../src/rollback.js';
 import { SERVICES } from '../src/manifest.js';
 import { Compose } from '../src/compose.js';
 import { Deps } from '../src/deps.js';
@@ -27,7 +28,8 @@ export const COMMANDS = [
   ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions, clock skew'],
   ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public | --local]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
   ['backup [--dir <snapshot dir>] [--keep <n>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>); --keep prunes older timestamped snapshots'],
-  ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore, start, wait for /ready'],
+  ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore the data, start what ran, wait for /ready; the code stays'],
+  ['rollback <snapshot dir> [--dry-run]', 'back to the release the snapshot was taken on: code, configuration and data; undoes an upgrade'],
   ['maintenance <service>', 'one-shot maintenance run; today: media only'],
   ['keys [list] | keys rotate <issuer> <holder> [--expires <date>|none] | keys rotate <issuer> --all', 'who may call what (no secrets); replace a key\'s secret on both sides, set or clear its expiry'],
   ['mcp:config [--read-only | --full] [--print]', 'MCP keys, mcp.env and .mcp.json'],
@@ -137,6 +139,10 @@ export class Cli {
         console.log(`\nrestored: ${r.restored.join(', ') || 'none'}`);
         if (r.skipped.length) console.log(`skipped (not in snapshot): ${r.skipped.join(', ')}`);
         return 0;
+      }
+      case 'rollback': {
+        if (!positional[0]) { console.error('usage: atc-stack rollback <snapshot dir> [--dry-run] [--root dir]'); return 2; }
+        return (await new Rollback({ root, stackDir, stack }).run(positional[0], { dryRun: flags['dry-run'] === true })).code;
       }
       case 'doctor': {
         const doctor = new Doctor({ root, stackDir });

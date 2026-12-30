@@ -50,6 +50,7 @@ function harness(name, { dirty, heads = {}, notAncestor, upOk = true, manifestOn
     backup: async () => { stackCalls.push('backup'); return { dir: join(root, 'backups', 'snap') }; },
     setup: async (/** @type {any} */ o) => { stackCalls.push(`setup ${JSON.stringify(o)}`); },
     up: async (/** @type {any} */ o) => { stackCalls.push(`up ${JSON.stringify(o)}`); return upOk ? { ok: true, failed: [], rows: [] } : { ok: false, failed: ['atc-geo'], rows: [{ id: 'atc-geo', url: '', ok: false }] }; },
+    splitRunning: async () => false,
     matrix: async () => { stackCalls.push('matrix'); return []; },
   });
   const upgrade = new Upgrade({ root, stackDir, stack, exec, log: (l) => lines.push(l), repositories: REPOS, reexec: async (argv) => { reexecs.push(argv); return 0; } });
@@ -119,13 +120,13 @@ test('phase 2: reads the manifest the new checkout ships, fast-forwards every re
 
 test('phase 2 stops when up reports a service down and names the snapshot to restore', async () => {
   const h = harness('phase2-down', { manifestOnDisk: true, upOk: false });
-  await assert.rejects(h.upgrade.run({ continue: true, backupDir: '/b/snap' }), /upgrade stopped: not started: atc-geo.*stack restore \/b\/snap/);
+  await assert.rejects(h.upgrade.run({ continue: true, backupDir: '/b/snap' }), /upgrade stopped: not started: atc-geo.*npm run rollback -- \/b\/snap/);
   assert.equal(h.stackCalls.includes('matrix'), false);
 });
 
-test('phase 2: a proxy count setup cannot derive stops the upgrade and says how to finish it', async () => {
+test('phase 2: a proxy list setup cannot derive stops the upgrade and says how to finish it', async () => {
   const h = harness('phase2-hops', { manifestOnDisk: true });
   h.stack.setup = async () => { throw new TrustedProxiesError('In atc-gateway/.env set TRUSTED_PROXIES.'); };
   await assert.rejects(h.upgrade.run({ continue: true, host: '10.0.0.5', local: false, backupDir: '/b/snap' }),
-    /atc-gateway\/\.env.*npm run setup -- --host 10\.0\.0\.5 --public.*npm run up.*stack restore \/b\/snap/s);
+    /atc-gateway\/\.env.*npm run upgrade -- --host 10\.0\.0\.5 --public.*npm run rollback -- \/b\/snap/s);
 });

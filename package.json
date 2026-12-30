@@ -26,6 +26,7 @@
     "upgrade": "node bin/stack.js upgrade",
     "backup": "node bin/stack.js backup",
     "restore": "node bin/stack.js restore",
+    "rollback": "node bin/stack.js rollback",
     "compose": "node bin/stack.js compose",
     "mcp:config": "node bin/stack.js mcp:config",
     "keys": "node bin/stack.js keys",

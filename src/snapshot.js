@@ -204,10 +204,10 @@ export class Snapshot {
   }
 
   /**
-   * @param {{ dir?: string }} [o]
-   * @returns {Promise<{ dir: string, manifest: { manifestVersion: number, createdAt: string, entries: any[] } }>}
+   * @param {{ dir?: string, code?: Record<string, string> }} [o] `code`: the commit of every repository, recorded for a rollback.
+   * @returns {Promise<{ dir: string, manifest: { manifestVersion: number, createdAt: string, code?: Record<string, string>, entries: any[] } }>}
    */
-  async create({ dir } = {}) {
+  async create({ dir, code = {} } = {}) {
     const dest = resolve(dir || join(this.root, 'backups', Snapshot.#timestamp()));
     // Only an empty or new directory: this run then owns every file in it, and nothing that was
     // there before can be overwritten, removed or picked up into the snapshot.
@@ -249,7 +249,7 @@ export class Snapshot {
         this.log(`${id}: ${label}`);
       }
     }
-    const manifest = { manifestVersion: entries.some((e) => e.external) ? 2 : 1, createdAt: new Date().toISOString(), entries };
+    const manifest = { manifestVersion: entries.some((e) => e.external) ? 2 : 1, createdAt: new Date().toISOString(), ...(Object.keys(code).length ? { code } : {}), entries };
     writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
     return { dir: dest, manifest };
   }
@@ -286,37 +286,7 @@ export class Snapshot {
    */
   async restore(snapshotDir, { services } = {}) {
     const dir = resolve(snapshotDir);
-    const manifest = Snapshot.#loadManifest(dir);
-    const wanted = services ?? [...new Set(manifest.entries.map((/** @type {any} */ e) => e.service))];
-    for (const id of wanted) if (!ALL_SERVICES.includes(id)) throw new Error(`unknown service "${id}"`);
-
-    // Validate everything before touching anything: files present and hash-correct, symlink-free,
-    // paths that stay inside the snapshot and inside the target service folder, and every database
-    // opens cleanly (including the forward-version guard) from a staged copy.
-    /** @type {any[]} */
-    const plan = [];
-    const snapshotRoot = Snapshot.#realPath(dir);
-    /** @type {Set<string>} */
-    const targets = new Set();
-    for (const entry of manifest.entries) {
-      if (!wanted.includes(entry.service)) continue;
-      const label = `${entry.service}/${entry.path}`;
-      const serviceDir = join(this.root, entry.service);
-      const src = Snapshot.#assertInside(dir, join(dir, entry.service, entry.path));
-      if (!existsSync(src)) throw new Error(`${label}: missing from snapshot (incomplete backup)`);
-      if (!Snapshot.#realPath(src).startsWith(snapshotRoot + sep)) throw new Error(`${label}: escapes ${dir}`);
-      const actualHash = entry.kind === 'dir' ? Snapshot.#hashDir(src) : Snapshot.#hashFile(src);
-      if (actualHash !== entry.sha256) throw new Error(`${label}: checksum mismatch (corrupt backup)`);
-      Snapshot.#assertNoSymlinks(src);
-      const target = this.#target(entry, serviceDir);
-      const real = Snapshot.#realPath(target);
-      if (targets.has(real)) throw new Error(`${label}: ${target} is also the target of another entry`);
-      targets.add(real);
-      if (pathInside(snapshotRoot, real) || pathInside(real, snapshotRoot)) throw new Error(`${label}: target ${target} overlaps the snapshot directory`);
-      const st = statSync(target, { throwIfNoEntry: false });
-      if (st && (entry.kind === 'dir' ? !st.isDirectory() : !st.isFile())) throw new Error(`${label}: ${target} is not a ${entry.kind === 'dir' ? 'directory' : 'file'}`);
-      plan.push({ entry, src, target, serviceDir, label });
-    }
+    const { plan, wanted } = this.#plan(dir, services);
     for (const { entry, src, serviceDir } of plan) {
       if (entry.kind !== 'db') continue;
       await this.#validateStagedDb(serviceDir, src, entry);
@@ -350,6 +320,82 @@ export class Snapshot {
     }
 
     return { outcome: 'restored', restored: applied.map(({ item }) => item.label), failed: null, rolledBack: [], rollbackFailed: [], skipped, runId };
+  }
+
+  /**
+   * Check a snapshot without touching anything: the manifest, every file and its checksum, and where
+   * each entry would go. Opening the databases with the services' own code is left to `restore`.
+   * @param {string} snapshotDir
+   * @returns {any} the manifest
+   */
+  check(snapshotDir) {
+    return this.#plan(resolve(snapshotDir)).manifest;
+  }
+
+  /**
+   * Fit the databases on disk to the code on disk, before a service of an older release starts. Every
+   * database of the snapshot was opened with that code; one the snapshot does not have was created
+   * later, so a schema this code does not know is moved aside, as the service finds it on a first start.
+   * @param {any} manifest
+   * @returns {Promise<{ moved: string[], unfit: string[] }>} `unfit`: databases of the snapshot this code cannot open; no service may start.
+   */
+  async fitToCode(manifest) {
+    /** @type {string[]} */ const moved = [];
+    /** @type {string[]} */ const unfit = [];
+    const runId = Snapshot.#timestamp();
+    for (const id of DB_SERVICES) {
+      const dir = join(this.root, id);
+      if (!existsSync(join(dir, 'src', 'db.js'))) continue;
+      const { live } = locate(id, dir, 'DB_PATH');
+      if (!existsSync(live)) continue;
+      const db = new DatabaseSync(live, { readOnly: true });
+      const { user_version: version } = /** @type {{ user_version: number }} */ (db.prepare('PRAGMA user_version').get());
+      db.close();
+      const { Database } = await import(pathToFileURL(join(dir, 'src/db.js')).href);
+      const known = Database.MIGRATIONS.length;
+      if (version <= known) continue;
+      const what = `${id}: ${live} has schema ${version}, this release knows ${known}`;
+      if (manifest.entries.some((/** @type {any} */ e) => e.service === id && e.kind === 'db')) { unfit.push(what); continue; }
+      this.#moveAside(live, runId, true);
+      moved.push(`${what}; it is newer than the snapshot and was moved to ${live}.before-restore-${runId}`);
+    }
+    return { moved, unfit };
+  }
+
+  /** @param {string} dir @param {string[]} [services] */
+  #plan(dir, services) {
+    const manifest = Snapshot.#loadManifest(dir);
+    const wanted = services ?? [...new Set(manifest.entries.map((/** @type {any} */ e) => e.service))];
+    for (const id of wanted) if (!ALL_SERVICES.includes(id)) throw new Error(`unknown service "${id}"`);
+
+    // Validate everything before touching anything: files present and hash-correct, symlink-free,
+    // paths that stay inside the snapshot and inside the target service folder, and every database
+    // opens cleanly (including the forward-version guard) from a staged copy (`restore`).
+    /** @type {any[]} */
+    const plan = [];
+    const snapshotRoot = Snapshot.#realPath(dir);
+    /** @type {Set<string>} */
+    const targets = new Set();
+    for (const entry of manifest.entries) {
+      if (!wanted.includes(entry.service)) continue;
+      const label = `${entry.service}/${entry.path}`;
+      const serviceDir = join(this.root, entry.service);
+      const src = Snapshot.#assertInside(dir, join(dir, entry.service, entry.path));
+      if (!existsSync(src)) throw new Error(`${label}: missing from snapshot (incomplete backup)`);
+      if (!Snapshot.#realPath(src).startsWith(snapshotRoot + sep)) throw new Error(`${label}: escapes ${dir}`);
+      const actualHash = entry.kind === 'dir' ? Snapshot.#hashDir(src) : Snapshot.#hashFile(src);
+      if (actualHash !== entry.sha256) throw new Error(`${label}: checksum mismatch (corrupt backup)`);
+      Snapshot.#assertNoSymlinks(src);
+      const target = this.#target(entry, serviceDir);
+      const real = Snapshot.#realPath(target);
+      if (targets.has(real)) throw new Error(`${label}: ${target} is also the target of another entry`);
+      targets.add(real);
+      if (pathInside(snapshotRoot, real) || pathInside(real, snapshotRoot)) throw new Error(`${label}: target ${target} overlaps the snapshot directory`);
+      const st = statSync(target, { throwIfNoEntry: false });
+      if (st && (entry.kind === 'dir' ? !st.isDirectory() : !st.isFile())) throw new Error(`${label}: ${target} is not a ${entry.kind === 'dir' ? 'directory' : 'file'}`);
+      plan.push({ entry, src, target, serviceDir, label });
+    }
+    return { manifest, plan, wanted };
   }
 
   /**

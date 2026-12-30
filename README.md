@@ -128,7 +128,8 @@ Backup and restore:
 ```bash
 npm run backup                                   # snapshot every service's database and other state
 npm run backup -- --keep 14                      # the same, then delete the oldest timestamped snapshots so 14 remain
-npm run restore -- backups/<timestamp>            # stop, check the ports are closed, restore, start, wait for /ready
+npm run restore -- ../backups/<timestamp>         # stop, check the ports are closed, restore the data, start what ran, wait for /ready
+npm run rollback -- ../backups/<timestamp>        # back to the release the snapshot was taken on: code, configuration and data
 ```
 
 A scheduled backup is one cron line on the host (`backup` is safe against a live stack and prunes
@@ -139,7 +140,8 @@ only the snapshots it named itself under `backups/`, never an explicit `--dir`):
 ```
 
 See [docs/UPGRADE.md](docs/UPGRADE.md) for what's covered, restore's validation and atomicity, and
-rollback after a bad upgrade.
+rollback after a bad upgrade. `restore` keeps the code, so a snapshot of an older release is migrated when its service
+starts; `rollback` is the way back to that release. Both exit 1 when a service does not come back.
 
 Host checks and upgrades:
 
@@ -152,13 +154,19 @@ npm run upgrade -- --ref main                    # the same against the current 
 
 `doctor` is read-only; its clock check reads the HTTP `Date` header of every running service and warns
 above 2 s of difference from this host (on one host that is a wrong container or VM clock). `upgrade` refuses before taking the snapshot when any repository is dirty,
-off `main`, on another remote, or ahead of the target (fast-forward only; nothing is ever reset or
-stashed). It runs in two phases because the stack checkout is one of the repositories it moves:
-the old code verifies, backs up and fast-forwards its own checkout, then re-executes
+on a branch other than `main`, on another remote, or ahead of the target (nothing is ever reset or
+stashed). A repository on `main` is fast-forwarded; a detached one, as `install:all` leaves a release install, is checked out
+(detached) at the new release. `--ref main` follows branches and needs `main` everywhere. It runs in two phases because the stack checkout is one of the repositories it moves:
+the old code verifies, backs up and moves its own checkout, then re-executes
 `bin/stack.js upgrade --continue` from the new code, which moves the other repositories to the
 commits the new supported manifest records, runs `npm ci` in each, then `setup`, `up` and the
 version matrix. The installation keeps its host and mode (`--host`, `--public` and `--local` change them, as in `setup`).
-When `up` reports a service down the upgrade stops and names the snapshot to `restore`.
+The services start in the topology they ran in (combined or `--split-workers`).
+
+An upgrade that stops on an error or is interrupted is continued by running it again: `<root>/.atc-upgrade` remembers the
+snapshot, what was moved and the generated configuration files as they were (it holds secrets: 0700, files 0600; the next
+upgrade replaces it). Or go back with `npm run rollback -- <snapshot dir>`, which every message names. `rollback --dry-run`
+prints which repository goes to which commit.
 
 Operator maintenance (post-production Phase 4 — today: media only):
 
@@ -414,7 +422,10 @@ kept in `.release/v<version>.json` (untracked), so a failed step can simply be r
 | `Stack` | `src/stack.js` | `setup`, `up`, `down`, `dev`, `status`, `matrix`, `backup`, `restore`, `maintenance`, first admin |
 | `Snapshot` | `src/snapshot.js` | Whole-workspace backup creation and validated restore |
 | `Doctor` | `src/doctor.js` | `doctor`: read-only host and workspace checks with ok/warn/fail per line |
-| `Upgrade` | `src/upgrade.js` | `upgrade`: two-phase fast-forward of every repository to the supported release, then setup, up, matrix |
+| `Upgrade` | `src/upgrade.js` | `upgrade`: two-phase move of every repository to the supported release, then setup, up, matrix |
+| `Rollback` | `src/rollback.js` | `rollback`: old code, configuration and data together, started by the old stack |
+| `UpgradeJournal` | `src/upgrade-journal.js` | What `upgrade` and `rollback` remember between runs (`<root>/.atc-upgrade`) |
+| `Checkouts` | `src/checkouts.js` | The workspace's repositories as git checkouts |
 | `Release` | `src/release.js` | `release:prepare`, `release:verify`, `release:publish` |
 | `McpConfig` | `src/mcp-config.js` | `atc-mcp` keys per service, `mcp.env`, `.mcp.json` |
 | `Compose`, `ComposeContext` | `src/compose.js` | `compose`: docker-compose.yml, env files and config for containers |

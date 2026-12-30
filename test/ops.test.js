@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -96,7 +97,8 @@ test('restore: refuses while an affected port is still open, restarts what it st
   const snapshot = join(root, 'backups', 'snap');
   mkdirSync(snapshot, { recursive: true });
   writeFileSync(join(snapshot, 'manifest.json'), JSON.stringify({ manifestVersion: 1, entries: [{ service: 'atc-geo', kind: 'db', path: 'data/geo.db' }, { service: 'atc-notify', kind: 'db', path: 'data/notify.db' }] }));
-  const { stack, calls } = harness({ busy: [3012] });
+  const running = ['atc-geo', 'atc-notify-api', 'atc-notify-worker'];
+  const { stack, calls } = harness({ busy: [3012], managed: [...running, 'someone-elses-app'] });
   const origin = Stack.PORT_CLOSE_WAIT_MS;
   Stack.PORT_CLOSE_WAIT_MS = 300;
   try {
@@ -105,8 +107,66 @@ test('restore: refuses while an affected port is still open, restarts what it st
     Stack.PORT_CLOSE_WAIT_MS = origin;
   }
   const stops = calls.filter((a) => a[1] === 'stop').map((a) => a[2]);
-  assert.deepEqual(stops, ['atc-geo', 'atc-notify', 'atc-notify-api', 'atc-notify-worker'], 'both topologies of a split-capable service are stopped');
+  assert.deepEqual(stops, running, 'the topology that runs is stopped');
   assert.deepEqual(calls.filter((a) => a[1] === 'start').map((a) => a[2]), stops, 'everything stopped is started again before the refusal is reported');
+});
+
+/** A snapshot of routes.json alone: restoring it needs no service code. @param {string} name @param {object} [entry] */
+function routesSnapshot(name, entry = {}) {
+  const dir = join(root, 'backups', name);
+  mkdirSync(join(dir, 'atc-gateway'), { recursive: true });
+  writeFileSync(join(dir, 'atc-gateway', 'routes.json'), '{"restored":true}');
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ manifestVersion: 1, entries: [{ service: 'atc-gateway', kind: 'file', path: 'routes.json', setting: 'ROUTES_FILE', packageVersion: '1.0.0', sha256: createHash('sha256').update('{"restored":true}').digest('hex'), ...entry }] }));
+  return dir;
+}
+
+test('restore: starts exactly what ran, in its topology, and fails when a service does not come back', async () => {
+  const dir = routesSnapshot('routes');
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  // Two more services, as directories of the same snapshot.
+  for (const [id, path] of [['atc-notify', 'templates'], ['atc-geo', 'extra']]) {
+    mkdirSync(join(dir, id), { recursive: true });
+    writeFileSync(join(dir, id, path), 'x');
+    manifest.entries.push({ service: id, kind: 'file', path, sha256: createHash('sha256').update('x').digest('hex') });
+  }
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
+  const managed = ['atc-gateway', 'atc-notify-api', 'atc-notify-worker'];
+  const starts = (/** @type {string[][]} */ calls) => calls.filter((a) => a[1] === 'start').map((a) => a[2]);
+
+  const split = harness({ managed });
+  await split.stack.restore(dir);
+  assert.deepEqual(starts(split.calls), managed);
+  assert.ok(split.lines.some((l) => /not started, because PM2 was not running them: atc-geo/.test(l)));
+
+  const slow = harness({ managed, ready: (id) => id !== 'atc-notify' });
+  const wait = Stack.READY_TIMEOUT_MS;
+  Stack.READY_TIMEOUT_MS = 300;
+  try {
+    await assert.rejects(slow.stack.restore(dir), /the data is restored from .*, but not ready: atc-notify/);
+  } finally { Stack.READY_TIMEOUT_MS = wait; }
+
+  const exec = split.stack.exec;
+  split.calls.length = 0;
+  split.stack.exec = async (cwd, argv, o) => (argv[1] === 'start' && argv[2] === 'atc-notify-worker' ? { code: 1, out: '' } : exec(cwd, argv, o));
+  await assert.rejects(split.stack.restore(dir), /PM2 could not start atc-notify-worker/);
+  split.stack.exec = async (cwd, argv, o) => (argv[1] === 'jlist' ? { code: 0, out: 'PM2 is broken' } : exec(cwd, argv, o));
+  split.calls.length = 0;
+  await assert.rejects(split.stack.restore(dir), /nothing was changed: PM2 does not say/);
+  assert.ok(!split.calls.some((a) => a[1] === 'stop'));
+  split.stack.exec = async (cwd, argv, o) => (argv[1] === 'jlist' ? { code: 0, out: JSON.stringify([{ name: 'atc-gateway', pm2_env: { status: 'stopped' } }, { name: 'atc-geo', pm2_env: { status: 'online' } }]) } : exec(cwd, argv, o));
+  split.calls.length = 0;
+  await split.stack.restore(dir);
+  assert.deepEqual(starts(split.calls), ['atc-geo'], 'what the operator had stopped stays stopped');
+});
+
+test('restore: a snapshot the validation refuses leaves the services running, and one of another release names rollback', async () => {
+  const { stack, calls, lines } = harness({ managed: ['atc-gateway'] });
+  await assert.rejects(stack.restore(routesSnapshot('damaged', { sha256: '00' })), /restore refused, nothing was changed: .*checksum mismatch/);
+  assert.deepEqual(calls.filter((a) => a[1] === 'start').map((a) => a[2]), ['atc-gateway']);
+  mkdirSync(join(root, 'atc-gateway'), { recursive: true });
+  writeFileSync(join(root, 'atc-gateway', 'package.json'), '{"version":"2.0.0"}');
+  try { await stack.restore(routesSnapshot('older')); } finally { rmSync(join(root, 'atc-gateway', 'package.json')); }
+  assert.ok(lines.some((l) => /another release \(1\.0\.0\).*npm run rollback/.test(l)));
 });
 
 test('portOpen: a listening socket is open, a closed port is not', async () => {

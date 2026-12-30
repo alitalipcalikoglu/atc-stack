@@ -98,8 +98,13 @@ schedule (see the README); `backup` is safe against a live stack, so no service 
 stop/start and a readiness wait; the validation and apply/rollback logic below is entirely inside
 `Snapshot#restore`.
 
-Before the snapshot is opened, every affected service is stopped under PM2 (its combined app and,
-for notify, scheduler and webhook-out, the `-api`/`-worker` pair as well) and the stack then
+`restore` changes data, not code: a snapshot of an older release is migrated again when its service
+starts. To go back to that release use `stack rollback <snapshot-dir>` ([UPGRADE.md](UPGRADE.md), "Rollback
+decision"). A snapshot records the commit of every repository (`code` in the manifest) for it.
+
+Before the snapshot is opened, every affected app PM2 runs is stopped (the combined app, or for
+notify, scheduler and webhook-out the `-api`/`-worker` pair, whichever is running; restore refuses
+when `pm2 jlist` cannot tell) and the stack then
 connects to each service's port for up to `Stack.PORT_CLOSE_WAIT_MS` (5 s). A port that stays open
 means a process the stack did not stop still holds the database (another PM2 home, a foreground
 `npm run dev`, a foreign process): restore refuses with "restore refused, nothing was changed",
@@ -161,7 +166,9 @@ what `restore()` already did for every other multi-entry service (media's db + o
 **Outcomes — the real three strings the code produces** (`RestoreResult.outcome`, matching the plan's naming exactly):
 
 - **`restored`** — every requested item now holds the snapshot's content. `Stack#restore` then
-  `pm2 start`s every affected service and waits up to 20s for `/ready`.
+  starts exactly the apps it had stopped and waits up to `Stack.READY_TIMEOUT_MS` (60 s) for `/ready`.
+  An app that does not start or a service that is not ready is an error (exit 1) although the data
+  is restored. Services PM2 was not running are named, not started.
 - **`rolled_back`** — prepare or apply failed on one item, but every item touched so far (including
   the failed one) was successfully reverted to its pre-restore state from its own aside copy
   (`#abortPrepare` for a prepare-phase failure, `#rollbackApplied` for an apply-phase failure —

@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Cli } from '../../bin/stack.js';
 import { SERVICES } from '../../src/manifest.js';
 import { REPOSITORIES } from '../../src/repository-catalog.js';
+import { Rollback } from '../../src/rollback.js';
 import { Upgrade } from '../../src/upgrade.js';
 import { WorkspaceFixture } from './workspace.js';
 
@@ -37,7 +39,7 @@ export class GitWorkspace {
     for (const id of this.ids) {
       const dir = this.dir(id);
       if (id === 'atc-service-core' || id === 'atc-stack') writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}');
-      writeFileSync(join(dir, '.gitignore'), IGNORED);
+      writeFileSync(join(dir, '.gitignore'), id === 'atc-geo' ? IGNORED.replace('\nsrc\n', '\n') : IGNORED);
       this.git(id, 'init', '-q', '-b', 'main');
     }
     for (const version of ['1.0.0', '1.1.0']) for (const id of this.ids) this.#release(id, version);
@@ -83,6 +85,10 @@ export class GitWorkspace {
       writeFileSync(join(dir, 'supported.json'), JSON.stringify({ schemaVersion: 1, release: version }));
       writeFileSync(join(dir, `v${version}.json`), JSON.stringify({ schemaVersion: 1, release: version, repositories: Object.fromEntries(REPOSITORIES.map((r) => [r.id, { tag: `v${version}`, commit: this.commits[version][r.id] }])) }));
     }
+    if (id === 'atc-geo') {
+      mkdirSync(join(this.dir(id), 'src'), { recursive: true });
+      writeFileSync(join(this.dir(id), 'src', 'db.js'), GitWorkspace.#database(version === '1.0.0' ? 1 : 2));
+    }
     appendFileSync(join(this.dir(id), 'CHANGES'), `${version}\n`);
     this.git(id, 'add', '-A');
     this.git(id, 'commit', '-q', '-m', `release ${version}`);
@@ -90,10 +96,43 @@ export class GitWorkspace {
     this.commits[version][id] = this.git(id, 'rev-parse', 'HEAD');
   }
 
+  /** The one service with a database of its own code: schema 1 in the old release, 2 in the new one. @param {number} schema */
+  static #database(schema) {
+    return `import { DatabaseSync } from 'node:sqlite';
+export class Database {
+  static MIGRATIONS = Array(${schema}).fill('');
+  constructor(path) {
+    this.raw = new DatabaseSync(path);
+    const { user_version: v } = this.raw.prepare('PRAGMA user_version').get();
+    if (v > ${schema}) throw new Error('schema ' + v + ' is newer than this build supports (${schema})');
+    this.raw.exec('CREATE TABLE IF NOT EXISTS notes (text TEXT); PRAGMA user_version = ${schema}');
+  }
+  ping() {}
+  prepare(sql) { return this.raw.prepare(sql); }
+  close() { this.raw.close(); }
+}
+`;
+  }
+
+  /** Read or change atc-geo's database without its code. @template T @param {(db: DatabaseSync) => T} use @returns {T} */
+  geo(use) {
+    mkdirSync(join(this.root, 'atc-geo', 'data'), { recursive: true });
+    const db = new DatabaseSync(join(this.root, 'atc-geo', 'data', 'geo.db'));
+    try { return use(db); } finally { db.close(); }
+  }
+
   heads() { return Object.fromEntries(this.ids.map((id) => [id, this.git(id, 'rev-parse', 'HEAD')])); }
 
   /** Every service's `.env`, by id. */
   envs() { return Object.fromEntries(SERVICES.map((s) => [s.id, readFileSync(join(this.root, s.id, '.env'), 'utf8')])); }
+
+  /** Run `rollback <dir>`; what it starts from the old checkout is recorded. @param {string} dir @param {{ dryRun?: boolean }} [o] */
+  rollback(dir, o) {
+    return new Rollback({
+      root: this.root, stackDir: this.stackDir, stack: this.stack, exec: this.exec, log: (l) => this.lines.push(l),
+      repositories: REPOSITORIES, reexec: async (next) => { this.reexecs.push(next); return 0; },
+    }).run(dir, o);
+  }
 
   /** Run the command line `upgrade …`; the second process is another run through the same command line. @param {string[]} argv @returns {Promise<number>} */
   async upgrade(argv = []) {

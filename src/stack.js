@@ -9,12 +9,14 @@ import { EnvFile } from './env-file.js';
 import { EnvKnobs } from './env-knobs.js';
 import { runMaintenance } from './media-maintenance.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
+import { Checkouts } from './checkouts.js';
 import { InstallMode } from './install-mode.js';
 import { SetupContext } from './setup-context.js';
 import { TrustedProxies } from './trusted-proxies.js';
 import { Snapshot } from './snapshot.js';
 import { Installer } from './installer.js';
 import { McpConfig } from './mcp-config.js';
+import { REPOSITORIES } from './repository-catalog.js';
 import { KeyRotation } from './key-rotation.js';
 import { SecretFile } from './secret-file.js';
 import { RouteRules } from './gateway-routes.js';
@@ -164,7 +166,7 @@ export class Stack {
       if (!s.splitWorkers) continue;
       for (const name of splitWorkers ? [s.id] : [`${s.id}-api`, `${s.id}-worker`]) await this.#run(this.root, ['pm2', 'delete', name, '--silent']).catch(() => {});
     }
-    const managed = await this.#pm2Names();
+    const managed = new Set(await this.managedApps() ?? []);
     /** @type {string[]} */ const failed = [];
     for (const s of SERVICES) {
       const dir = join(this.root, s.id);
@@ -570,7 +572,7 @@ export class Stack {
    */
   async backup({ dir, keep } = {}) {
     const snapshot = new Snapshot({ root: this.root, exec: this.exec, log: this.log });
-    const { dir: written, manifest } = await snapshot.create({ dir });
+    const { dir: written, manifest } = await snapshot.create({ dir, code: await this.#commits() });
     this.log(`backup written to ${written} (${manifest.entries.length} items)`);
     /** @type {string[]} */ const pruned = [];
     if (keep !== undefined && dir === undefined) {
@@ -589,10 +591,31 @@ export class Stack {
   }
 
   /**
+   * The commit every repository is on, for `rollback`. A repository with local changes is left out:
+   * no commit describes its code.
+   * @returns {Promise<Record<string, string>>}
+   */
+  async #commits() {
+    const checkouts = new Checkouts({ root: this.root, stackDir: this.stackDir, exec: this.exec });
+    /** @type {Record<string, string>} */ const out = {};
+    for (const { id } of [...REPOSITORIES, { id: 'atc-stack' }]) {
+      if (!existsSync(join(checkouts.dir(id), '.git'))) continue;
+      const clean = await checkouts.changes(id).then((c) => c.length === 0, () => false);
+      const head = clean ? await checkouts.head(id).catch(() => '') : '';
+      if (/^[0-9a-f]{40}$/.test(head)) out[id] = head;
+      else this.log(`${id}: uncommitted changes, so the snapshot does not record its commit; a rollback to it looks for the release tag`);
+    }
+    return out;
+  }
+
+  /**
    * Restore a snapshot written by {@link backup}. Stops the affected services under PM2, restores
    * their files (validated before anything is touched, and reverted as a whole if any item fails
-   * partway — see {@link Snapshot.restore}), then:
-   * - `restored`: starts every affected service on the new snapshot and waits for `/ready`.
+   * partway — see {@link Snapshot.restore}), then starts exactly the PM2 apps it stopped, in the
+   * topology they had. The code stays, so a service migrates an older snapshot when it starts; the way
+   * back to an older release is `rollback`. An app that does not start, or a service that is not ready
+   * in time, is an error, also when the data was restored.
+   * - `restored`: starts the affected apps on the new snapshot and waits for `/ready`.
    * - `rolled_back`: the restore failed but every item is confirmed back at its original state —
    *   starts every affected service on that original state (safe: it's what was running before this
    *   call) and throws, so the caller still sees this as a failed restore.
@@ -607,19 +630,42 @@ export class Stack {
     await this.#requirePm2();
     const snapshot = new Snapshot({ root: this.root, exec: this.exec, log: this.log });
     const services = service ? [service] : undefined;
-    const manifest = /** @type {{ entries: { service: string }[] }} */ (JSON.parse(readFileSync(join(resolve(dir), 'manifest.json'), 'utf8')));
+    const manifest = /** @type {{ entries: { service: string, packageVersion?: string }[] }} */ (JSON.parse(readFileSync(join(resolve(dir), 'manifest.json'), 'utf8')));
     const ids = services ?? [...new Set(manifest.entries.map((e) => e.service))];
+    const older = manifest.entries.filter((e) => ids.includes(e.service) && existsSync(join(this.root, e.service, 'package.json')) && e.packageVersion !== undefined && e.packageVersion !== JSON.parse(readFileSync(join(this.root, e.service, 'package.json'), 'utf8')).version);
+    if (older.length) this.log(`the snapshot is from another release (${[...new Set(older.map((e) => e.packageVersion))].join(', ')}); restore keeps the code, so the services migrate it when they start. To go back to that release run "npm run rollback -- ${resolve(dir)}" instead`);
     const names = (/** @type {string} */ id) => (SetupContext.service(id).splitWorkers ? [id, `${id}-api`, `${id}-worker`] : [id]);
-    for (const id of ids) for (const name of names(id)) { this.log(`${name}: pm2 stop`); await this.#run(this.root, ['pm2', 'stop', name, '--silent']).catch(() => {}); }
+    const managed = await this.managedApps({ running: true });
+    if (!managed) throw new Error('restore refused, nothing was changed: PM2 does not say which apps it manages ("pm2 jlist"), so the stopped ones could not be started again');
+    const apps = ids.flatMap((id) => names(id).filter((name) => managed.includes(name)).map((name) => ({ id, name })));
+    const start = async () => {
+      /** @type {string[]} */ const failed = [];
+      for (const { name } of apps) {
+        this.log(`${name}: pm2 start`);
+        await this.#run(this.root, ['pm2', 'start', name, '--silent']).catch(() => failed.push(name));
+      }
+      const rows = apps.length ? await this.waitReady(Stack.READY_TIMEOUT_MS, [...new Set(apps.map((a) => a.id))]) : [];
+      for (const r of rows) this.log(`${r.id.padEnd(Stack.ID_WIDTH)} ${r.ok ? 'ready' : 'NOT READY'}  ${r.url}`);
+      const notReady = rows.filter((r) => !r.ok).map((r) => r.id);
+      return [failed.length ? `PM2 could not start ${failed.join(', ')}` : '', notReady.length ? `not ready: ${notReady.join(', ')}` : ''].filter(Boolean).join('; ');
+    };
+    for (const { name } of apps) { this.log(`${name}: pm2 stop`); await this.#run(this.root, ['pm2', 'stop', name, '--silent']).catch(() => {}); }
     // A stopped PM2 app is not proof that nothing holds the database: a foreign process, an app
     // under another PM2 home or a stop that is still draining would have its files replaced
     // underneath it. Refuse unless every affected port is closed, and put back what was stopped.
     const stillOpen = await this.busyPorts(ids, Stack.PORT_CLOSE_WAIT_MS);
     if (stillOpen.length) {
-      for (const id of ids) for (const name of names(id)) await this.#run(this.root, ['pm2', 'start', name, '--silent']).catch(() => {});
+      for (const { name } of apps) await this.#run(this.root, ['pm2', 'start', name, '--silent']).catch(() => this.log(`${name}: pm2 start failed`));
       throw new Error(`restore refused, nothing was changed: ${stillOpen.map((b) => `${b.id} still listens on ${b.host}:${b.port}`).join(', ')}; stop that process (pm2 stop, or the foreign process holding the port) and run restore again`);
     }
-    const result = await snapshot.restore(dir, { services });
+    let result;
+    try {
+      result = await snapshot.restore(dir, { services });
+    } catch (err) {
+      // Refused by the validation, before any file was touched: the services go on as they were.
+      const problem = await start();
+      throw new Error(`restore refused, nothing was changed: ${err instanceof Error ? err.message : String(err)}${problem ? `. Starting the services again: ${problem}` : ''}`, { cause: err });
+    }
 
     if (result.outcome === 'rollback_incomplete') {
       this.log(`\nCRITICAL: restore failed and rollback did not fully succeed. Nothing was restarted.`);
@@ -628,13 +674,14 @@ export class Stack {
       throw new Error(`restore failed and rollback is incomplete for: ${result.rollbackFailed.map((r) => `${r.service}/${r.path}`).join(', ')} — services left stopped, inspect .before-restore-${result.runId} copies before starting anything`);
     }
 
-    for (const id of ids) { this.log(`${id}: pm2 start`); await this.#run(this.root, ['pm2', 'start', id, '--silent']).catch(() => {}); }
-    const ready = await this.waitReady(20_000, ids);
-    for (const r of ready) this.log(`${r.id.padEnd(Stack.ID_WIDTH)} ${r.ok ? 'ready' : 'NOT READY'}  ${r.url}`);
+    const problem = await start();
+    const idle = ids.filter((id) => !apps.some((a) => a.id === id));
+    if (idle.length) this.log(`not started, because PM2 was not running them: ${idle.join(', ')}; start them with "npm run up"`);
 
     if (result.outcome === 'rolled_back') {
-      throw new Error(`restore failed at ${result.failed?.service}/${result.failed?.path} (${result.failed?.phase}): ${result.failed?.error} — rolled back cleanly, every service restarted on its original data`);
+      throw new Error(`restore failed at ${result.failed?.service}/${result.failed?.path} (${result.failed?.phase}): ${result.failed?.error} — rolled back cleanly, ${problem ? `every service is on its original data, but ${problem}` : 'every service restarted on its original data'}`);
     }
+    if (problem) throw new Error(`the data is restored from ${resolve(dir)}, but ${problem}. Inspect "pm2 logs <id>"; the replaced files are kept next to the data as .before-restore-${result.runId}`);
     return result;
   }
 
@@ -683,15 +730,25 @@ export class Stack {
     }
   }
 
-  /** Names of the apps PM2 manages right now; empty when PM2 cannot tell. */
-  async #pm2Names() {
+  /**
+   * Names of the apps PM2 manages right now; `null` when PM2 cannot tell.
+   * @param {{ running?: boolean }} [o] `running`: leave out the ones that are stopped.
+   * @returns {Promise<string[]|null>}
+   */
+  async managedApps({ running = false } = {}) {
     const r = await this.exec(this.root, ['pm2', 'jlist'], { stdio: 'pipe' }).catch(() => ({ code: 1, out: '' }));
     try {
       const list = JSON.parse(r.out.slice(r.out.indexOf('[')));
-      return new Set(Array.isArray(list) ? list.map((/** @type {{ name?: unknown }} */ a) => String(a?.name ?? '')) : []);
+      return Array.isArray(list) ? list.filter((a) => !running || a?.pm2_env?.status !== 'stopped').map((/** @type {{ name?: unknown }} */ a) => String(a?.name ?? '')) : null;
     } catch {
-      return new Set();
+      return null;
     }
+  }
+
+  /** Whether the services PM2 manages were started with `--split-workers`. */
+  async splitRunning() {
+    const apps = await this.managedApps() ?? [];
+    return SERVICES.some((s) => s.splitWorkers && apps.includes(`${s.id}-worker`));
   }
 
   /** @param {string} url */
