@@ -30,7 +30,7 @@ function workspace(name, mutate) {
   writeFileSync(join(root, 'atc-auth', 'keys', 'jwt-private.pem'), 'k');
   const secret = (/** @type {string} */ h) => `${h.replace(/-/g, '')}secret`.padEnd(64, '0');
   for (const s of SERVICES) {
-    const lines = [`PORT=${s.port}`, 'HOST=0.0.0.0'];
+    const lines = [`PORT=${s.port}`, 'HOST=127.0.0.1'];
     if (s.keysVar) lines.push(`${s.keysVar}=atc-console:${secret(`${s.id}-console`)}:read,shop-backend:${secret('shop')}`);
     lines.push(`AUDIT_API_KEY=${secret('atc-audit-console')}`);
     writeFileSync(join(root, s.id, '.env'), `${lines.join('\n')}\n`);

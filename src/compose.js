@@ -28,6 +28,11 @@ export class ComposeContext extends SetupContext {
     return `http://localhost:${SetupContext.port(id) + this.portOffset}`;
   }
 
+  /** Only published ports are reachable from outside the compose network. @param {string} id */
+  exposed(id) {
+    return Compose.PUBLISHED.includes(id);
+  }
+
   /** Outbound callers (scheduler, webhook-out) may reach the other containers by name. @param {string} id */
   outbound(id) {
     void id;
@@ -54,7 +59,7 @@ export class Compose {
     this.outDir = join(stackDir, 'compose');
   }
 
-  /** @returns {{ file: string, services: number, published: string[] }} */
+  /** @returns {{ file: string, services: number, published: string[], notices: string[] }} */
   generate() {
     for (const s of SERVICES) if (!existsSync(join(this.root, s.id, 'Dockerfile'))) throw new Error(`${s.id}: no Dockerfile in ${join(this.root, s.id)}`);
     if (!existsSync(join(this.root, 'atc-auth', 'keys', 'jwt-private.pem'))) throw new Error('atc-auth has no JWT key pair yet; run "npm run setup" first');
@@ -69,6 +74,7 @@ export class Compose {
       if (s.files) files.set(s.id, s.files(c));
     }
     ProxyHops.derive(c);
+    const notices = ProxyHops.notices(c);
     // IP databases: files an operator drops into atc-geo/mmdb (city.mmdb, optional asn.mmdb) are mounted read-only.
     if (this.geoDatabases().length) {
       c.env('atc-geo').set('MMDB_PATH', '/mmdb/city.mmdb');
@@ -99,7 +105,7 @@ export class Compose {
     }
     const file = join(this.outDir, 'docker-compose.yml');
     writeFileSync(file, Compose.yaml(this.document()));
-    return { file, services: SERVICES.length, published: Compose.PUBLISHED.map((id) => `${id} ${SetupContext.port(id) + this.portOffset}`) };
+    return { file, services: SERVICES.length, published: Compose.PUBLISHED.map((id) => `${id} ${SetupContext.port(id) + this.portOffset}`), notices };
   }
 
   /** Where a tree source is mounted inside the backup container. @param {string} id @param {string} path */

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
+import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
 import { Stack } from './stack.js';
 
@@ -65,6 +66,7 @@ export class Doctor {
     checks.push(this.#disk());
     checks.push(this.#signingKeys());
     checks.push(...this.#apiKeys());
+    checks.push(this.#clientAddresses());
     checks.push(this.#versions());
     checks.push(await this.#clock());
     return { checks, ok: checks.every((c) => c.status !== 'fail') };
@@ -204,6 +206,18 @@ export class Doctor {
     if (anchor && !existsSync(join(this.root, 'atc-audit', anchor))) missing.push(`atc-audit/${anchor.replace(/^\.\//, '')}`);
     if (missing.length) return { name: 'signing keys', status: 'fail', detail: `missing: ${missing.join(', ')}; run "setup" (or restore a backup: the keys are part of it)` };
     return { name: 'signing keys', status: 'ok', detail: anchor ? 'JWT and audit anchor keys present' : 'JWT key present (audit anchoring off)' };
+  }
+
+  /** Services behind the gateway that are reachable without it, see {@link ProxyHops.notices}. @returns {Check} */
+  #clientAddresses() {
+    const name = 'client addresses';
+    if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return { name, status: 'warn', detail: 'skipped: not every service has a .env yet' };
+    try {
+      const notices = ProxyHops.notices(new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('doctor runs no commands'); } }));
+      return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'no service behind the gateway is left to take its address for the client\'s' };
+    } catch (err) {
+      return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   /** API-key expiry and issuer/holder agreement. @returns {Check[]} */

@@ -49,13 +49,21 @@ events the service is still draining and leaves deliveries to be retried.
 Only three things face the internet: the gateway (3000), the console (3004) and, when files are
 served directly, media (3003). Terminate TLS at the proxy and set `TRUST_PROXY_HOPS=1` in
 `atc-gateway/.env` and `atc-console/.env` (the number of proxies in front; 2 with a CDN before the
-proxy), then run `npm run setup`, which gives the services behind the gateway that number plus one
-(media with it). Client addresses and `https` are then read from the proxy headers, so those ports
-must be reachable through the proxies only. A virtual host that serves media directly has one proxy
-fewer than the gateway path, so it must replace `X-Forwarded-For` instead of appending to it (Caddy
-does; in nginx use `proxy_set_header X-Forwarded-For $remote_addr;` there). With an appending proxy
-a client could choose the address media sees; with a replacing one those requests are attributed to
-the proxy.
+proxy), then run `npm run setup`. Client addresses and `https` are then read from the proxy headers,
+so those ports must be reachable through the proxies only.
+
+The services behind the gateway get its number plus one only where they listen on loopback (or, under
+compose, publish no port). On a `--public` install they listen on the network, get 0 and see the
+gateway's address as the client; `setup`, `up` and `doctor` name them. For each one, either close its
+port to everything but the gateway and your proxies and write `TRUST_PROXY_HOPS=<gateway's + 1>` in its
+`.env`, or accept it by deleting the `# set by atc-stack` line there (see "Proxies and
+`TRUST_PROXY_HOPS`" in the [README](../README.md)).
+
+A virtual host that serves media directly has one proxy fewer than the gateway path. Where media
+trusts that longer chain, the virtual host must replace `X-Forwarded-For` instead of appending to it
+(Caddy does; in nginx use `proxy_set_header X-Forwarded-For $remote_addr;` there). With an appending
+proxy a client could choose the address media sees; with a replacing one those requests are
+attributed to the proxy.
 
 Caddy (automatic certificates):
 

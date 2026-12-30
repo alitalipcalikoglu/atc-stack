@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ServiceRegistry } from '../../atc-console/src/services/registry.js';
 import { Compose } from '../src/compose.js';
+import { Doctor } from '../src/doctor.js';
 import { EnvFile } from '../src/env-file.js';
 import { SERVICES } from '../src/manifest.js';
 import { ProxyHopsError } from '../src/proxy-hops.js';
@@ -31,7 +32,7 @@ function edit(/** @type {string} */ root, /** @type {string} */ id, /** @type {(
 async function oldInstall(/** @type {Record<string, string>} */ values = {}) {
   const ws = WorkspaceFixture.create(base);
   await ws.stack.setup({ adminPassword: password });
-  for (const s of SERVICES) edit(ws.root, s.id, (e) => { e.delete('TRUST_PROXY_HOPS'); e.set('TRUST_PROXY', values[s.id] ?? 'false'); });
+  for (const s of SERVICES) edit(ws.root, s.id, (e) => { e.delete('TRUST_PROXY_HOPS'); e.lines = e.lines.filter((l) => !l.startsWith('# set by atc-stack')); e.set('TRUST_PROXY', values[s.id] ?? 'false'); });
   return ws;
 }
 
@@ -116,6 +117,7 @@ test('up: an existing install gets the actor signing secrets, services.json and 
   for (const s of doc.services) if (signed.includes(s.id)) delete s.actorSigningKeyEnv;
   doc.services[0].label = 'Mine';
   writeFileSync(servicesPath, JSON.stringify(doc));
+  edit(ws.root, 'atc-auth', (e) => e.set('AUTH_API_KEYS', String(e.get('AUTH_API_KEYS')).replace(/(atc-gateway:[0-9a-f]{64}):readwrite:proxy/, '$1')));
   assert.deepEqual([...ws.stack.missingEnvKeys()], []);
 
   await ws.stack.up({ readyTimeoutMs: 0 });
@@ -128,10 +130,79 @@ test('up: an existing install gets the actor signing secrets, services.json and 
   assert.equal(written.services[0].label, 'Mine', 'the rest of services.json stays');
   assert.equal(ServiceRegistry.parse(written, consoleEnv).byId.get('atc-render')?.actorSigningKey, consoleEnv.RENDER_ACTOR_SIGNING_KEY);
   assert.match(env(ws.root, 'atc-auth').get('AUTH_API_KEYS') ?? '', /atc-console:[0-9a-f]{64}:admin/);
+  assert.match(env(ws.root, 'atc-auth').get('AUTH_API_KEYS') ?? '', /atc-gateway:[0-9a-f]{64}:readwrite:proxy/, 'the gateway may name the client');
 
   const after_ = texts(ws.root);
   await ws.stack.up({ readyTimeoutMs: 0 });
   assert.deepEqual(texts(ws.root), after_, 'a second up has nothing to write');
+});
+
+/** Where a --public install keeps its services, and what an operator made of routes.json. */
+async function publicInstall(/** @type {(routes: any[]) => any[]} */ customise = (r) => r) {
+  const ws = WorkspaceFixture.create(base);
+  await ws.stack.setup({ host: '10.9.8.7', local: false, adminPassword: password });
+  const path = join(ws.root, 'atc-gateway', 'routes.json');
+  const doc = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...doc, routes: customise(doc.routes) }));
+  return ws;
+}
+
+test('setup --public: a service reachable without the gateway gets 0, is named, and an operator\'s own value stays', async () => {
+  const ws = WorkspaceFixture.create(base);
+  /** @type {string[]} */ const lines = [];
+  ws.stack.log = (l) => lines.push(l);
+  await ws.stack.setup({ host: '10.9.8.7', local: false, adminPassword: password });
+  assert.deepEqual(hops(ws.root, BEHIND), BEHIND.map(() => '0'));
+  for (const id of ['atc-media', 'atc-content', 'atc-status', 'atc-payments']) assert.ok(lines.some((l) => l.startsWith(`${id}: reachable without atc-gateway`)), id);
+  assert.ok(!lines.some((l) => l.startsWith('atc-auth:')), 'auth is told the address by the gateway');
+  assert.match(env(ws.root, 'atc-auth').get('AUTH_API_KEYS') ?? '', /atc-gateway:[0-9a-f]{64}:readwrite:proxy/);
+  assert.equal(ws.stack.proxyNotices().length, 4);
+
+  // The operator closes media's port and writes the count; accepts content's 0 by dropping the stack's line.
+  edit(ws.root, 'atc-media', (e) => e.set('TRUST_PROXY_HOPS', '1'));
+  edit(ws.root, 'atc-content', (e) => { e.lines = e.lines.filter((l) => !l.startsWith('# set by atc-stack')); });
+  await ws.stack.setup({ host: '10.9.8.7', local: false });
+  assert.deepEqual(hops(ws.root, ['atc-media', 'atc-content', 'atc-status']), ['1', '0', '0']);
+  assert.deepEqual(ws.stack.proxyNotices().map((l) => l.split(':')[0]), ['atc-status', 'atc-payments']);
+});
+
+test('setup: an explicit 0 behind the gateway is never overwritten', async () => {
+  const ws = WorkspaceFixture.create(base);
+  await ws.stack.setup({ adminPassword: password });
+  edit(ws.root, 'atc-content', (e) => { e.lines = e.lines.filter((l) => !l.startsWith('# set by atc-stack')); e.set('TRUST_PROXY_HOPS', '0'); });
+  await ws.stack.setup();
+  assert.equal(env(ws.root, 'atc-content').get('TRUST_PROXY_HOPS'), '0');
+});
+
+test('doctor names the services that take the gateway\'s address for the client\'s', async () => {
+  const ws = await publicInstall();
+  const { checks } = await new Doctor({ root: ws.root, stackDir: join(import.meta.dirname, '..'), exec: async () => ({ code: 0, out: '' }), probePort: async () => false, fetch: /** @type {any} */ (async () => new Response(null, { status: 200 })) }).run();
+  const check = checks.find((c) => c.name === 'client addresses');
+  assert.equal(check?.status, 'warn');
+  assert.match(check?.detail ?? '', /atc-payments: reachable without atc-gateway/);
+});
+
+test('up on a --public install follows the routes.json on disk, not the generated one', async () => {
+  // The operator serves no status page through the gateway and sends payments webhooks elsewhere.
+  const ws = await publicInstall((routes) => routes.filter((r) => !['status-page', 'payments-webhooks'].includes(r.id)));
+  for (const s of SERVICES) edit(ws.root, s.id, (e) => { e.lines = e.lines.filter((l) => !l.startsWith('# set by atc-stack')); e.delete('TRUST_PROXY_HOPS'); });
+  // media and content bind loopback behind the gateway; the others stay where setup put them.
+  for (const id of ['atc-media', 'atc-status']) edit(ws.root, id, (e) => e.set('HOST', '127.0.0.1'));
+  edit(ws.root, 'atc-gateway', (e) => e.set('TRUST_PROXY_HOPS', '0'));
+  const routes = join(ws.root, 'atc-gateway', 'routes.json');
+  writeFileSync(routes, readFileSync(routes, 'utf8').replaceAll('10.9.8.7:3003', '127.0.0.1:3003'));
+  edit(ws.root, 'atc-media', (e) => e.set('TRUST_PROXY', 'true'));
+  const written = readFileSync(routes, 'utf8');
+  await ws.stack.up({ readyTimeoutMs: 0 });
+  assert.equal(env(ws.root, 'atc-media').get('TRUST_PROXY_HOPS'), '1', 'loopback and routed');
+  assert.equal(env(ws.root, 'atc-content').get('TRUST_PROXY_HOPS'), '0', 'routed, reachable directly');
+  assert.notEqual(env(ws.root, 'atc-status').get('TRUST_PROXY_HOPS'), '1', 'no route reaches it');
+  assert.equal(readFileSync(routes, 'utf8'), written);
+
+  edit(ws.root, 'atc-status', (e) => e.set('TRUST_PROXY', 'true'));
+  const before = texts(ws.root);
+  await assert.rejects(ws.stack.up({ readyTimeoutMs: 0 }), /atc-status\/\.env set TRUST_PROXY_HOPS/);
+  assert.deepEqual(texts(ws.root), before);
 });
 
 test('compose: the env files carry hop counts, never TRUST_PROXY, and an unknown count stops the generation', async () => {
@@ -141,10 +212,11 @@ test('compose: the env files carry hop counts, never TRUST_PROXY, and an unknown
     writeFileSync(join(ws.root, s.id, 'ecosystem.config.cjs'), `module.exports = { apps: [{ name: '${s.id}', kill_timeout: 20000 }] };\n`);
   }
   const compose = new Compose({ root: ws.root, stackDir: ws.stackDir });
-  compose.generate();
+  const { notices } = compose.generate();
+  assert.deepEqual(notices.map((l) => l.split(':')[0]), ['atc-media']);
   const made = (/** @type {string} */ id) => EnvFile.load(join(ws.stackDir, 'compose', 'env', `${id}.env`));
   for (const s of SERVICES) assert.equal(made(s.id).get('TRUST_PROXY'), undefined, s.id);
-  assert.deepEqual(['atc-gateway', 'atc-auth', 'atc-media', 'atc-console'].map((id) => made(id).get('TRUST_PROXY_HOPS')), [undefined, '1', '1', undefined], 'absent means 0');
+  assert.deepEqual(['atc-auth', 'atc-content', 'atc-media', 'atc-console'].map((id) => made(id).get('TRUST_PROXY_HOPS')), ['1', '1', '0', '0'], 'media publishes a port');
   assert.equal(env(ws.root, 'atc-auth').effective('TRUST_PROXY'), 'true', 'compose leaves the local files alone');
 
   edit(ws.root, 'atc-gateway', (e) => e.set('TRUST_PROXY', 'true'));

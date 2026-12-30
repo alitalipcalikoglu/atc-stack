@@ -87,6 +87,7 @@ export class Stack {
     const files = mcp.write(mcpEnv);
     this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
+    for (const line of ProxyHops.notices(ctx)) this.log(line);
     const admin = await this.#firstAdmin(adminUsername, adminPassword);
     return { services: SERVICES.map((s) => ({ id: s.id, url: ctx.url(s.id) })), admin };
   }
@@ -147,6 +148,7 @@ export class Stack {
   async up({ splitWorkers = false, readyTimeoutMs = Stack.READY_TIMEOUT_MS } = {}) {
     await this.#requirePm2();
     await this.#syncEnv();
+    for (const line of this.proxyNotices()) this.log(line);
     this.#restrictSecrets();
     for (const s of SERVICES) {
       if (!s.splitWorkers) continue;
@@ -212,6 +214,12 @@ export class Stack {
     return out;
   }
 
+  /** See {@link ProxyHops.notices}; judged by the files on disk, empty until every service has one. */
+  proxyNotices() {
+    if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return [];
+    return ProxyHops.notices(new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('notices run no commands'); } }));
+  }
+
   /**
    * The setup write step, limited to what `up` needs and without an interview or a host change:
    * the manifest is computed in memory like `setup` does, then only the missing keys are written to
@@ -225,7 +233,7 @@ export class Stack {
     const missing = this.missingEnvKeys();
     const disk = new Map(SERVICES.filter((s) => existsSync(join(this.root, s.id, '.env'))).map((s) => [s.id, EnvFile.load(join(this.root, s.id, '.env'))]));
     if (!missing.size && !this.#staleWiring(disk)) return [];
-    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log, installed: true });
     ProxyHops.migrate(ctx);
     await ctx.compute();
     const originals = new Map([...disk].map(([id, e]) => [id, e.toString()]));
@@ -241,7 +249,8 @@ export class Stack {
       if (s.keysVar && computed.get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, computed.get(s.keysVar) ?? '');
       const hadTrustProxy = own.effective('TRUST_PROXY') !== undefined;
       if (hadTrustProxy) own.delete('TRUST_PROXY');
-      if (hadTrustProxy || (behind.has(s.id) && own.effective('TRUST_PROXY_HOPS') === undefined)) own.set('TRUST_PROXY_HOPS', computed.get('TRUST_PROXY_HOPS') ?? '0');
+      const decide = hadTrustProxy || keys.includes(ProxyHops.NAME) || (behind.has(s.id) && own.effective(ProxyHops.NAME) === undefined);
+      if (decide && s.id !== 'atc-gateway' && !ProxyHops.explicit(ctx, s.id)) ProxyHops.copy(computed, own);
       const variable = s.console?.actorSigningKeyEnv;
       if (variable && consoleEnv) {
         for (const k of ['ACTOR_KEYS', 'ACTOR_SIGNING_KEY']) if (!own.effective(k)) own.set(k, computed.get(k) ?? '');
@@ -281,6 +290,8 @@ export class Stack {
     }
     const key = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-console');
     if (key && key.role !== CONSOLE_ROLES['atc-auth']) return true;
+    const gateway = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-gateway');
+    if (gateway && !gateway.scopes.split('+').includes('proxy')) return true;
     return this.#consoleServicesWithSigning() !== null;
   }
 

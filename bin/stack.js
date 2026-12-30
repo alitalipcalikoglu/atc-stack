@@ -182,6 +182,7 @@ export class Cli {
         if (!Number.isInteger(offset) || offset < 0 || offset > 60_000) throw new Error('--port-offset must be an integer from 0 to 60000');
         const r = new Compose({ root, stackDir, portOffset: offset }).generate();
         console.log(`wrote ${r.file} (${r.services} services; published on 127.0.0.1: ${r.published.join(', ')})`);
+        for (const line of r.notices) console.log(line);
         console.log('next: docker compose -f compose/docker-compose.yml up -d --build');
         return 0;
       }

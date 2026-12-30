@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { EnvKnobs } from './env-knobs.js';
@@ -19,13 +20,17 @@ export class SetupContext {
    * @param {boolean} o.local               Local stack: plain HTTP, private addresses allowed, insecure cookies.
    * @param {(id: string, argv: string[]) => Promise<void>} o.run  Runs a command inside a service folder.
    * @param {(line: string) => void} [o.log]
+   * @param {boolean} [o.installed]       The command writes no routes and binds nothing: judge by the routes.json and `HOST` on disk.
    */
-  constructor({ root, host, local, run, log = () => {} }) {
+  constructor({ root, host, local, run, log = () => {}, installed = false }) {
     this.root = root;
     this.host = host;
     this.local = local;
     this.runner = run;
     this.log = log;
+    this.installed = installed;
+    /** @type {Map<string, { host: string|undefined, hops: string|undefined, managed: boolean, fresh: boolean }>} */
+    this.snapshots = new Map();
     /** @type {Map<string, EnvFile>} */
     this.envs = new Map();
     /** @type {Map<string, Record<string, string>>} */
@@ -55,12 +60,26 @@ export class SetupContext {
       const dir = this.dir(id);
       const own = join(dir, '.env');
       const example = join(dir, '.env.example');
-      if (existsSync(own)) e = EnvFile.load(own);
+      const fresh = !existsSync(own);
+      if (!fresh) e = EnvFile.load(own);
       else if (existsSync(example)) e = EnvFile.load(example);
       else throw new Error(`${id}: neither .env nor .env.example found in ${dir}`);
       this.envs.set(id, e);
+      this.snapshots.set(id, { host: e.effective('HOST'), hops: e.effective(ProxyHops.NAME), managed: ProxyHops.managed(e), fresh });
     }
     return e;
+  }
+
+  /** What a service's `.env` said before anything was computed. @param {string} id */
+  loaded(id) {
+    this.env(id);
+    return /** @type {NonNullable<ReturnType<typeof this.snapshots.get>>} */ (this.snapshots.get(id));
+  }
+
+  /** Whether the service's port is reachable other than through processes on its own host. @param {string} id */
+  exposed(id) {
+    const host = this.installed ? this.loaded(id).host ?? '0.0.0.0' : this.host;
+    return !/^(127\.|::1$|localhost$)/.test(host);
   }
 
   /** @param {string} id */
@@ -218,11 +237,12 @@ export class SetupContext {
   gatewayRoutes({ quiet = false } = {}) {
     const existing = join(this.dir('atc-gateway'), 'routes.json');
     const defaults = this.#defaultRoutes();
-    if (!existsSync(existing) || this.local) return defaults;
+    if (!existsSync(existing) || (this.local && !this.installed)) return defaults;
     // A server's routes.json is operator-owned: hosts, limits and extra routes stay as written.
     // Routes a later release adds are appended under their default shape and named, so an
     // upgraded server does not silently miss a route the new services need.
     const current = /** @type {GatewayRoutes} */ (JSON.parse(readFileSync(existing, 'utf8')));
+    if (this.installed) return current;
     const routes = Array.isArray(current.routes) ? [...current.routes] : [];
     const have = new Set(routes.map((r) => r.id));
     const added = defaults.routes.filter((r) => !have.has(r.id));
@@ -238,11 +258,19 @@ export class SetupContext {
     for (const route of this.gatewayRoutes({ quiet: true }).routes) {
       for (const upstream of /** @type {(string|{ url: string })[]} */ (route.upstreams ?? [])) {
         const url = new URL(typeof upstream === 'string' ? upstream : upstream.url);
-        const service = SERVICES.find((s) => String(s.port) === url.port && [new URL(this.url(s.id)).hostname, '127.0.0.1', 'localhost', s.id].includes(url.hostname));
+        const service = SERVICES.find((s) => String(s.port) === url.port && this.#names(s.id).includes(url.hostname));
         if (service && service.id !== 'atc-gateway') out.add(service.id);
       }
     }
     return out;
+  }
+
+  /** The host names a route may use for a service of this stack. @param {string} id */
+  #names(id) {
+    const { host } = this.loaded(id);
+    const wildcard = host === undefined || host === '0.0.0.0' || host === '::';
+    const own = wildcard ? [hostname(), ...Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((a) => a.address))] : [host];
+    return [new URL(this.url(id)).hostname, '127.0.0.1', 'localhost', id, ...own];
   }
 
   /**

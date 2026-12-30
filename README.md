@@ -192,7 +192,16 @@ By default the stack is **local**: `HOST=127.0.0.1`, plain HTTP everywhere (ever
 
 ### Proxies and `TRUST_PROXY_HOPS`
 
-`TRUST_PROXY_HOPS` (0-10, default 0) is the number of reverse proxies in front of a process; the client address is taken from that many entries of `X-Forwarded-For`, counted from the right. Set it in `atc-gateway/.env` (1 for one TLS terminator in front of it), then run `npm run setup`: every service the gateway's routes send requests to (auth, media, content, status and payments with the generated routes) gets the gateway's number plus one, because the gateway is one more proxy. The console and every other service are not behind the gateway; set their number by hand when a proxy of yours is in front (the console behind one TLS terminator: 1). A number that is too high lets a client choose its address, and a count above 0 is safe only on a port that nothing but those proxies can reach.
+`TRUST_PROXY_HOPS` (0-10, default 0) is the number of reverse proxies in front of a process; the client address is taken from that many entries of `X-Forwarded-For`, counted from the right. A number that is too high lets a client choose its address, and so does any number above 0 on a port that something other than those proxies can reach. Set it in `atc-gateway/.env` (1 for one TLS terminator in front of it), then run `npm run setup`.
+
+The services the gateway's routes send requests to (auth, media, content, status and payments with the generated routes) get the gateway's number plus one **only where nothing else reaches them**: a loopback `HOST` under PM2, or no published port under compose (media publishes one). Everywhere else, all of them on a `--public` install, they get 0. `up` judges this by the `routes.json` on disk. The stack marks each number it writes with a `# set by atc-stack` line and keeps any number without that line, 0 included. The console and every other service are not behind the gateway; write their number yourself when a proxy of yours is in front (the console behind one TLS terminator: 1).
+
+A service that is behind the gateway and also reachable without it therefore takes the gateway's address for the client's. `setup`, `up` and `compose` say which, and `doctor` reports it. You choose, per service:
+
+1. Let only the gateway (and the proxies you counted) reach the port, by firewall or private network, and write `TRUST_PROXY_HOPS=<gateway's number + 1>` in its `.env`.
+2. Accept it: delete the `# set by atc-stack` line above its `TRUST_PROXY_HOPS=0`. With 0, limits counted per address are shared by everyone who comes through the gateway (atc-status allows 10 subscription or preference requests a minute in total, atc-content counts anonymous bundle requests together).
+
+atc-auth is not listed and needs neither: the gateway's key has the `proxy` flag there, so auth takes the client address the gateway names (`X-Client-IP`, which the gateway never passes on from a client) for sign-in records and per-address lockouts, and trusts nothing a direct caller writes.
 
 The boolean `TRUST_PROXY` is gone and every service refuses to start while it is set. `setup` and `up` remove it: `false` is dropped, `true` behind the gateway becomes the derived number, `true` elsewhere is replaced by a `TRUST_PROXY_HOPS` you already wrote. When neither applies they change nothing and name the files that need a number.
 
