@@ -67,6 +67,23 @@ groups:
 
   - name: atc-web-pipelines
     rules:
+      - alert: AtcStatusAlertsWaiting
+        expr: status_alert_delivery_pending > 0
+        for: 15m
+        labels: { severity: critical }
+        annotations: { summary: "Operator alerts by {{ $labels.channel }} have been waiting for 15 minutes: atc-status cannot reach atc-notify or the receiver" }
+      - alert: AtcStatusAlertsLost
+        expr: increase(status_alert_delivery_total{result=~"failed|dropped"}[1h]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "atc-status gave up on operator alerts ({{ $labels.result }}); see notifyError of the incidents" }
+      - alert: AtcRenderJobInterrupted
+        expr: increase(render_job_events_total{event="interrupted"}[1h]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "atc-render died while a job was running; a document may be crashing it" }
+      - alert: AtcRenderLeftoversStay
+        expr: increase(render_job_events_total{event="sweep_failed"}[1h]) > 2
+        labels: { severity: warning }
+        annotations: { summary: "atc-render cannot remove leftover files from atc-media" }
       - alert: AtcAuditForwardBacklog
         expr: audit_forward_pending > 500
         for: 10m
@@ -87,6 +104,11 @@ groups:
         for: 2h
         labels: { severity: warning }
         annotations: { summary: "atc-audit received no events for two hours" }
+      - alert: AtcAuditChainNotVerified
+        expr: audit_chain_full_check_age_seconds > 14 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations: { summary: "The whole audit chain was last verified over 14 days ago (CHAIN_FULL_CHECK_DAYS is 7 by default)" }
       - alert: AtcGeoDatabaseStale
         expr: geo_database_stale == 1
         labels: { severity: info }

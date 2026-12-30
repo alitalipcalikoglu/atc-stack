@@ -137,13 +137,19 @@ that service's `docs/READINESS.md` ("Logging" section) rather than silently abse
 | `reqId` | The request id (see above). | Every service (Fastify's default request logging, or gateway's own `access` log line). |
 | `traceId` | The W3C trace id (see above). | Every service (gateway's `access` line; every other service's Fastify request logger, including its automatic "incoming request"/"request completed" lines, via `registerRequestContext`). |
 | `spanId` | This hop's span id within the trace. | Every service, same mechanism as `traceId` above (post-production Phase 5 — previously implicit in gateway's own `traceparent` only, not logged as a separate field anywhere). |
-| `route` / `op` | Which route or operation handled the request (gateway logs `route`; most services log the Fastify path implicitly via `req.url`, not a normalised operation name). | gateway (`route`). |
+| `route` / `op` | Which route or operation handled the request (gateway logs `route`; every other service logs the route pattern in `req.url`, not a normalised operation name). | gateway (`route`); the others in `req.url`. |
 | `durationMs` | Wall-clock time to handle the request. | gateway's `access` line explicitly; Fastify's default logging reports `responseTime` (same idea, different field name) everywhere else. |
 | `upstream` | Which upstream origin a proxied request was sent to. | gateway only (it is the only proxy). |
 | `upstreamMs` | Time spent waiting on that upstream, separate from total `durationMs`. | Nowhere yet — gateway's `durationMs` today includes upstream time, not broken out separately. |
 | `service` | This service's own name. | Nowhere yet — every service's log lines are otherwise unlabelled; today you know which service a line came from only because each runs as its own process with its own stdout. |
 | `version` | This service's own package version. | Nowhere yet. |
 | `code` | A machine-readable error/outcome code, when the line represents one. | Domain error responses already carry a `code` in their HTTP body (`{ error: { code, message } }` everywhere); it is not yet echoed into the log line itself except where a handler does so ad hoc (e.g. gateway's `code` field on dependency-failure warnings). |
+
+**A log line never contains a request URL.** `req.url` is the route pattern (`/v1/suppressions/:email`); only ids the
+platform generated (`msg_…`, `fil_…`) are filled in, there is no query string, and a request without a route is
+`(no route)`. The gateway's `path` is the `pathPrefix` of the route, then `…` for every segment that is not such an
+id. Error texts lose the credentials, path and query of URLs, e-mail addresses, tokens and quoted input. So a log
+search by address or search term finds nothing: search by `reqId`, or ask the service or atc-audit.
 
 `service`, `version`, `upstreamMs` and a normalised `op` are deliberately left for later:
 `service`/`version` are naturally produced once every service exposes `GET /v1/info` (already true
@@ -175,7 +181,7 @@ scrape_configs:
     authorization: { credentials_file: /etc/prometheus/keys/atc-queue }   # the console's key for that service
 ```
 
-[`prometheus/alerts.yml`](prometheus/alerts.yml) holds ready rules: service down, status monitor down and open incidents, backup failed / stale / restore drill failed, queue backlog age and dead letters, webhook backlog, stopped workers, payments outbox, audit and event forwarding backlogs, the auth mail queue, a silent audit service, and a stale IP database. Thresholds are starting points; the 12-hour backup rule assumes the default `BACKUP_INTERVAL_MIN=360`. Check the file with `promtool check rules docs/prometheus/alerts.yml`.
+[`prometheus/alerts.yml`](prometheus/alerts.yml) holds ready rules: service down, status monitor down and open incidents, backup failed / stale / restore drill failed, queue backlog age and dead letters, webhook backlog, stopped workers, payments outbox, audit and event forwarding backlogs, the auth mail queue, waiting and lost operator alerts, render jobs that crash the process or leave files behind, a silent audit service, an audit chain that was not verified in full, and a stale IP database. Thresholds are starting points; the 12-hour backup rule assumes the default `BACKUP_INTERVAL_MIN=360`, the 14-day chain rule the default `CHAIN_FULL_CHECK_DAYS=7` (remove it with `0`). Check the file with `promtool check rules docs/prometheus/alerts.yml`.
 
 Dashboard panels worth building first (Grafana or any other tool that reads PromQL):
 
@@ -191,14 +197,21 @@ Dashboard panels worth building first (Grafana or any other tool that reads Prom
 | Audit and event pipelines | `audit_forward_pending`, `audit_forward_refused_status`, `events_publish_pending` |
 | Payments outbox and orphans | `payments_outbox_pending`, `payments_orphan_intents` |
 | Media copies refused | `backup_media_copy_refused` |
+| Operator alerts | `status_alert_delivery_pending` by `channel`, `increase(status_alert_delivery_total[1h])` by `result` |
+| Render jobs | `increase(render_job_events_total[1h])` by `event` |
+| Days since the whole audit chain was verified | `audit_chain_full_check_age_seconds / 86400` |
 
-Gauges that mean an operator has to act. Set an alert on each; [`prometheus/alerts.yml`](prometheus/alerts.yml) carries the rules.
+Metrics that mean an operator has to act. Set an alert on each; [`prometheus/alerts.yml`](prometheus/alerts.yml) carries the rules.
 
-| Gauge | Exposed by | Meaning and what to do |
+| Metric | Exposed by | Meaning and what to do |
 |---|---|---|
 | `audit_forward_refused_status` | every service that forwards audit events, the gateway included (not atc-audit; the console has no `/metrics`, watch its log) | HTTP status with which atc-audit refuses this service; 0 = none. Events are kept: fix `AUDIT_API_KEY` (401/403) or `AUDIT_URL` (404, redirect). The gateway buffers in memory, so a restart while refused loses what waits |
 | `auth_mail_pending` | atc-auth | Verification and reset mails requested but not yet accepted by atc-notify. A growing queue means notify is down or refuses the key: check `NOTIFY_URL`, `NOTIFY_API_KEY` and `auth_mail_total{result="failed"}`; mails that expire are dropped |
 | `payments_orphan_intents` | atc-payments | Stripe intents that hold or moved money without a payment here. Run `POST /v1/reconciliation` with `repair` |
 | `backup_media_copy_refused{source}` | atc-backup | 1 = the tree holds the receiving atc-media's own storage, so it is not copied there. List the source in `MEDIA_COPY_EXCLUDE` (setup does this for the stack's media trees) |
+| `audit_chain_full_check_age_seconds` | atc-audit | Time since every stored event was last verified; absent before the first complete pass and with `CHAIN_FULL_CHECK_DAYS=0`. Well above that number of days: the pass does not finish or keeps failing, see `audit_chain_check_ok` and `GET /v1/chain/verify` |
+| `status_alert_delivery_pending{channel}` | atc-status | Operator alerts waiting for atc-notify (`email`) or a receiver (`webhook`). They are retried for 72 hours. Watch it through a channel other than atc-status, which cannot report its own silence |
+| `status_alert_delivery_total{result}` | atc-status | `sent`, `retried` (a failed attempt), `failed` (given up), `dropped` (made room for newer ones), `obsolete` (nobody on the route any more). `failed` and `dropped` are alerts nobody got: read `notifyError` of the incident |
+| `render_job_events_total{event}` | atc-render | `retried` (back to `queued` after a temporary failure), `interrupted` (the process died while the job ran: a document may be crashing it), `swept` (a leftover file removed from atc-media), `sweep_failed` (not removed, tried again every 15 minutes for seven days) |
 
 Logs: every service writes one JSON line per event to stdout (see "Structured log fields"). Under PM2 that lands in `~/.pm2/logs`; under Docker use the `json-file` or `journald` driver, or ship stdout to any collector that parses JSON lines. Join lines of one request across services by `reqId`.

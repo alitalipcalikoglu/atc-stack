@@ -13,6 +13,68 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.47
+
+Availability, from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 824 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`. Stored data is migrated forward on start: atc-audit migration 5, atc-queue 4, atc-notify 8, atc-status 5, atc-render 7. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
+
+**An installation made with `install:all` cannot start this upgrade by itself.** Releases up to 1.46 refuse to upgrade a detached checkout, which is what `install:all` creates. Move atc-stack by hand once, then let the new code do the rest:
+
+```bash
+cd atc-stack
+npm run backup
+git fetch --tags origin
+git checkout --detach <tag>   # the release you upgrade to
+npm ci
+npm run upgrade
+```
+
+`upgrade` then takes a snapshot of its own; name that one in a rollback. From 1.47 on it accepts repositories on `main` and detached at a release.
+
+**Every service: `TRUST_PROXY_HOPS` is now `TRUSTED_PROXIES`**
+- `TRUSTED_PROXIES` lists the reverse proxies whose `X-Forwarded-*` headers count: addresses and CIDR ranges, comma separated, no host names. The client is the first address from the right that is not listed. The headers of any other peer are ignored, so a service may be reachable through the gateway and directly. A service with `TRUST_PROXY` or `TRUST_PROXY_HOPS` set, even to `0`, does not start.
+- `setup`, `up` and `upgrade` remove both and write the gateway's address for every service it routes to: `127.0.0.1,::1` on one host, its fixed address in the compose network. The value has a `# set by atc-stack` line; without that line it is yours and never changes.
+- **If something stands in front of the gateway or the console, set their lists before upgrading**: the address of the TLS terminator or load balancer (`127.0.0.1,::1` on the same host), or the ranges a CDN publishes. An old number that cannot be translated stops the command before anything is changed and names the files.
+- With loopback listed, every process on that host can name a client address. List proxies only, never a range clients connect from; `doctor` reports container bridges and wide ranges.
+- `compose/docker-compose.yml` now has a network with a fixed subnet and a fixed address for atc-gateway: run `npm run compose` again and recreate the containers (`docker compose down`, then `up`).
+- Either variable set outside `.env` (a shell or PM2 environment) is not removed by the stack; remove it yourself.
+
+**The stack**
+- An installation remembers whether it is local or public and which host it uses (a comment in `atc-console/.env`). `upgrade`, `setup` and `up` without `--host`, `--public` or `--local` keep that. Where the files of an older installation disagree, the command stops and asks for one of the flags once.
+- A local installation must listen on loopback only: with a service on another `HOST`, `setup` stops. Add `--public` for a server.
+- `stack rollback` is new and replaces the manual sequence: code, configuration and data go back together, and no service starts before the old code has accepted the schema. It starts from the configuration in use now, so keys and limits you changed since stay.
+- `restore` starts what ran before, split workers included, and exits 1 when a service does not become ready. Where a signing key was replaced since the snapshot it asks for `--keep-credentials` or `--old-credentials`.
+- `doctor` also checks file modes, missing variables, an interrupted upgrade or rollback, and `/ready` of every running service.
+- Limits in atc-notify that still have the old default move: `MAX_ATTEMPTS` 8 to 16, `LOCK_TTL_MS` 120000 to 30000. Your own values stay. New: `SOFT_BOUNCE_WINDOW_DAYS` (30) and, in atc-audit, `CHAIN_FULL_CHECK_DAYS` (7).
+
+**atc-webhook-out**
+- `POST /v1/subscriptions/:id/replay` works a page at a time: at most `limit` events (default 200, at most 1000) per call, `202 { scanned, queued, nextCursor }`. **A caller that sends one request now replays only the first page**; repeat with `cursor` until `nextCursor` is `null`.
+- `Retry-After` of a receiver postpones the retry, up to `MAX_BACKOFF_CAP_SEC`.
+
+**atc-status**
+- A heartbeat monitor alerts after one missed ping: `failThreshold` defaults to 1. **The migration turns 2 into 1 for every heartbeat**, also where 2 was chosen on purpose, because the two cannot be told apart. Set it to 2 again where you want to wait one more whole interval.
+- Operator alerts wait in the database and are retried for up to 72 hours. The idempotency key atc-notify sees is `atc-status:<incident>:<opened|closed>:<digest of the recipients>` (was without the digest); `notifyError` holds the latest failure of one channel (`opened: email: atc-notify responded 503`; was both channels in one text) and is `null` again after a delivery. Change filters that match the old forms.
+- A seeded monitor that is no longer in `MONITOR_SEEDS` can be deleted (`deletable: true`).
+
+**atc-notify**
+- `lastError`, events and logs hold the SMTP command and codes, never the server's text or an address. New field `rejected`: the recipients the server refused or deferred, with the address only for a `to`.
+- A message with several recipients is settled one by one: `failed` can mean that some of them got it. Retry the message instead of sending it again; only those in `rejected` get it.
+- `POST /v1/messages/:id/retry` counts against the send quotas (`429 QUOTA_EXCEEDED`).
+- The same idempotency key with another `sendAt` is `409 IDEMPOTENCY_MISMATCH`.
+- A wrong SMTP login no longer fails mails at once; they are retried for 3 to 6.5 hours with the defaults.
+
+**atc-render and atc-export**
+- A render job may go from `running` back to `queued` after a temporary failure, up to six tries in half an hour; `error` then holds the last failure, `attempts` and `retryAt` say what comes next. **Treat only `succeeded`, `failed` and `cancelled` as final**, and do not read `error` as the end of a job. A job that was running each of three times the process died fails with `INTERRUPTED`.
+- atc-render lists and deletes its own leftover files in atc-media. Its key stays `readwrite`; it reaches no file of another owner.
+- The event id of a finished export is `atc-export:<job>:<status>:<finished at, ms>` (was without the time), also in `X-Export-Delivery`: a job that is retried and ends again is announced again. Receivers that build the id themselves must change.
+
+**atc-gateway and atc-ratelimit**
+- An upstream that cannot be connected to in time, TLS handshake included, answers `502 UPSTREAM_UNREACHABLE` (was `504 UPSTREAM_TIMEOUT`). A `retry` policy for it needs the trigger `connect`. `504` means the upstream took the request and did not answer.
+- The access log has no upstream paths, see [OBSERVABILITY.md](OBSERVABILITY.md). Log searches by path or address find nothing any more, in every service.
+- `retryAfter` of atc-ratelimit is when a retry succeeds, which can be later than `resetAt`. Wait for `retryAfter`.
+
+**Monitoring**
+- New metrics and rules: `audit_chain_full_check_age_seconds`, `status_alert_delivery_pending`, `status_alert_delivery_total`, `render_job_events_total`. Load [`prometheus/alerts.yml`](prometheus/alerts.yml) again.
+
 ## Upgrading to 1.46
 
 Identity and access from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 824 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`.

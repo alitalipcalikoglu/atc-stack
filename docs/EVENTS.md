@@ -1,6 +1,6 @@
 # Events
 
-Services publish events to atc-webhook-out (`POST /v1/events`, a key with the `publish` role). Anything that wants to react subscribes there: webhook-out owns subscriptions, signing, retries and replay. Publishing is best effort and never blocks the caller: each service keeps a bounded in-memory queue (500) and sends in the background with up to three retries and an idempotency key (`<service>:<uuid>`). A restart loses what is still queued, and a full queue drops the oldest event. Where an event must survive a crash, the service has its own outbox (atc-payments) or relies on the audit log.
+Services publish events to atc-webhook-out (`POST /v1/events`, a key with the `publish` role). Anything that wants to react subscribes there: webhook-out owns subscriptions, signing, retries and replay (a page at a time: `limit` events, default 200 and at most 1000, repeated with the `cursor` it returns until `nextCursor` is `null`). Publishing is best effort and never blocks the caller: each service keeps a bounded in-memory queue (500) and sends in the background with up to three retries and an idempotency key (`<service>:<uuid>`). A restart loses what is still queued, and a full queue drops the oldest event. Where an event must survive a crash, the service has its own outbox (atc-payments) or relies on the audit log.
 
 `npm run setup` gives every publishing service `WEBHOOK_OUT_URL` and `WEBHOOK_OUT_API_KEY` (one `publish` key each, so a leaked key can publish and nothing else).
 
