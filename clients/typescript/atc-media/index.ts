@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-media's openapi.yaml (25 total).
+ * One operationId-keyed method per operation in atc-media's openapi.yaml (26 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -39,6 +39,7 @@ export function createClient(config: ClientConfig) {
     credentials: config.credentials,
   });
   return {
+    "atc-media.files.assign": (init: FetchOptions<operations["atc-media.files.assign"]>) => client.PUT("/v1/files/{id}/owner", init),
     "atc-media.files.delete": (init: FetchOptions<operations["atc-media.files.delete"]>) => client.DELETE("/v1/files/{id}", init),
     "atc-media.files.deliver": (init: FetchOptions<operations["atc-media.files.deliver"]>) => client.GET("/files/{id}/{variant}", init),
     "atc-media.files.get": (init: FetchOptions<operations["atc-media.files.get"]>) => client.GET("/v1/files/{id}", init),

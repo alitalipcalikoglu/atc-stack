@@ -12,7 +12,8 @@
     ]
   },
   "files": [
-    "../atc-media/node_modules/@atc-web/atc-service-core/src/proxy-chain.js"
+    "../atc-media/node_modules/@atc-web/atc-service-core/src/proxy-chain.js",
+    "../atc-media/src/fastify.d.ts"
   ],
   "include": [
     "src/**/*.js",

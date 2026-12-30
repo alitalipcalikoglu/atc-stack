@@ -46,7 +46,8 @@ events the service is still draining and leaves deliveries to be retried.
 
 ## 4. Reverse proxy and TLS
 
-When you edit the gateway's `routes.json`: do not add `retry` to an upload route. A retryable request
+When you edit the gateway's `routes.json`: keep the anonymous atc-auth routes to `/api/auth/v1/auth/`
+and the exact `/api/auth/v1/users` (anything wider opens user management). Do not add `retry` to an upload route. A retryable request
 (`Idempotency-Key`) has its body read into memory before the first attempt, up to the route's
 `bodyLimit` (25 MiB on the media route), for every request in flight. A `policy` with `subject: "key"`
 loads only on a route with `auth: "user"`.

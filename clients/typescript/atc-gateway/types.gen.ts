@@ -155,7 +155,8 @@ export interface components {
              *       "websocket",
              *       "upstream-tls",
              *       "route-concurrency",
-             *       "breaker-persistence"
+             *       "breaker-persistence",
+             *       "exact-routes"
              *     ]
              */
             capabilities: string[];

@@ -81,9 +81,9 @@ state update is necessarily newer.
 Counted on `main`.
 
 - 20 canonical `openapi.yaml` files, all OpenAPI 3.1.0. Console: 262 paths, 333 operations. Suite:
-  823 operations.
-- Generated TypeScript clients: 20/20, 823/823 operations, no regeneration drift.
-- MCP: 823 operations classified, 193 tools (reads everywhere plus safe writes; nothing destructive; atc-auth read-only), STDIO transport only.
+  824 operations.
+- Generated TypeScript clients: 20/20, 824/824 operations, no regeneration drift.
+- MCP: 824 operations classified, 193 tools (reads everywhere plus safe writes; nothing destructive; atc-auth read-only), STDIO transport only.
 
 Boundaries:
 

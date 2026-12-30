@@ -14,7 +14,38 @@ mechanics; this document only covers the upgrade sequence itself.
 
 ## Upgrading to 1.46
 
-Identity and access from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 823 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`.
+Identity and access from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 824 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`.
+
+### Security: two findings in the generated gateway routes
+
+Both concern installs with the generated `atc-gateway/routes.json`, **releases 1.0.0 to 1.45.x**.
+
+- **User management was public.** The route `auth-public` forwarded anonymous `POST` requests for all of `/api/auth/` with the gateway's atc-auth key, not only sign-up and sign-in. Administrative actions on any account under `/v1/users/` were reachable without signing in.
+- **Signed-in users shared one set of files.** The route `media-user` injected one atc-media key for everybody, and atc-media separated files by key only. Every signed-in user could act on every file uploaded through the gateway.
+
+**Now, without upgrading** (edit `atc-gateway/routes.json`, then restart the gateway):
+- change the `pathPrefix` of `auth-public` to `/api/auth/v1/auth/`. Sign-in, refresh and password reset keep working; **public sign-up stops**;
+- remove the `media-user` route. Signed-in uploads and file management through the gateway stop; public downloads under `/files/` keep working.
+
+Apply the same to routes you added yourself that inject `AUTH_API_KEY` or `MEDIA_API_KEY`. Then look for account and file changes you cannot explain (atc-audit holds the events of both services).
+
+**Upgrading** (`setup`, `up` and `upgrade` do this):
+- an unmodified `auth-public` route is replaced by `auth-public` (prefix `/api/auth/v1/auth/`) and `auth-signup` (`"exact": true`, `/api/auth/v1/users`, `POST` only). The previous file is kept as `atc-gateway/data/routes-backup-<time>.json` (0600);
+- a route you edited stays as it is. If it still reaches more than sign-up and `/v1/auth/`, `setup` and `up` warn and `doctor` fails: narrow it yourself;
+- if you narrowed or removed it yourself, no sign-up route is added back. To open sign-up again, add it (values as for `auth-public`):
+  `{ "id": "auth-signup", "pathPrefix": "/api/auth/v1/users", "exact": true, "stripPrefix": "/api/auth", "upstreams": [...], "methods": ["POST", "OPTIONS"], "injectApiKey": "AUTH_API_KEY", ... }`;
+- if you removed `media-user`, `setup --public` adds it again; with end users separated it is safe;
+- the gateway's media key becomes `readwrite` with the flag `enduser` (the secret stays), and `KEY_QUOTA_BYTES` gains `atc-gateway:209715200` (200 MiB for each user) unless you set a quota. Your values stay.
+
+**Files uploaded through the gateway before the upgrade belong to no user** (atc-media migration 6): users no longer see them, only admin keys do, until each one is assigned with `PUT /v1/files/:id/owner` and `{ "endUser": "<user id>" }`. List them with `GET /v1/files?owner=atc-gateway&unassigned=true`; your application knows which file belongs to whom. See atc-media `examples/end-user-files.md`.
+
+**Gateway, atc-auth, atc-media and the key flag change together.** With only one side new:
+- new atc-media, key without the flag: every gateway request on `media-user` answers `403 END_USER_NOT_ALLOWED`;
+- key with the flag, old atc-media: the flag is ignored, users still share files (and now one 200 MiB quota);
+- key with the flag, old atc-gateway: it sends `X-User-Id` already, so users are separated; `auth-signup` needs the new gateway, an old one refuses a `routes.json` with `exact`;
+- new atc-media, flagged key without a quota: atc-media does not start.
+
+A route with `auth: "user"` that injects another service's key (one you added) shares that key between all users: none but atc-media separates them. `setup` and `doctor` warn.
 
 **Every service: `TRUST_PROXY` is now `TRUST_PROXY_HOPS`**
 - `TRUST_PROXY_HOPS` is the number of reverse proxies in front (0-10, default 0); the client address is no longer whatever the client wrote into `X-Forwarded-For`. A service with a non-empty `TRUST_PROXY`, `false` included, does not start.

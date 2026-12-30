@@ -15,6 +15,7 @@ import { Installer } from './installer.js';
 import { McpConfig } from './mcp-config.js';
 import { KeyRotation } from './key-rotation.js';
 import { SecretFile } from './secret-file.js';
+import { RouteRules } from './gateway-routes.js';
 
 /**
  * One row of {@link Stack#matrix}: reachability plus a defensively-parsed `/v1/info`.
@@ -83,11 +84,11 @@ export class Stack {
     // The MCP server's own keys, issued with the other keys so every service .env carries them.
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
-    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); SecretFile.write(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
+    ctx.save((path, text) => { mkdirSync(dirname(path), { recursive: true }); this.#keepRoutes(path, text); SecretFile.write(path, text); this.log(`wrote ${path.replace(`${this.root}/`, '')}`); });
     const files = mcp.write(mcpEnv);
     this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
-    for (const line of ProxyHops.notices(ctx)) this.log(line);
+    for (const line of [...ProxyHops.notices(ctx), ...this.routeWarnings()]) this.log(line);
     const admin = await this.#firstAdmin(adminUsername, adminPassword);
     return { services: SERVICES.map((s) => ({ id: s.id, url: ctx.url(s.id) })), admin };
   }
@@ -148,7 +149,7 @@ export class Stack {
   async up({ splitWorkers = false, readyTimeoutMs = Stack.READY_TIMEOUT_MS } = {}) {
     await this.#requirePm2();
     await this.#syncEnv();
-    for (const line of this.proxyNotices()) this.log(line);
+    for (const line of [...this.proxyNotices(), ...this.routeWarnings()]) this.log(line);
     this.#restrictSecrets();
     for (const s of SERVICES) {
       if (!s.splitWorkers) continue;
@@ -220,6 +221,31 @@ export class Stack {
     return ProxyHops.notices(this.#installedContext());
   }
 
+  /** What the gateway's routes on disk open that they should not. See {@link RouteRules.findings}. */
+  routeWarnings() {
+    const routes = this.#routesDocument()?.routes;
+    if (!Array.isArray(routes)) return [];
+    const { broad, shared } = RouteRules.findings(routes);
+    return [...broad, ...shared].map((line) => `WARNING: ${line}`);
+  }
+
+  get #routesPath() {
+    return join(this.root, 'atc-gateway', 'routes.json');
+  }
+
+  /** @returns {any} the gateway's routes.json, or `null` before the first setup */
+  #routesDocument() {
+    return existsSync(this.#routesPath) ? JSON.parse(readFileSync(this.#routesPath, 'utf8')) : null;
+  }
+
+  /** Back up routes.json when `text` is about to change it. @param {string} path @param {string} text */
+  #keepRoutes(path, text) {
+    if (path !== this.#routesPath || !existsSync(path)) return;
+    const before = readFileSync(path, 'utf8');
+    if (before === text) return;
+    this.log(`atc-gateway: previous routes.json kept as ${RouteRules.backup(path, before).replace(`${this.root}/`, '')}`);
+  }
+
   /** A context that judges by the files on disk and runs nothing. */
   #installedContext() {
     return new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('reading the installation runs no commands'); } });
@@ -230,7 +256,8 @@ export class Stack {
    * the manifest is computed in memory like `setup` does, then only the missing keys are written to
    * the `.env` of the services that lack them (the manifest value when it sets one, the
    * `.env.example` value otherwise), plus the key list of any issuer whose list changed, the actor
-   * signing secrets (with `actorSigningKeyEnv` in the console's services.json) and the removal of
+   * signing secrets (with `actorSigningKeyEnv` in the console's services.json), atc-media's end-user
+   * quota, the replacement of the old auth route in routes.json and the removal of
    * `TRUST_PROXY`. Everything else in every `.env` stays byte for byte.
    * @returns {Promise<string[]>} the services whose files changed
    */
@@ -252,6 +279,8 @@ export class Stack {
       const example = keys.length ? EnvFile.load(join(this.root, s.id, '.env.example')) : null;
       for (const k of keys) own.set(k, computed.get(k) ?? example?.get(k) ?? '');
       if (s.keysVar && computed.get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, computed.get(s.keysVar) ?? '');
+      // atc-media refuses to start with an end-user key that has no quota.
+      if (s.id === 'atc-media' && (computed.get('KEY_QUOTA_BYTES') ?? '') !== (own.get('KEY_QUOTA_BYTES') ?? '')) own.set('KEY_QUOTA_BYTES', computed.get('KEY_QUOTA_BYTES') ?? '');
       const hadTrustProxy = own.effective('TRUST_PROXY') !== undefined;
       if (hadTrustProxy) own.delete('TRUST_PROXY');
       const decide = hadTrustProxy || keys.includes(ProxyHops.NAME) || ProxyHops.managed(own) || (behind.has(s.id) && own.effective(ProxyHops.NAME) === undefined);
@@ -273,8 +302,23 @@ export class Stack {
       changed.add('atc-console');
       this.log('atc-console: services.json gained actorSigningKeyEnv');
     }
+    const routes = this.#replacedRoutes(ctx);
+    if (routes) {
+      this.#keepRoutes(routes.path, routes.text);
+      writes.push(routes);
+      changed.add('atc-gateway');
+      this.log('atc-gateway: routes.json: the old auth-public route is replaced by auth-public (/api/auth/v1/auth/) and auth-signup (POST /api/auth/v1/users only)');
+    }
     SecretFile.writeAll(writes);
     return [...changed];
+  }
+
+  /** routes.json with the old auth route replaced, or `null` when there is none to replace. @param {SetupContext} ctx */
+  #replacedRoutes(ctx) {
+    const doc = this.#routesDocument();
+    if (!Array.isArray(doc?.routes)) return null;
+    const routes = ctx.replaceOldAuthRoute(doc.routes);
+    return routes === doc.routes ? null : { path: this.#routesPath, text: `${JSON.stringify({ ...doc, routes }, null, 2)}\n` };
   }
 
   /**
@@ -297,6 +341,9 @@ export class Stack {
     if (key && key.role !== CONSOLE_ROLES['atc-auth']) return true;
     const gateway = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-gateway');
     if (gateway && !gateway.scopes.split('+').includes('proxy')) return true;
+    const media = SetupContext.keyEntries(disk.get('atc-media')?.get('MEDIA_API_KEYS')).find((k) => k.holder === 'atc-gateway');
+    if (media && (media.role !== 'readwrite' || media.scopes !== 'enduser')) return true;
+    if (disk.size === SERVICES.length && this.#replacedRoutes(this.#installedContext())) return true;
     if (disk.size === SERVICES.length && ProxyHops.stale(this.#installedContext())) return true;
     return this.#consoleServicesWithSigning() !== null;
   }

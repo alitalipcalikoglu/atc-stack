@@ -107,6 +107,7 @@ export const POLICY = {
       { ops: ['atc-media.quarantine.delete'], reason: 'Deletes the only copy of a rejected upload; irreversible.' },
       { ops: ['atc-media.files.delete', 'atc-media.files.restore'], reason: 'Delete is irreversible (with permanent=true it removes the bytes at once); restore is its operator counterpart.' },
       { ops: ['atc-media.files.patch'], reason: 'Can switch a private file to public, which exposes it.' },
+      { ops: ['atc-media.files.assign'], reason: 'Admin-only: hands a file to another end user or key, which changes who can read it.' },
       { ops: ['atc-media.files.upload', 'atc-media.files.uploadTicketed', 'atc-media.tickets.create'], reason: 'Binary uploads do not fit MCP tool calls.' },
       { ops: ['atc-media.uploads.chunk', 'atc-media.uploads.complete', 'atc-media.uploads.abort', 'atc-media.uploads.status'], reason: 'Ticket-credential endpoints for upload clients (binary chunks, no API key), not an API for agents; abort deletes the received bytes.' },
     ],

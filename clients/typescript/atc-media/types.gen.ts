@@ -94,7 +94,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Storage used by the calling key, and its limits */
+        /** Storage used by the calling key or end user, and its limits */
         get: operations["atc-media.usage.get"];
         put?: never;
         post?: never;
@@ -112,13 +112,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List files owned by the calling API key
-         * @description Admin keys (`ADMIN_KEYS`) list every key's files, optionally narrowed with `owner`; other
-         *     keys always see only their own and `owner` is ignored.
+         * List files owned by the caller
+         * @description Admin keys (`ADMIN_KEYS`) list every key's files, optionally narrowed with `owner`,
+         *     `endUser` or `unassigned`; other keys always see only their own (a key that acts for end users:
+         *     that user's) and these three are ignored.
          *
          *     Keyset pagination, newest first. `nextCursor` is an opaque, base64url-encoded
          *     `<createdAt>:<id>` token; pass it back as `cursor` to fetch the next page. `null` means no
-         *     further pages. The filters (`q`, `mime`, `sha256`, `tag`, `deleted`, `owner`) combine and
+         *     further pages. The filters (`q`, `mime`, `sha256`, `tag`, `deleted`, `owner`, `endUser`, `unassigned`) combine and
          *     are kept across pages when the same ones are sent with the cursor.
          */
         get: operations["atc-media.files.list"];
@@ -199,6 +200,29 @@ export interface paths {
          * @description Only works within the `DELETE_GRACE_DAYS` grace window, before bytes are physically purged. The trash does not count against the quota, so the file must fit its owner's quota again.
          */
         post: operations["atc-media.files.restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a file to another owner (admin key)
+         * @description Works on live files and on files in the trash. `endUser` is required: a user id for a key that acts
+         *     for end users, or null for the key itself. `owner` defaults to the file's current key. This is how
+         *     files stored before their key acted for end users get their user. Emits `file.updated`; the same
+         *     owner again changes nothing. Audited as `atc-media.file.assign`.
+         */
+        put: operations["atc-media.files.assign"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -359,8 +383,8 @@ export interface paths {
         get: operations["atc-media.uploads.status"];
         /**
          * Upload against a single-use ticket
-         * @description Ticket-only auth: **no `Authorization` header is sent or checked on this route at all** —
-         *     the `{token}` path segment is the sole credential, matched against the hash of a live,
+         * @description Ticket-only auth: **no `Authorization` header is needed** — the `{token}` path
+         *     segment is the credential, matched against the hash of a live,
          *     unused, unexpired ticket from `POST /v1/uploads`. Designed to be called directly from a
          *     browser (see the `Cors` allow-list for this route's CORS behaviour).
          *
@@ -496,7 +520,8 @@ export interface paths {
         };
         /**
          * Prometheus text-format metrics
-         * @description Authenticated like any other `/v1/*`-style route (same `Authorization: Bearer <API key>`),
+         * @description Authenticated like any other `/v1/*`-style route (same `Authorization: Bearer <API key>`);
+         *     a key that acts for end users is refused (`403 FORBIDDEN`), since these are totals over every owner,
          *     but registered outside `/v1` and, uniformly across this platform, exempt from this
          *     service's own rate limiter (a Prometheus scraper hits it on a fixed schedule; rate
          *     limiting it would be actively harmful).
@@ -528,7 +553,7 @@ export interface components {
         };
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE`, `NOT_CHUNKED`, `CHUNK_SIZE_MISMATCH`, `CHUNK_CHECKSUM_MISMATCH` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `UPLOAD_INCOMPLETE` (409); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the key's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_CURSOR`, `EMPTY`, `STREAM_ERROR`, `NOT_AN_IMAGE`, `NOT_CHUNKED`, `CHUNK_SIZE_MISMATCH`, `CHUNK_CHECKSUM_MISMATCH`, `END_USER_REQUIRED`, `END_USER_INVALID` (400); `UNAUTHORIZED`, `INVALID_TICKET` (401); `FORBIDDEN`, `END_USER_NOT_ALLOWED` (403); `NOT_FOUND`, `UNKNOWN_VARIANT` (404); `UPLOAD_INCOMPLETE` (409); `TOO_LARGE`, `SCAN_SIZE_LIMIT` (413); `UNSUPPORTED_TYPE` (415); `INVALID_IMAGE`, `INFECTED` (422); `RATE_LIMITED` (429); `VARIANT_BUSY`, `SCAN_UNAVAILABLE` (503); `QUOTA_EXCEEDED` (the owner's storage quota, `details.limitBytes`) and `STORAGE_FULL` (the disk) are 507, Insufficient Storage: in this service a quota is storage, not a rate. */
                 code: string;
                 message: string;
                 /**
@@ -541,6 +566,10 @@ export interface components {
         };
         /** @description The platform's one id format, `fil_<base36 time><16 hex>`. */
         FileId: string;
+        /** @description Id of an API key in `MEDIA_API_KEYS`. */
+        KeyId: string;
+        /** @description Id of an end user, as the gateway sends it in `X-User-Id`. */
+        EndUserId: string;
         /** @enum {string} */
         Visibility: "public" | "private";
         FileName: string;
@@ -591,6 +620,8 @@ export interface components {
             visibility: components["schemas"]["Visibility"];
             /** @description Id of the API key that owns the file. */
             owner: string;
+            /** @description The user the key acted for; null for the key's own files. */
+            endUser: string | null;
             tags: components["schemas"]["Tags"];
             /** Format: date-time */
             createdAt: string;
@@ -606,6 +637,8 @@ export interface components {
             id: string;
             /** @description Key id that uploaded it. */
             owner: string;
+            /** @description The user the key acted for. */
+            endUser: string | null;
             name: string;
             mime: string | null;
             size: number;
@@ -715,7 +748,8 @@ export interface components {
          * @description `INVALID_IMAGE` — the sniffed type is a raster image format, but the bytes fail to decode,
          *     have no dimensions, or exceed `MAX_IMAGE_PIXELS` (decompression-bomb guard). Or, with
          *     `CLAMD_HOST` set, `INFECTED` — the virus scan found malware; the upload was moved to the
-         *     quarantine and `details` carries `{quarantineId, signature}`.
+         *     quarantine and `details` carries `{quarantineId, signature}` (no `quarantineId` when an end user's
+         *     quarantine room is used up: the upload was discarded).
          */
         InvalidImage: {
             headers: {
@@ -734,7 +768,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `INVALID_TICKET` — the ticket is unknown, already used, aborted or expired. This route never checks `Authorization`. */
+        /** @description `INVALID_TICKET` — the ticket is unknown, already used, aborted or expired, or belongs to another owner than the API key sent along. */
         InvalidTicket: {
             headers: {
                 [name: string]: unknown;
@@ -743,7 +777,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `FORBIDDEN` — this API key is not in `ADMIN_KEYS`. */
+        /** @description `FORBIDDEN` — this API key does not have the role the route needs; `END_USER_NOT_ALLOWED` — it sent `X-User-Id` without acting for end users. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -753,7 +787,7 @@ export interface components {
             };
         };
         /**
-         * @description `RATE_LIMITED` — this API key exceeded `RATE_LIMIT_MAX` requests/minute
+         * @description `RATE_LIMITED` — this API key (or this end user, for a key that acts for them) exceeded `RATE_LIMIT_MAX` requests/minute
          *     (service default 600) against `/v1/*`. Not applicable to `PUT /v1/uploads/{token}`,
          *     `GET /files/{id}/{variant}` or `GET /metrics`, none of which sit behind this limiter.
          */
@@ -938,9 +972,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         keyId: string;
-                        /** @description Bytes of the key's live files (each file counts its full size */
+                        /** @description The user the key acted for. */
+                        endUser: string | null;
+                        /** @description Bytes in the trash and the quarantine. For an end user the part above one quota counts against new uploads. */
+                        retainedBytes: number;
+                        /** @description Bytes of the owner's live files (each file counts its full size */
                         usedBytes: number;
-                        /** @description `KEY_QUOTA_BYTES` or `DEFAULT_QUOTA_BYTES`; null = unlimited. */
+                        /** @description `KEY_QUOTA_BYTES` or `DEFAULT_QUOTA_BYTES`, per user for a key that acts for end users; null = unlimited. */
                         quotaBytes: number | null;
                         maxUploadBytes: number;
                     };
@@ -965,7 +1003,11 @@ export interface operations {
                 /** @description Opaque `nextCursor` value from a previous page. */
                 cursor?: string;
                 /** @description Admin keys only — list this key id's files. */
-                owner?: string;
+                owner?: components["schemas"]["KeyId"];
+                /** @description Admin keys only — list this end user's files. */
+                endUser?: components["schemas"]["EndUserId"];
+                /** @description Admin keys only — `true` lists files without an end user. Not together with `endUser`. */
+                unassigned?: "true" | "false";
                 /** @description `true` lists the trash (soft-deleted files not yet purged; `deletedAt` set, `urls` null) instead of the live files. */
                 deleted?: "true" | "false";
             };
@@ -975,7 +1017,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of files owned by the calling key. */
+            /** @description A page of files owned by the caller. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -985,8 +1027,9 @@ export interface operations {
                 };
             };
             /**
-             * @description `VALIDATION_FAILED` (malformed `limit`/`cursor`) or `INVALID_CURSOR` (`cursor`
-             *     passed schema validation but is not a `nextCursor` this list issued).
+             * @description `VALIDATION_FAILED` (malformed `limit`/`cursor`), `INVALID_ARGUMENT` (`endUser` together with
+             *     `unassigned=true`) or `INVALID_CURSOR` (`cursor` passed schema validation but is not a
+             *     `nextCursor` this list issued).
              */
             400: {
                 headers: {
@@ -1088,7 +1131,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or is owned by a different API key. */
+            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or belongs to another owner. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1132,7 +1175,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description `NOT_FOUND` — file does not exist, is already soft-deleted (plain delete), or is owned by a different API key. */
+            /** @description `NOT_FOUND` — file does not exist, is already soft-deleted (plain delete), or belongs to another owner. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1180,7 +1223,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or is owned by a different API key. */
+            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or belongs to another owner. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1215,7 +1258,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `NOT_FOUND` — file does not exist or is owned by a different API key (restorable regardless of current soft-delete state, as long as both are true). */
+            /** @description `NOT_FOUND` — file does not exist or belongs to another owner (restorable regardless of current soft-delete state, as long as both are true). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1226,6 +1269,71 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             /** @description `QUOTA_EXCEEDED` — the file no longer fits its owner's storage quota; it stays in the trash. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    "atc-media.files.assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    owner?: components["schemas"]["KeyId"];
+                    endUser: components["schemas"]["EndUserId"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The file and its owner before the call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        file: components["schemas"]["FileView"];
+                        previous: {
+                            owner: string;
+                            endUser: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`, or `INVALID_ARGUMENT` — `owner` is not a configured key, or `endUser` is set for a key that does not act for end users. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `NOT_FOUND` — no such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description `QUOTA_EXCEEDED` — a live file does not fit the new owner's quota; nothing changed. */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -1275,7 +1383,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or is owned by a different API key. */
+            /** @description `NOT_FOUND` — file does not exist, is soft-deleted, or belongs to another owner. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1989,6 +2097,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

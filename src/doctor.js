@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
+import { RouteRules } from './gateway-routes.js';
 import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
 import { Stack } from './stack.js';
@@ -67,6 +68,7 @@ export class Doctor {
     checks.push(this.#signingKeys());
     checks.push(...this.#apiKeys());
     checks.push(this.#clientAddresses());
+    checks.push(this.#gatewayRoutes());
     checks.push(this.#versions());
     checks.push(await this.#clock());
     return { checks, ok: checks.every((c) => c.status !== 'fail') };
@@ -218,6 +220,20 @@ export class Doctor {
       return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'no reachable service trusts a proxy header, and none behind the gateway is left to take its address for the client\'s' };
     } catch (err) {
       return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** See {@link RouteRules.findings}: an open auth route fails, a key shared between users warns. @returns {Check} */
+  #gatewayRoutes() {
+    const name = 'gateway routes';
+    const path = join(this.root, 'atc-gateway', 'routes.json');
+    if (!existsSync(path)) return { name, status: 'ok', detail: 'no routes.json yet' };
+    try {
+      const { broad, shared } = RouteRules.findings(JSON.parse(readFileSync(path, 'utf8')).routes ?? []);
+      if (broad.length) return { name, status: 'fail', detail: [...broad, ...shared].join(' ') };
+      return shared.length ? { name, status: 'warn', detail: shared.join(' ') } : { name, status: 'ok', detail: 'only sign-up and /v1/auth/ are public on atc-auth, and no key is shared between users who see each other\'s data' };
+    } catch (err) {
+      return { name, status: 'fail', detail: `atc-gateway/routes.json cannot be read: ${err instanceof Error ? err.name : 'error'}` };
     }
   }
 

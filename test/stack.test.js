@@ -166,7 +166,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual(services.find((/** @type {any} */ s) => s.id === 'atc-notify').polling, { enabled: true, intervalSec: 30 });
   const routes = JSON.parse(written['atc-gateway/routes.json']);
   assert.equal(routes.jwt.jwksUrl, 'http://127.0.0.1:3002/.well-known/jwks.json');
-  assert.deepEqual(routes.routes.map((/** @type {any} */ r) => r.id), ['auth-public', 'media-user', 'media-files', 'content-bundles', 'jwks', 'status-page', 'payments-webhooks']);
+  assert.deepEqual(routes.routes.map((/** @type {any} */ r) => r.id), ['auth-public', 'auth-signup', 'media-user', 'media-files', 'content-bundles', 'jwks', 'status-page', 'payments-webhooks']);
   // stripPrefix removes only a literal substring of the caller's URL (gateway has no path-insert
   // capability); the caller must therefore include the target's real upstream path verbatim after
   // pathPrefix. Regression for the Stage 1.1 finding: a caller hitting the *short* form the route
@@ -175,7 +175,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   const authPublic = routes.routes.find((/** @type {any} */ r) => r.id === 'auth-public');
   assert.deepEqual(authPublic.policy, { name: 'auth-public', subject: 'ip', cost: 1, failOpen: true }, 'login routes use the shared rate-limit policy');
   assert.equal(env('atc-ratelimit').POLICY_SEEDS, 'auth-public=20/60', 'and the policy exists');
-  assert.deepEqual([authPublic.pathPrefix, authPublic.stripPrefix], ['/api/auth/', '/api/auth']);
+  assert.deepEqual([authPublic.pathPrefix, authPublic.stripPrefix], ['/api/auth/v1/auth/', '/api/auth']);
   assert.equal('/api/auth/v1/auth/login'.slice(authPublic.stripPrefix.length), '/v1/auth/login');
   const mediaUser = routes.routes.find((/** @type {any} */ r) => r.id === 'media-user');
   assert.deepEqual([mediaUser.pathPrefix, mediaUser.stripPrefix], ['/api/media/', '/api/media']);
@@ -266,7 +266,7 @@ test('server mode keeps secure defaults and operator URLs', async () => {
   assert.equal(ctx.env('atc-media').get('PUBLIC_BASE_URL'), 'https://media.mysite.com');
   assert.equal(ctx.env('atc-media').get('SIGNING_SECRET'), 'a'.repeat(64));
   assert.equal(ctx.env('atc-media').get('CORS_ORIGINS'), 'https://mysite.com');
-  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-notify:[0-9a-f]{64}:read,atc-export:[0-9a-f]{64},atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64},atc-console:[0-9a-f]{64}$`));
+  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-notify:[0-9a-f]{64}:read,atc-export:[0-9a-f]{64},atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64}:readwrite:enduser,atc-console:[0-9a-f]{64}$`));
   assert.equal(ctx.env('atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'false');
   assert.equal(ctx.env('atc-console').get('COOKIE_SECURE'), 'true');
   assert.equal(ctx.env('atc-auth').get('NOTIFY_URL'), 'http://10.0.0.5:3001');

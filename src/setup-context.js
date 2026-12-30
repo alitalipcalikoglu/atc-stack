@@ -4,6 +4,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { EnvKnobs } from './env-knobs.js';
+import { RouteRules } from './gateway-routes.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
 import { ProxyHops } from './proxy-hops.js';
 
@@ -243,12 +244,32 @@ export class SetupContext {
     // upgraded server does not silently miss a route the new services need.
     const current = /** @type {GatewayRoutes} */ (JSON.parse(readFileSync(existing, 'utf8')));
     if (this.installed) return current;
-    const routes = Array.isArray(current.routes) ? [...current.routes] : [];
+    const written = Array.isArray(current.routes) ? current.routes : [];
+    const routes = this.replaceOldAuthRoute(written);
+    if (!quiet && routes !== written) this.log('atc-gateway: routes.json: the old auth-public route is replaced by auth-public (/api/auth/v1/auth/) and auth-signup (POST /api/auth/v1/users only)');
     const have = new Set(routes.map((r) => r.id));
-    const added = defaults.routes.filter((r) => !have.has(r.id));
-    if (!added.length) return current;
+    // An operator who has an auth route of their own, narrowed or not, gets none added next to it.
+    const opensAuth = RouteRules.opensAuth(/** @type {import('./gateway-routes.js').Route[]} */ (/** @type {unknown} */ (routes)));
+    const added = defaults.routes.filter((r) => !have.has(r.id) && !(opensAuth && RouteRules.AUTH_IDS.includes(r.id)));
+    if (!added.length) return routes === written ? current : { ...current, routes };
     if (!quiet) this.log(`atc-gateway: routes.json gains ${added.length} route(s) this release adds: ${added.map((r) => r.id).join(', ')}; review their upstreams, methods and limits in atc-gateway/routes.json before relying on them`);
     return { ...current, routes: [...routes, ...added] };
+  }
+
+  /**
+   * {@link RouteRules.replaceOldAuth} for this stack; returns `routes` itself when nothing changes.
+   * @param {GatewayRoutes['routes']} routes
+   * @returns {GatewayRoutes['routes']}
+   */
+  replaceOldAuthRoute(routes) {
+    const names = this.#names('atc-auth');
+    const port = String(SetupContext.port('atc-auth'));
+    const isAuth = (/** @type {string} */ raw) => {
+      const url = URL.parse(raw);
+      return url !== null && url.port === port && names.includes(url.hostname);
+    };
+    const defaults = /** @type {import('./gateway-routes.js').Route[]} */ (/** @type {unknown} */ (this.#defaultRoutes().routes));
+    return /** @type {GatewayRoutes['routes']} */ (/** @type {unknown} */ (RouteRules.replaceOldAuth(/** @type {import('./gateway-routes.js').Route[]} */ (/** @type {unknown} */ (routes)), defaults, isAuth)));
   }
 
   /** The services the gateway's routes send requests to, by the port and a host that is this stack's. */
@@ -279,12 +300,17 @@ export class SetupContext {
 
   /** The routes a fresh stack writes. @returns {GatewayRoutes} */
   #defaultRoutes() {
+    // Only sign-up and /v1/auth/ may be public: atc-auth's user management shares the /v1/users path.
+    const auth = (/** @type {string} */ id, /** @type {Record<string, unknown>} */ path) => ({
+      id, ...path, stripPrefix: '/api/auth', upstreams: [this.url('atc-auth')], methods: ['POST', 'OPTIONS'], injectApiKey: 'AUTH_API_KEY', cors: ['*'], rateLimit: 60, bodyLimit: 16384,
+      // Shared, restart-proof brute-force limit per client IP on top of the local one; the local limit still protects when ratelimit is down.
+      policy: { name: 'auth-public', subject: 'ip', cost: 1, failOpen: true },
+    });
     return {
       jwt: { jwksUrl: `${this.url('atc-auth')}/.well-known/jwks.json`, issuer: this.url('atc-gateway'), audience: this.env('atc-auth').get('JWT_AUDIENCE') || 'app' },
       routes: [
-        { id: 'auth-public', pathPrefix: '/api/auth/', stripPrefix: '/api/auth', upstreams: [this.url('atc-auth')], methods: ['POST', 'OPTIONS'], injectApiKey: 'AUTH_API_KEY', cors: ['*'], rateLimit: 60, bodyLimit: 16384,
-          // Shared, restart-proof brute-force limit per client IP on top of the local one; the local limit still protects when ratelimit is down.
-          policy: { name: 'auth-public', subject: 'ip', cost: 1, failOpen: true } },
+        auth('auth-public', { pathPrefix: '/api/auth/v1/auth/' }),
+        auth('auth-signup', { pathPrefix: '/api/auth/v1/users', exact: true }),
         { id: 'media-user', pathPrefix: '/api/media/', stripPrefix: '/api/media', upstreams: [this.url('atc-media')], auth: 'user', injectApiKey: 'MEDIA_API_KEY', cors: ['*'], bodyLimit: 26214400, timeoutMs: 120000 },
         { id: 'media-files', pathPrefix: '/files/', upstreams: [this.url('atc-media')], methods: ['GET', 'HEAD', 'OPTIONS'], cors: ['*'], rateLimit: 1200, timeoutMs: 120000 },
         { id: 'content-bundles', pathPrefix: '/api/content/v1/bundles/', stripPrefix: '/api/content', upstreams: [this.url('atc-content')], methods: ['GET', 'HEAD', 'OPTIONS'], injectApiKey: 'CONTENT_API_KEY', cors: ['*'], rateLimit: 600 },

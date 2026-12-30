@@ -166,7 +166,7 @@ one (see `atc-media/docs/READINESS.md`, "Readiness endpoint").
 
 ## Metrics, alert rules and a dashboard
 
-Every service serves Prometheus text on `/metrics` behind a `read` key (`Authorization: Bearer <key>`). One scrape job per service, named after the service id, keeps the rules portable:
+Every service serves Prometheus text on `/metrics` behind a `read` key (`Authorization: Bearer <key>`). Never scrape atc-media with the gateway's key: it acts for end users and gets `403`. One scrape job per service, named after the service id, keeps the rules portable:
 
 ```yaml
 scrape_configs:

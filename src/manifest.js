@@ -1,3 +1,5 @@
+import { EnvKnobs } from './env-knobs.js';
+
 /**
  * Every service in the stack, in start order. Adding a service means adding one entry here
  * (and, for services the console shows, the console entry's `keys` list and `services.json`).
@@ -53,6 +55,18 @@ const actorEnv = (c, id) => ({ ACTOR_KEYS: 'atc-console', ACTOR_SIGNING_KEY: c.s
  */
 const withDataTypes = (list) => [...new Set([...list.split(',').map((t) => t.trim()).filter(Boolean), 'text/csv', 'application/x-ndjson', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.sqlite3', 'application/gzip', 'application/vnd.atc-backup'])].join(',');
 
+/**
+ * atc-media's `KEY_QUOTA_BYTES`: the operator's entries, plus a quota for each user of the gateway's
+ * end-user key unless an entry or `DEFAULT_QUOTA_BYTES` already sets one.
+ * @param {import('./setup-context.js').SetupContext} c
+ */
+const endUserQuota = (c) => {
+  const e = c.env('atc-media');
+  const entries = (e.get('KEY_QUOTA_BYTES') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!entries.some((x) => x.startsWith('atc-gateway:')) && !(Number(e.get('DEFAULT_QUOTA_BYTES')) > 0)) entries.push(`atc-gateway:${EnvKnobs.END_USER_QUOTA_BYTES}`);
+  return entries.join(',');
+};
+
 /** Files and directories atc-backup archives besides the databases: the media blobs and the signing keys (relative to the workspace). */
 export const BACKUP_TREES = Object.freeze({
   'atc-media-files': 'atc-media/data/files', 'atc-auth-keys': 'atc-auth/keys', 'atc-audit-keys': 'atc-audit/keys',
@@ -104,6 +118,7 @@ export const SERVICES = [
       PUBLIC_BASE_URL: c.publicUrl('atc-media'), SIGNING_SECRET: c.secret('atc-media', 'SIGNING_SECRET'), CORS_ORIGINS: c.keep('atc-media', 'CORS_ORIGINS', c.url('atc-gateway')),
       // Database backups (atc-backup) are far larger than the default upload limit.
       KEY_MAX_UPLOAD_BYTES: 'atc-backup:1073741824,atc-export:268435456',
+      KEY_QUOTA_BYTES: endUserQuota(c),
       ADMIN_KEYS: 'atc-console,atc-notify', // the console browses every key's files and the virus quarantine; notify (a read key) fetches any caller's attachments
       CLAMD_HOST: c.keep('atc-media', 'CLAMD_HOST', ''),
       ALLOWED_TYPES: withDataTypes(c.keep('atc-media', 'ALLOWED_TYPES', 'image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf')),
@@ -274,7 +289,7 @@ export const SERVICES = [
   {
     id: 'atc-gateway', port: 3000,
     env: (c) => ({
-      METRICS_TOKEN: c.secret('atc-gateway', 'METRICS_TOKEN'), AUTH_API_KEY: c.issue('atc-auth', 'atc-gateway', 'readwrite', 'proxy'), MEDIA_API_KEY: c.issue('atc-media', 'atc-gateway'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-gateway'),
+      METRICS_TOKEN: c.secret('atc-gateway', 'METRICS_TOKEN'), AUTH_API_KEY: c.issue('atc-auth', 'atc-gateway', 'readwrite', 'proxy'), MEDIA_API_KEY: c.issue('atc-media', 'atc-gateway', 'readwrite', 'enduser'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-gateway'),
       // Routes may declare "policy" (central rate limits) and "atc-geo": true (X-Geo-* headers); the keys are issued here so routes.json can use them at once.
       RATELIMIT_URL: c.url('atc-ratelimit'), RATELIMIT_API_KEY: c.issue('atc-ratelimit', 'atc-gateway', 'check'), GEO_URL: c.url('atc-geo'), GEO_API_KEY: c.issue('atc-geo', 'atc-gateway', 'read'),
       // Injected on the anonymous content-bundles route, so scoped: only the namespaces named here are public (default: one called "public").

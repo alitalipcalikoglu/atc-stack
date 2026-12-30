@@ -13,6 +13,7 @@
     { "method": "PATCH", "path": "/v1/files/{id}" },
     { "method": "DELETE", "path": "/v1/files/{id}" },
     { "method": "POST", "path": "/v1/files/{id}/restore" },
+    { "method": "PUT", "path": "/v1/files/{id}/owner" },
     { "method": "POST", "path": "/v1/files/{id}/urls" },
     { "method": "POST", "path": "/v1/uploads" },
     { "method": "GET", "path": "/v1/usage" },

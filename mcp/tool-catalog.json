@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-30",
-  "totalOperations": 823,
+  "totalOperations": 824,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -6140,6 +6140,16 @@
     },
     {
       "service": "atc-media",
+      "operationId": "atc-media.files.assign",
+      "method": "PUT",
+      "path": "/v1/files/{id}/owner",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
+    },
+    {
+      "service": "atc-media",
       "operationId": "atc-media.files.delete",
       "method": "DELETE",
       "path": "/v1/files/{id}",
@@ -9513,6 +9523,12 @@
             "atc-media.files.patch"
           ],
           "reason": "Can switch a private file to public, which exposes it."
+        },
+        {
+          "ops": [
+            "atc-media.files.assign"
+          ],
+          "reason": "Admin-only: hands a file to another end user or key, which changes who can read it."
         },
         {
           "ops": [

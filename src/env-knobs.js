@@ -7,6 +7,12 @@
  * when a service's `.env.example` gains a key that is in neither place, or a default drifts.
  */
 export class EnvKnobs {
+  /**
+   * Bytes each signed-in user may store through the gateway's media key (200 MiB). The manifest puts
+   * it into atc-media's `KEY_QUOTA_BYTES` unless the operator set a quota.
+   */
+  static END_USER_QUOTA_BYTES = '209715200';
+
   /** Keys that belong to the host, not to the stack: where and how the process listens. */
   static HOST_ONLY = Object.freeze(["HOST","PORT","TLS_CERT_PATH","TLS_KEY_PATH"]);
 
@@ -104,7 +110,6 @@ export class EnvKnobs {
       MAX_UPLOAD_BYTES: "26214400",
       MAX_CHUNK_BYTES: "8388608",
       UPLOAD_TTL_MINUTES: "60",
-      KEY_QUOTA_BYTES: "",
       DEFAULT_QUOTA_BYTES: "0",
       MIN_FREE_BYTES: "0",
       MAX_IMAGE_PIXELS: "50000000",
