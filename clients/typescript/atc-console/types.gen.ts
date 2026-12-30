@@ -6984,7 +6984,7 @@ export interface components {
         /** @description Error envelope produced by console's `ServiceError` branch, i.e. every failure that originated in — or while reaching — a downstream service. It is the plain `ErrorEnvelope` plus one extra field, `service`, naming the service instance that failed. `service` is absent when the failure is console-side routing rather than a downstream response (`UNKNOWN_SERVICE`, thrown by `ServiceClients#get` before any service is picked). */
         DownstreamErrorEnvelope: {
             error: {
-                /** @description The downstream service's own `error.code` when it sent one; otherwise `UNKNOWN_SERVICE` (404, unknown `sid` or an instance of the wrong type), `UPSTREAM_UNREACHABLE` (502, transport failure or timeout), `UPSTREAM_ERROR` (downstream 5xx with no parseable code) or `UPSTREAM_REJECTED` (downstream 4xx with no parseable code). */
+                /** @description The downstream service's own `error.code` when it sent one; otherwise `UNKNOWN_SERVICE` (404, unknown `sid` or an instance of the wrong type), `UPSTREAM_UNREACHABLE` (502, transport failure or timeout), `UPSTREAM_TOO_LARGE` (502, an answer above 64 MiB), `UPSTREAM_ERROR` (downstream 5xx with no parseable code) or `UPSTREAM_REJECTED` (downstream 4xx with no parseable code). */
                 code: string;
                 message: string;
                 /** @description The failing service instance id (`sid`). Absent for `UNKNOWN_SERVICE`. */

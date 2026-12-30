@@ -13,6 +13,20 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.49
+
+Shared infrastructure moved into atc-service-core. 836 operations, 193 tools, as in 1.48. No database migrations, no new environment variables, and event types, metric names and idempotency keys stay the same.
+
+**atc-auth and atc-status refuse an `http` `WEBHOOK_OUT_URL`**
+- Both now follow the rule of the other services: **`https` only, otherwise the service does not start** (`configuration error: ...`). `ALLOW_INSECURE_URLS=true` allows `http`; `setup` writes it on a local install, so nothing changes there. On a split deployment check the two `.env` files before the upgrade.
+
+**Error texts**
+- A call that used up its time reads `<target> timed out after <n>ms` everywhere, with ` resolving the address` when the DNS lookup took it. Anything that matches the older texts in delivery logs needs the new one.
+- The console answers `502 UPSTREAM_UNREACHABLE` when a service breaks off in the middle of an answer (it was a `500`), and `502 UPSTREAM_TOO_LARGE` above 64 MiB.
+
+**atc-payments**
+- With `WEBHOOK_OUT_URL` unset, events left in the outbox from before are deleted after `EVENT_RETENTION_DAYS`, as atc-media and atc-notify already do.
+
 ## Upgrading to 1.48
 
 New console screens and one atc-backup fix. 836 operations, 193 tools. No database migrations and no new environment variables in this release, and `setup` issues the same keys and roles: run `stack upgrade` as usual.
