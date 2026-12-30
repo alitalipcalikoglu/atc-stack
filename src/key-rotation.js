@@ -41,7 +41,7 @@ export class KeyRotation {
    *   written nowhere but in the issuer's list, for the operator to hand out.
    */
   async run({ issuer, holder, all = false, expires }) {
-    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: () => { throw new Error('keys rotate runs no commands'); }, log: this.log });
+    const ctx = SetupContext.forInstallation(this.root, { run: () => { throw new Error('keys rotate runs no commands'); }, log: this.log });
     const keysVar = SetupContext.service(issuer).keysVar;
     const holders = all ? ctx.holdersOf(issuer) : holder ? [holder] : [];
     if (!holders.length) throw new Error(all ? `${issuer} has issued no keys` : 'name a holder or pass --all');

@@ -63,7 +63,7 @@ Options intentionally stay small:
 - `--split-workers`: forward the existing split-worker topology to `stack up`.
 - `--dry-run`: perform read-only prerequisite, remote-ref, and existing-checkout validation and
   print the plan and resolved commits; no clone, fetch, install, setup, or startup occurs.
-- Existing setup options `--host`, `--public`, `--admin-username`, and `--admin-password` are passed to
+- Existing setup options `--host`, `--public`, `--local`, `--admin-username`, and `--admin-password` are passed to
   the established setup path. `install:all` never prints a password; on a fresh install, supply
   `--admin-password` so the credential is known, or reset the generated credential afterward with
   Console's admin CLI.
@@ -157,7 +157,7 @@ stashed). It runs in two phases because the stack checkout is one of the reposit
 the old code verifies, backs up and fast-forwards its own checkout, then re-executes
 `bin/stack.js upgrade --continue` from the new code, which moves the other repositories to the
 commits the new supported manifest records, runs `npm ci` in each, then `setup`, `up` and the
-version matrix. Pass the same `--host`/`--public`/`--split-workers` you used for `setup` and `up`.
+version matrix. The installation keeps its host and mode (`--host`, `--public` and `--local` change them, as in `setup`).
 When `up` reports a service down the upgrade stops and names the snapshot to `restore`.
 
 Operator maintenance (post-production Phase 4 — today: media only):
@@ -188,22 +188,28 @@ Running `setup` again is safe: existing secrets, keys and any value you edited b
 
 By default the stack is **local**: `HOST=127.0.0.1`, plain HTTP everywhere (every service gets `ALLOW_INSECURE_URLS=true`, the 1.34 exception to the https-only rule for configured `*_URL`s; the stack sets it whenever the URLs it hands out are http, in `--public` mode too, because the services reach each other over your private network without TLS; terminate TLS between hosts, change the URLs to https and drop the variable to close it), `COOKIE_SECURE=false`, notify's mail transport `json:` (mails are logged, not sent), and the outbound guards of scheduler and webhook-out opened for loopback (`TARGET_ALLOW_HTTP=true`, `TARGET_ALLOW_PRIVATE=true`, `TARGET_ALLOWED_HOSTS=127.0.0.1,localhost`) so jobs and webhooks can reach the other services and local receivers.
 
-`npm run setup -- --public --host 10.0.0.5` keeps every security default from the templates (HTTPS-only outbound, secure cookies, allowlists empty until you fill them), uses the given host for service-to-service URLs, keeps `PUBLIC_BASE_URL`s you set, and does not rewrite an existing `atc-gateway/routes.json`. Put a TLS-terminating proxy in front and set the hop counts below.
+`npm run setup -- --public --host 10.0.0.5` keeps every security default from the templates (HTTPS-only outbound, secure cookies, allowlists empty until you fill them), uses the given host for service-to-service URLs, keeps `PUBLIC_BASE_URL`s you set, and does not rewrite an existing `atc-gateway/routes.json`. Put a TLS-terminating proxy in front and list it as described below.
 
-### Proxies and `TRUST_PROXY_HOPS`
+The host and the kind of installation are recorded in a comment in `atc-console/.env`. `setup`, `up`, `upgrade`, `keys`, `mcp:config` and `doctor` go by it, so leaving out `--public` or `--host` later changes nothing: each service keeps the `HOST` in its own `.env`, and the others are pointed at it. `--public`, `--local` and `--host` change the mode on purpose; `--host` moves every service. An end-user token issuer you wrote into `atc-auth/.env` (`JWT_ISSUER`) stays. For an installation from before 1.47 the mode is derived from its files; when they disagree, `setup` and `upgrade` stop and ask for `--public` or `--local` once.
 
-`TRUST_PROXY_HOPS` (0-10, default 0) is the number of reverse proxies in front of a process; the client address is taken from that many entries of `X-Forwarded-For`, counted from the right. A number that is too high lets a client choose its address, and so does any number above 0 on a port that something other than those proxies can reach. Set it in `atc-gateway/.env` (1 for one TLS terminator in front of it), then run `npm run setup`.
+### Proxies and `TRUSTED_PROXIES`
 
-The services the gateway's routes send requests to (auth, media, content, status and payments with the generated routes) get the gateway's number plus one **only where nothing else reaches them**: a loopback `HOST` under PM2, or no published port under compose (media publishes one). Everywhere else, all of them on a `--public` install, they get 0. `up` derives its own numbers again from the `HOST`, the gateway's count and the `routes.json` on disk, and `doctor` warns about any service reachable over the network with a number above 0, yours included. The stack marks each number it writes with a `# set by atc-stack` line and keeps any number without that line, 0 included. The console and every other service are not behind the gateway; write their number yourself when a proxy of yours is in front (the console behind one TLS terminator: 1).
+`TRUSTED_PROXIES` lists the addresses whose `X-Forwarded-*` headers a service believes: IP addresses and CIDR ranges, comma separated, no host names. The service reads `X-Forwarded-For` from the right over the listed addresses; the first one that is not listed is the client. A connection from an address that is not listed loses its forwarding headers and is its own client, so a service may be reachable directly and through the gateway at once.
 
-A service that is behind the gateway and also reachable without it therefore takes the gateway's address for the client's. `setup`, `up` and `compose` say which, and `doctor` reports it. You choose, per service:
+| `.env` | Lists | Written by |
+|---|---|---|
+| Services the gateway's routes send requests to (auth, media, content, status and payments with the generated routes) | the address the gateway connects from: `127.0.0.1,::1` when the route names loopback, the host's own address when it names that (`--host 10.0.0.5`), the gateway's fixed address under compose | `setup`; `up` again when `HOST` or `routes.json` changed |
+| `atc-gateway` | what stands in front of the gateway: your TLS terminator, a CDN's published ranges | you |
+| `atc-console` | what stands in front of the console | you |
+| every other service | nothing | `setup` |
 
-1. Let only the gateway (and the proxies you counted) reach the port, by firewall or private network, and write `TRUST_PROXY_HOPS=<gateway's number + 1>` in its `.env`.
-2. Accept it: delete the `# set by atc-stack` line above its `TRUST_PROXY_HOPS=0`. With 0, limits counted per address are shared by everyone who comes through the gateway (atc-status allows 10 subscription or preference requests a minute in total, atc-content counts anonymous bundle requests together).
+The gateway passes on exactly one address, the client it found, so the services never list what is in front of the gateway. The stack marks each list it writes with a `# set by atc-stack` line and keeps any list without that line, an empty one included. If services run on several hosts, or a route names a service by host name, the stack cannot know the gateway's address: `setup` and `up` say so, and you write it in that service's `.env`.
 
-atc-auth is not listed and needs neither: the gateway's key has the `proxy` flag there, so auth takes the client address the gateway names (`X-Client-IP`, which the gateway never passes on from a client) for sign-in records and per-address lockouts, and trusts nothing a direct caller writes.
+Listing loopback means that every process on the host can name a client address to the services behind the gateway, by connecting to their port and writing the header. That is accepted on a host that runs only this stack: such a process could read the `.env` files of the same user anyway. It also covers everything that arrives over loopback on behalf of someone else, which is not accepted: an SSH tunnel, a TCP forwarder or a container port proxy hands outside connections over as `127.0.0.1` with the header as the outside caller wrote it. Do not point one at a service port. An HTTP proxy on the same host that serves such a service directly (media, for example) must set or append `X-Forwarded-For`, never pass on the caller's.
 
-The boolean `TRUST_PROXY` is gone and every service refuses to start while it is set. `setup` and `up` remove it: `false` is dropped, `true` behind the gateway becomes the derived number, `true` elsewhere is replaced by a `TRUST_PROXY_HOPS` you already wrote. When neither applies they change nothing and name the files that need a number.
+Never list a container bridge (`172.17.0.1`), where connections to a published port arrive from, or a range clients live in. `doctor` reports both, and fails on a list the service would refuse.
+
+`TRUST_PROXY` and `TRUST_PROXY_HOPS` are gone and every service refuses to start while one is set. `setup` and `up` remove them: a value the stack wrote, or one that described the gateway, becomes the list above; 0 stays "nobody". Where a proxy was trusted whose address the stack does not know (the gateway's and the console's own proxies), they change nothing and name the files in which you have to write `TRUSTED_PROXIES`.
 
 In `--public` mode three services reach other hosts on your behalf, and each refuses private and loopback targets until you allow them in its own `.env`: `atc-scheduler` (job targets), `atc-webhook-out` (subscriber URLs) and `atc-status` (monitor targets, including the seeded checks of the other services, and heartbeat/TLS/TCP monitors). Set `TARGET_ALLOWED_HOSTS` there to the exact hosts they may call (the stack's own service hosts for status, your receivers for webhook-out) and keep `TARGET_ALLOW_HTTP=false` unless a target really is plain HTTP; an empty list with `TARGET_ALLOW_PRIVATE=true` is refused at start. The stack deliberately does not guess these lists: they are the SSRF boundary.
 
@@ -223,6 +229,7 @@ docker compose -f compose/docker-compose.yml exec atc-console node --disable-war
 - Generated next to it: one env file per service (`compose/env/<id>.env`, mode 0600, the same secrets as the local `.env` files; relative host paths are dropped so the images' own `/data`, `/config` and `/keys` apply), the gateway's `routes.json` and the console's `services.json` under `compose/config/`. Everything in `compose/` is untracked. The compose file itself holds no secrets.
 - Services call each other by container name (`http://atc-media:3003`); scheduler and webhook-out may reach those names. Only the gateway (3000), the console (3004) and media (3003, for signed file URLs; `PUBLIC_BASE_URL` points at the published port) are published, on 127.0.0.1. `--port-offset N` adds `N` to those host ports.
 - One named volume per service (`<id>-data` at `/data`); atc-auth's keys are mounted read-only from `atc-auth/keys`. atc-backup mounts every data volume at `/sources/<id>` and backs them all up. Those mounts are **read-write on purpose**: SQLite reads a WAL database through its `-shm` file, so a read-only mount makes the online backup fail. The backup service only reads them; the isolation is the container boundary, not the mount flag. Restores never write into a live volume unless `ALLOW_LIVE_RESTORE=true` is set.
+- The network is `172.30.0.0/24` and the gateway has the fixed address `172.30.0.10` in it, the only one the services behind it list in `TRUSTED_PROXIES`; other containers get theirs from the upper half of the range. If another network on the host uses the range (`docker compose up` then reports overlapping address space), pick a free private /24: `npm run compose -- --subnet 10.77.5.0/24`. An older network of the same name has to be removed once with `docker compose down`.
 - Start order: the gateway waits for auth; backup and status wait until every other service is healthy, so their first backups and checks find everything up. Each service's `stop_grace_period` is its own PM2 `kill_timeout` from `ecosystem.config.cjs` (20 s for auth, 615 s for the console), so `docker stop` gives it the same budget.
 - Stripe stays off until `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` are set in `atc-payments/.env` and `npm run compose` runs again.
 

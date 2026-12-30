@@ -53,23 +53,19 @@ and the exact `/api/auth/v1/users` (anything wider opens user management). Do no
 loads only on a route with `auth: "user"`.
 
 Only three things face the internet: the gateway (3000), the console (3004) and, when files are
-served directly, media (3003). Terminate TLS at the proxy and set `TRUST_PROXY_HOPS=1` in
-`atc-gateway/.env` and `atc-console/.env` (the number of proxies in front; 2 with a CDN before the
-proxy), then run `npm run setup`. Client addresses and `https` are then read from the proxy headers,
-so those ports must be reachable through the proxies only.
+served directly, media (3003). Terminate TLS at the proxy and list it in `atc-gateway/.env` and
+`atc-console/.env`: `TRUSTED_PROXIES=127.0.0.1,::1` for a proxy on this host, its address otherwise,
+plus the CDN's published ranges when a CDN stands before it. Then run `npm run up`. Client addresses
+and `https` are read from the headers of listed addresses only.
 
-The services behind the gateway get its number plus one only where they listen on loopback (or, under
-compose, publish no port). On a `--public` install they listen on the network, get 0 and see the
-gateway's address as the client; `setup`, `up` and `doctor` name them. For each one, either close its
-port to everything but the gateway and your proxies and write `TRUST_PROXY_HOPS=<gateway's + 1>` in its
-`.env`, or accept it by deleting the `# set by atc-stack` line there (see "Proxies and
-`TRUST_PROXY_HOPS`" in the [README](../README.md)).
+The services behind the gateway need nothing: `setup` lists the gateway's address there, and what
+stands in front of the gateway does not belong in their lists (see "Proxies and `TRUSTED_PROXIES`" in
+the [README](../README.md)).
 
-A virtual host that serves media directly has one proxy fewer than the gateway path. Where media
-trusts that longer chain, the virtual host must replace `X-Forwarded-For` instead of appending to it
-(Caddy does; in nginx use `proxy_set_header X-Forwarded-For $remote_addr;` there). With an appending
-proxy a client could choose the address media sees; with a replacing one those requests are
-attributed to the proxy.
+Every virtual host must set `X-Forwarded-For` or append to it, as Caddy and the nginx example do.
+nginx passes a client's own header on unchanged where the configuration does not mention it, and the
+service would believe it. Forward to the service ports with an HTTP proxy only: an SSH tunnel or a TCP
+forwarder on this host connects from loopback, which the services behind the gateway list.
 
 Caddy (automatic certificates):
 
@@ -108,7 +104,9 @@ server {
 After the proxy is up, set the public URLs the services print into links and mails and re-run
 `setup` (it keeps everything else): `PUBLIC_BASE_URL` in `atc-media/.env` and `atc-shortlink/.env`,
 `STATUS_PUBLIC_URL` in `atc-status/.env` (the gateway origin; the page is served under `/status`),
-`JWT_ISSUER` in `atc-auth/.env`, and the gateway's `routes.json` `jwt.issuer`. With TLS between
+`JWT_ISSUER` in `atc-auth/.env` (`setup` copies it into the gateway's `routes.json`; with an
+installation made with `--public`, change `jwt.issuer` there yourself), and `COOKIE_SECURE=true` in
+`atc-console/.env`. With TLS between
 hosts, change the `*_URL` values to `https` and drop `ALLOW_INSECURE_URLS` from the `.env` files.
 
 ## 5. Firewall

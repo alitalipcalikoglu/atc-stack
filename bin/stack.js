@@ -18,20 +18,20 @@ import { Upgrade } from '../src/upgrade.js';
  * @type {[string, string][]}
  */
 export const COMMANDS = [
-  ['install:all [--ref main] [--no-start] [--split-workers] [--dry-run] [--admin-password <pw>]', 'clone, verify, install, configure and start the supported release (or main)'],
-  ['setup [--host <host>] [--public] [--install] [--admin-username <name>] [--admin-password <pw>]', 'dependencies, secrets, keys, .env files, routes, console build, first admin'],
+  ['install:all [--ref main] [--no-start] [--split-workers] [--dry-run] [--host <host>] [--public | --local] [--admin-password <pw>]', 'clone, verify, install, configure and start the supported release (or main)'],
+  ['setup [--host <host>] [--public | --local] [--install] [--admin-username <name>] [--admin-password <pw>]', 'dependencies, secrets, keys, .env files, routes, console build, first admin; without --host, --public or --local an installation keeps its own mode'],
   ['up [--split-workers]', 'pm2 startOrRestart every service, wait for /ready; exit 1 when one is not ready'],
   ['down', 'pm2 delete every app of every service (combined and split topology)'],
   ['dev', 'every service in this terminal with prefixed logs; Ctrl-C stops all'],
   ['status [--matrix] [--json]', '/health and /ready of every service; --matrix adds each /v1/info; exit 1 when one is down'],
   ['doctor [--json]', 'host and workspace checks: node, pm2, docker, repositories, .env, ports, disk, keys, versions, clock skew'],
-  ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
+  ['upgrade [--ref main] [--dry-run] [--no-backup] [--split-workers] [--host <host>] [--public | --local]', 'snapshot, fast-forward every repository to the supported release, setup, up, matrix'],
   ['backup [--dir <snapshot dir>] [--keep <n>]', 'snapshot every database and the other state (default dir: <root>/backups/<timestamp>); --keep prunes older timestamped snapshots'],
   ['restore <snapshot dir> [--service <id>]', 'stop, check the ports are closed, restore, start, wait for /ready'],
   ['maintenance <service>', 'one-shot maintenance run; today: media only'],
   ['keys [list] | keys rotate <issuer> <holder> [--expires <date>|none] | keys rotate <issuer> --all', 'who may call what (no secrets); replace a key\'s secret on both sides, set or clear its expiry'],
   ['mcp:config [--read-only | --full] [--print]', 'MCP keys, mcp.env and .mcp.json'],
-  ['compose [--port-offset <n>]', 'compose/docker-compose.yml plus env files for containers'],
+  ['compose [--port-offset <n>] [--subnet <a.b.c.0/24>]', 'compose/docker-compose.yml plus env files for containers'],
   ['deps:check [--json]', 'npm audit and outdated for every service; fails on high or critical'],
   ['sbom [--dir <dir>]', 'CycloneDX bill of materials per service (default <stack>/sbom)'],
   ['load [--url <base>] [--duration <s>] [--concurrency <n>] [--routes "GET /health,..." | --profile writes] [--json]', 'fetch loops per route with latency percentiles'],
@@ -59,6 +59,13 @@ export class Cli {
     return { command, flags, positional };
   }
 
+  /** The host and kind of installation the operator named; what is left out stays as it is. @param {Record<string, string|boolean>} flags */
+  static mode(flags) {
+    if (flags.public && flags.local) throw new Error('--public and --local exclude each other');
+    if (flags.host === true) throw new Error('--host needs an address');
+    return { host: flags.host === undefined ? undefined : String(flags.host), local: flags.public ? false : flags.local ? true : undefined };
+  }
+
   /** @param {string[]} argv */
   static async main(argv) {
     const { command, flags, positional } = Cli.parse(argv);
@@ -70,7 +77,7 @@ export class Cli {
         const r = await stack.installAll({
           ref: flags.ref === undefined ? undefined : String(flags.ref), start: flags['no-start'] !== true,
           splitWorkers: flags['split-workers'] === true, dryRun: flags['dry-run'] === true,
-          host: String(flags.host ?? '127.0.0.1'), local: !flags.public,
+          ...Cli.mode(flags),
           adminUsername: flags['admin-username'] === undefined ? undefined : String(flags['admin-username']),
           adminPassword: flags['admin-password'] === undefined ? undefined : String(flags['admin-password']),
         });
@@ -87,7 +94,7 @@ export class Cli {
         return 0;
       }
       case 'setup': {
-        const r = await stack.setup({ host: String(flags.host ?? '127.0.0.1'), local: !flags.public, install: flags.install === true, adminUsername: flags['admin-username'] === undefined ? undefined : String(flags['admin-username']), adminPassword: flags['admin-password'] === undefined ? undefined : String(flags['admin-password']) });
+        const r = await stack.setup({ ...Cli.mode(flags), install: flags.install === true, adminUsername: flags['admin-username'] === undefined ? undefined : String(flags['admin-username']), adminPassword: flags['admin-password'] === undefined ? undefined : String(flags['admin-password']) });
         console.log('\nservices:');
         for (const s of r.services) console.log(`  ${s.id.padEnd(Stack.ID_WIDTH)} ${s.url}`);
         console.log(`\nconsole admin: ${r.admin.username}${r.admin.created ? `\npassword:      ${r.admin.password}   (shown once; change it after the first sign-in)` : '   (already existed, unchanged)'}`);
@@ -132,7 +139,7 @@ export class Cli {
         const upgrade = new Upgrade({ root, stackDir, stack });
         const r = await upgrade.run({
           ref: flags.ref === undefined ? undefined : String(flags.ref), dryRun: flags['dry-run'] === true, backup: flags['no-backup'] !== true,
-          splitWorkers: flags['split-workers'] === true, host: String(flags.host ?? '127.0.0.1'), local: !flags.public,
+          splitWorkers: flags['split-workers'] === true, ...Cli.mode(flags),
           continue: flags.continue === true, backupDir: flags['backup-dir'] === undefined ? undefined : String(flags['backup-dir']),
         });
         return r.code;
@@ -180,7 +187,7 @@ export class Cli {
       case 'compose': {
         const offset = flags['port-offset'] === undefined ? 0 : Number(flags['port-offset']);
         if (!Number.isInteger(offset) || offset < 0 || offset > 60_000) throw new Error('--port-offset must be an integer from 0 to 60000');
-        const r = new Compose({ root, stackDir, portOffset: offset }).generate();
+        const r = new Compose({ root, stackDir, portOffset: offset, ...(flags.subnet === undefined ? {} : { subnet: String(flags.subnet) }) }).generate();
         console.log(`wrote ${r.file} (${r.services} services; published on 127.0.0.1: ${r.published.join(', ')})`);
         for (const line of r.notices) console.log(line);
         console.log('next: docker compose -f compose/docker-compose.yml up -d --build');

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { EnvKnobs } from './env-knobs.js';
 import { RouteRules } from './gateway-routes.js';
+import { InstallMode } from './install-mode.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
-import { ProxyHops } from './proxy-hops.js';
+import { TrustedProxies } from './trusted-proxies.js';
 
 /**
  * State shared by every service's `env()` during one setup: the in-memory `.env` of each service
@@ -21,21 +22,38 @@ export class SetupContext {
    * @param {boolean} o.local               Local stack: plain HTTP, private addresses allowed, insecure cookies.
    * @param {(id: string, argv: string[]) => Promise<void>} o.run  Runs a command inside a service folder.
    * @param {(line: string) => void} [o.log]
-   * @param {boolean} [o.installed]       The command writes no routes and binds nothing: judge by the routes.json and `HOST` on disk.
+   * @param {boolean} [o.installed]       The command writes no routes: judge by the routes.json on disk.
+   * @param {boolean} [o.keepHosts]       Every service keeps the `HOST` its `.env` has and is reached there.
+   * @param {boolean} [o.keepKind]        `local` is what the installation already is, not a change to it.
    */
-  constructor({ root, host, local, run, log = () => {}, installed = false }) {
+  constructor({ root, host, local, run, log = () => {}, installed = false, keepHosts = false, keepKind = false }) {
     this.root = root;
     this.host = host;
     this.local = local;
     this.runner = run;
     this.log = log;
     this.installed = installed;
-    /** @type {Map<string, { host: string|undefined, hops: string|undefined, managed: boolean, fresh: boolean }>} */
+    this.keepHosts = keepHosts;
+    this.keepKind = keepKind;
+    /** Where the gateway connects from, when that is not told by the address it connects to. @type {string|undefined} */
+    this.gatewayAddress = undefined;
+    /** @type {Map<string, { host: string|undefined, fresh: boolean }>} */
     this.snapshots = new Map();
     /** @type {Map<string, EnvFile>} */
     this.envs = new Map();
     /** @type {Map<string, Record<string, string>>} */
     this.files = new Map();
+  }
+
+  /**
+   * A context for an existing installation that writes no routes: the hosts, the mode and the routes
+   * are the ones on disk. Undecidable modes count as public, which writes the least.
+   * @param {string} root
+   * @param {{ run: (id: string, argv: string[]) => Promise<void>, log?: (line: string) => void }} o
+   */
+  static forInstallation(root, { run, log }) {
+    const { host, local } = InstallMode.read(root);
+    return new SetupContext({ root, host, local: local ?? false, run, log, installed: true, keepHosts: true, keepKind: true });
   }
 
   /** @param {string} id */
@@ -66,7 +84,7 @@ export class SetupContext {
       else if (existsSync(example)) e = EnvFile.load(example);
       else throw new Error(`${id}: neither .env nor .env.example found in ${dir}`);
       this.envs.set(id, e);
-      this.snapshots.set(id, { host: e.effective('HOST'), hops: e.effective(ProxyHops.NAME), managed: ProxyHops.managed(e), fresh });
+      this.snapshots.set(id, { host: e.effective('HOST'), fresh });
     }
     return e;
   }
@@ -77,21 +95,49 @@ export class SetupContext {
     return /** @type {NonNullable<ReturnType<typeof this.snapshots.get>>} */ (this.snapshots.get(id));
   }
 
-  /** Whether the service's port is reachable other than through processes on its own host. @param {string} id */
-  exposed(id) {
-    const host = this.installed ? this.loaded(id).host ?? '0.0.0.0' : this.host;
-    return !/^(127\.|::1$|localhost$)/.test(host);
+  /** Address other processes of this stack reach a service on. @param {string} id */
+  hostOf(id) {
+    const { host, fresh } = this.keepHosts ? this.loaded(id) : { host: undefined, fresh: true };
+    return fresh || host === undefined || InstallMode.wildcard(host) ? this.host : host;
   }
 
   /** @param {string} id */
   url(id) {
-    return `http://${this.host}:${SetupContext.port(id)}`;
+    return `http://${this.hostOf(id)}:${SetupContext.port(id)}`;
   }
 
-  /** Public origin of a service: a local stack has no reverse proxy, so it is the service itself. @param {string} id */
+  /**
+   * The issuer of the end-user tokens: the operator's public origin when one is set, else the
+   * gateway's address. A changed issuer invalidates every token, so only a generated one follows the host.
+   */
+  issuer() {
+    return this.#origin('atc-auth', 'JWT_ISSUER', 'atc-gateway');
+  }
+
+  /** Public origin of a service: the operator's when a reverse proxy serves it, else the service itself. @param {string} id */
   publicUrl(id) {
-    const cur = this.env(id).get('PUBLIC_BASE_URL');
-    return this.local || !cur || /example\.com/.test(cur) ? this.url(id) : cur;
+    return this.#origin(id, 'PUBLIC_BASE_URL', id);
+  }
+
+  /**
+   * An origin the operator wrote, or the address of `target` when there is none: an empty or template
+   * value, or an address an earlier setup generated.
+   * @param {string} id @param {string} name @param {string} target
+   */
+  #origin(id, name, target) {
+    const own = this.env(id).effective(name) ?? '';
+    const generated = own === '' || EnvFile.PLACEHOLDER.test(own) || /example\.com/.test(own) || new RegExp(`^http://[^/]+:${SetupContext.port(target)}$`).test(own);
+    return generated ? this.url(target) : own;
+  }
+
+  /**
+   * The console's cookies are https-only except on a local stack. An operator who put TLS in front of
+   * one and turned them on keeps that until the installation is made local on purpose (`--local`).
+   */
+  secureCookies() {
+    const own = !this.loaded('atc-console').fresh && this.env('atc-console').effective('COOKIE_SECURE') === 'true';
+    if (this.local && own && !this.keepKind) this.log('atc-console: .env: COOKIE_SECURE is false on a local installation; set it to true again if TLS stands in front of the console');
+    return !this.local || (own && this.keepKind);
   }
 
   /** Keep a value the operator already set; otherwise use the fallback. @param {string} id @param {string} name @param {string} fallback */
@@ -173,7 +219,7 @@ export class SetupContext {
   outbound(id) {
     if (!this.local) return {};
     void id;
-    return { TARGET_ALLOW_HTTP: 'true', TARGET_ALLOW_PRIVATE: 'true', TARGET_ALLOWED_HOSTS: `${this.host},localhost` };
+    return { TARGET_ALLOW_HTTP: 'true', TARGET_ALLOW_PRIVATE: 'true', TARGET_ALLOWED_HOSTS: [...new Set([this.host, ...SERVICES.map((s) => this.hostOf(s.id)), 'localhost'])].join(',') };
   }
 
   /**
@@ -272,15 +318,19 @@ export class SetupContext {
     return /** @type {GatewayRoutes['routes']} */ (/** @type {unknown} */ (RouteRules.replaceOldAuth(/** @type {import('./gateway-routes.js').Route[]} */ (/** @type {unknown} */ (routes)), defaults, isAuth)));
   }
 
-  /** The services the gateway's routes send requests to, by the port and a host that is this stack's. */
+  /**
+   * The services the gateway's routes send requests to, by the port and a host that is this stack's,
+   * each with the hosts the routes name.
+   */
   gatewayUpstreams() {
-    /** @type {Set<string>} */
-    const out = new Set();
+    /** @type {Map<string, Set<string>>} */
+    const out = new Map();
     for (const route of this.gatewayRoutes({ quiet: true }).routes) {
       for (const upstream of /** @type {(string|{ url: string })[]} */ (route.upstreams ?? [])) {
         const url = new URL(typeof upstream === 'string' ? upstream : upstream.url);
-        const service = SERVICES.find((s) => String(s.port) === url.port && this.#names(s.id).includes(url.hostname));
-        if (service && service.id !== 'atc-gateway') out.add(service.id);
+        const host = url.hostname.replace(/^\[|\]$/g, '');
+        const service = SERVICES.find((s) => String(s.port) === url.port && this.#names(s.id).includes(host));
+        if (service && service.id !== 'atc-gateway') out.set(service.id, (out.get(service.id) ?? new Set()).add(host));
       }
     }
     return out;
@@ -291,7 +341,7 @@ export class SetupContext {
     const { host } = this.loaded(id);
     const wildcard = host === undefined || host === '0.0.0.0' || host === '::';
     const own = wildcard ? [hostname(), ...Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((a) => a.address))] : [host];
-    return [new URL(this.url(id)).hostname, '127.0.0.1', 'localhost', id, ...own];
+    return [new URL(this.url(id)).hostname.replace(/^\[|\]$/g, ''), '127.0.0.1', '::1', 'localhost', id, ...own];
   }
 
   /**
@@ -307,7 +357,7 @@ export class SetupContext {
       policy: { name: 'auth-public', subject: 'ip', cost: 1, failOpen: true },
     });
     return {
-      jwt: { jwksUrl: `${this.url('atc-auth')}/.well-known/jwks.json`, issuer: this.url('atc-gateway'), audience: this.env('atc-auth').get('JWT_AUDIENCE') || 'app' },
+      jwt: { jwksUrl: `${this.url('atc-auth')}/.well-known/jwks.json`, issuer: this.issuer(), audience: this.env('atc-auth').get('JWT_AUDIENCE') || 'app' },
       routes: [
         auth('auth-public', { pathPrefix: '/api/auth/v1/auth/' }),
         auth('auth-signup', { pathPrefix: '/api/auth/v1/users', exact: true }),
@@ -331,12 +381,15 @@ export class SetupContext {
     if (prepare) for (const s of SERVICES) await s.prepare?.(this);
     for (const s of SERVICES) {
       const e = this.env(s.id);
-      e.set('PORT', String(s.port)).set('HOST', this.host);
+      const known = this.keepHosts && !this.loaded(s.id).fresh && this.loaded(s.id).host !== undefined;
+      e.set('PORT', String(s.port));
+      if (!known) e.set('HOST', this.host);
+      for (const line of EnvKnobs.moveDefaults(s.id, e)) this.log(line);
       for (const [k, v] of Object.entries(EnvKnobs.defaults(s.id))) if (!e.has(k)) e.set(k, v);
       for (const [k, v] of Object.entries({ ...this.insecureUrls(), ...s.env(this) })) e.set(k, v);
       if (s.files) this.files.set(s.id, s.files(this));
     }
-    ProxyHops.derive(this);
+    TrustedProxies.derive(this);
     return this;
   }
 

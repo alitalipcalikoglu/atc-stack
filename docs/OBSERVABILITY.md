@@ -22,9 +22,9 @@ missing, and is expected to log.
 implicitly trusted, and both gate acceptance of an inbound `X-Request-Id` (and `traceparent`, for
 the one that supports it) on the *same* setting that already governs trusting `X-Forwarded-*`:
 
-- **gateway** (the public edge): honours an inbound `X-Request-Id` only when `TRUST_PROXY_HOPS` is
-  above 0 (meaning: something in front of the gateway is known to set it faithfully — a CDN, another
-  reverse proxy). Otherwise a fresh id is generated for every request, regardless of what a client
+- **gateway** (the public edge): honours an inbound `X-Request-Id` only from an address listed in
+  `TRUSTED_PROXIES` (something in front of the gateway that is known to set it faithfully — a CDN,
+  another reverse proxy). Otherwise a fresh id is generated for every request, regardless of what a client
   sent. Implemented in `atc-gateway/src/http/gateway-api.js` (`genReqId`, gated by
   `GatewayApi.#inboundRequestId`) and forwarded to the matched upstream in `atc-gateway/src/proxy.js`.
   An accepted-or-generated id is always echoed back to the caller as `X-Request-Id` on the
@@ -67,7 +67,7 @@ the same convention:
 - **gateway** (no `@atc-web/atc-service-core` dependency — a deliberate, standing choice, unrelated to
   this convention): `atc-gateway/src/trace-context.js` (`TraceContext`) parses an inbound header,
   validates it (rejects a malformed value and the spec's reserved all-zero trace-id/parent-id), and
-  — under the *same* `TRUST_PROXY_HOPS` gate as the request id — either continues the caller's trace-id
+  — under the *same* `TRUSTED_PROXIES` gate as the request id — either continues the caller's trace-id
   or starts a fresh one; a new span id is always minted for the gateway's own hop, never the
   caller's. Forwarded to the matched upstream in `proxy.js`, echoed on the response, its `traceId`
   added to the gateway's access log line.
@@ -76,12 +76,12 @@ the same convention:
   truth: gateway's own, reproduced field for field, not derived from it at build time) plus
   `@atc-web/atc-service-core/request-context`'s `RequestContext` (an `AsyncLocalStorage`-based
   per-request correlation store), wired into each service's own `Fastify(...)` app by one call to
-  `@atc-web/atc-service-core/fastify`'s `registerRequestContext(app, { trustProxyHops: config.trustProxyHops })`
+  `@atc-web/atc-service-core/fastify`'s `registerRequestContext(app, { trustedProxies: config.trustedProxies })`
   — the identical trust gate every one of these services already declares for `X-Forwarded-*`,
   reused, not a new boundary. **console previously kept its own independent copy of this
   (`atc-console/src/trace-context.js`, an `AsyncLocalStorage` in `services/client.js`) — that copy is
   gone; console now uses the exact same shared primitive every backend does**, with its own
-  `TRUST_PROXY_HOPS` (default 0, since a browser reaches console directly — no proxy in front of it
+  `TRUSTED_PROXIES` (default empty, since a browser reaches console directly — no proxy in front of it
   by default) governing whether it ever adopts a browser-supplied trace-id, same policy as before,
   now on the shared implementation instead of a duplicated one.
 
@@ -101,7 +101,7 @@ because `registerRequestContext` hooks Fastify's own per-request logger *creatio
 
 **Trace identifiers are correlation metadata, not authentication or authorization identities.**
 Nothing in this platform makes a security, rate-limit, or tenant decision based on a `traceparent`
-or `X-Request-Id` value, anywhere, and nothing should ever start. The `TRUST_PROXY_HOPS` gate above
+or `X-Request-Id` value, anywhere, and nothing should ever start. The `TRUSTED_PROXIES` gate above
 decides only whether an inbound trace-id is *continued* for correlation purposes — it has no
 bearing on, and is never consulted by, any service's real authentication (API-key/session) or
 authorization logic, which remains completely separate and unaffected.

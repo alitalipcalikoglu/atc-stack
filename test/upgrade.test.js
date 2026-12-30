@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { ProxyHopsError } from '../src/proxy-hops.js';
+import { TrustedProxiesError } from '../src/trusted-proxies.js';
 import { Upgrade, UpgradeError } from '../src/upgrade.js';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-stack-upgrade-'));
@@ -125,7 +125,7 @@ test('phase 2 stops when up reports a service down and names the snapshot to res
 
 test('phase 2: a proxy count setup cannot derive stops the upgrade and says how to finish it', async () => {
   const h = harness('phase2-hops', { manifestOnDisk: true });
-  h.stack.setup = async () => { throw new ProxyHopsError('In atc-gateway/.env set TRUST_PROXY_HOPS.'); };
+  h.stack.setup = async () => { throw new TrustedProxiesError('In atc-gateway/.env set TRUSTED_PROXIES.'); };
   await assert.rejects(h.upgrade.run({ continue: true, host: '10.0.0.5', local: false, backupDir: '/b/snap' }),
     /atc-gateway\/\.env.*npm run setup -- --public --host 10\.0\.0\.5.*npm run up.*stack restore \/b\/snap/s);
 });

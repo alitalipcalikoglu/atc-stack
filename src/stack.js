@@ -6,10 +6,12 @@ import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EnvFile } from './env-file.js';
+import { EnvKnobs } from './env-knobs.js';
 import { runMaintenance } from './media-maintenance.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
-import { ProxyHops } from './proxy-hops.js';
+import { InstallMode } from './install-mode.js';
 import { SetupContext } from './setup-context.js';
+import { TrustedProxies } from './trusted-proxies.js';
 import { Snapshot } from './snapshot.js';
 import { Installer } from './installer.js';
 import { McpConfig } from './mcp-config.js';
@@ -68,8 +70,10 @@ export class Stack {
 
   /**
    * @param {{ host?: string, local?: boolean, install?: boolean, adminUsername?: string, adminPassword?: string }} [o]
+   *   `host` and `local` undefined: the installation keeps its own ({@link InstallMode}); a first setup is local on loopback.
    */
-  async setup({ host = '127.0.0.1', local = true, install = false, adminUsername = 'admin', adminPassword } = {}) {
+  async setup({ host: askedHost, local: askedLocal, install = false, adminUsername = 'admin', adminPassword } = {}) {
+    const mode = InstallMode.resolve(this.root, { host: askedHost, local: askedLocal });
     for (const s of SERVICES) {
       const dir = join(this.root, s.id);
       if (!existsSync(join(dir, 'package.json'))) throw new Error(`${s.id}: folder ${dir} is missing; clone github.com/alitalipcalikoglu/${s.id} next to the others`);
@@ -78,9 +82,12 @@ export class Stack {
         await this.#run(dir, ['npm', 'ci', '--no-audit', '--no-fund']);
       }
     }
-    const ctx = new SetupContext({ root: this.root, host, local, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
-    ProxyHops.migrate(ctx); // before compute: it must see what the operator had, and stops here when it cannot carry it over
+    const ctx = new SetupContext({ root: this.root, ...mode, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    // Before compute: it must see what the operator had, and stops here when it cannot carry it over.
+    const migrated = TrustedProxies.migrate(ctx);
     await ctx.compute();
+    InstallMode.record(ctx.env('atc-console'), mode);
+    for (const id of migrated) this.#logMigrated(id, ctx.env(id));
     // The MCP server's own keys, issued with the other keys so every service .env carries them.
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mcpEnv = mcp.issue(ctx, { readOnly: mcp.savedReadOnly() });
@@ -88,7 +95,7 @@ export class Stack {
     const files = mcp.write(mcpEnv);
     this.#restrictSecrets();
     this.log(`wrote ${files.envPath} and ${files.jsonPath} (0600; MCP keys)`);
-    for (const line of [...ProxyHops.notices(ctx), ...this.routeWarnings()]) this.log(line);
+    for (const line of [...TrustedProxies.notices(ctx), ...this.routeWarnings()]) this.log(line);
     const admin = await this.#firstAdmin(adminUsername, adminPassword);
     return { services: SERVICES.map((s) => ({ id: s.id, url: ctx.url(s.id) })), admin };
   }
@@ -105,18 +112,18 @@ export class Stack {
     return new KeyRotation({ root: this.root, stackDir: this.stackDir, log: this.log }).run(o);
   }
 
-  /** Who may call which service, with roles and expiry; no secrets. @param {{ host?: string }} [o] */
-  listKeys({ host = '127.0.0.1' } = {}) {
-    return new SetupContext({ root: this.root, host, local: true, run: () => { throw new Error('keys runs no commands'); }, log: this.log }).keyList();
+  /** Who may call which service, with roles and expiry; no secrets. */
+  listKeys() {
+    return SetupContext.forInstallation(this.root, { run: () => { throw new Error('keys runs no commands'); }, log: this.log }).keyList();
   }
 
   /**
    * Issue (or re-role) the MCP server's keys and rewrite mcp.env and .mcp.json, without a full
    * setup. Services whose key list changed need a restart (`npm run up`) to accept the new key.
-   * @param {{ host?: string, readOnly?: boolean }} [o] `readOnly` undefined keeps the saved mode.
+   * @param {{ readOnly?: boolean }} [o] `readOnly` undefined keeps the saved mode.
    */
-  mcpConfig({ host = '127.0.0.1', readOnly } = {}) {
-    const ctx = new SetupContext({ root: this.root, host, local: true, run: () => { throw new Error('mcp:config runs no commands'); }, log: this.log });
+  mcpConfig({ readOnly } = {}) {
+    const ctx = SetupContext.forInstallation(this.root, { run: () => { throw new Error('mcp:config runs no commands'); }, log: this.log });
     const mcp = new McpConfig({ stackDir: this.stackDir });
     const mode = readOnly ?? mcp.savedReadOnly();
     const before = new Map(SERVICES.filter((s) => s.keysVar).map((s) => [s.id, ctx.env(s.id).get(/** @type {string} */ (s.keysVar))]));
@@ -215,10 +222,10 @@ export class Stack {
     return out;
   }
 
-  /** See {@link ProxyHops.notices}; judged by the files on disk, empty until every service has one. */
+  /** See {@link TrustedProxies.notices}; judged by the files on disk, empty until every service has one. */
   proxyNotices() {
     if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return [];
-    return ProxyHops.notices(this.#installedContext());
+    return TrustedProxies.notices(this.#installedContext());
   }
 
   /** What the gateway's routes on disk open that they should not. See {@link RouteRules.findings}. */
@@ -246,9 +253,16 @@ export class Stack {
     this.log(`atc-gateway: previous routes.json kept as ${RouteRules.backup(path, before).replace(`${this.root}/`, '')}`);
   }
 
+  /** @param {string} id @param {EnvFile} env */
+  #logMigrated(id, env) {
+    const value = env.effective(TrustedProxies.NAME) ?? '';
+    const gateway = value !== '' && TrustedProxies.managed(env);
+    this.log(`${id}: .env: ${TrustedProxies.OLD.join(' and ')} replaced by TRUSTED_PROXIES=${value}${gateway ? ' (the gateway; another proxy that calls this service directly has to be added by hand)' : ''}`);
+  }
+
   /** A context that judges by the files on disk and runs nothing. */
   #installedContext() {
-    return new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('reading the installation runs no commands'); } });
+    return SetupContext.forInstallation(this.root, { run: () => { throw new Error('reading the installation runs no commands'); } });
   }
 
   /**
@@ -257,41 +271,39 @@ export class Stack {
    * the `.env` of the services that lack them (the manifest value when it sets one, the
    * `.env.example` value otherwise), plus the key list of any issuer whose list changed, the actor
    * signing secrets (with `actorSigningKeyEnv` in the console's services.json), atc-media's end-user
-   * quota, the replacement of the old auth route in routes.json and the removal of
-   * `TRUST_PROXY`. Everything else in every `.env` stays byte for byte.
+   * quota, the replacement of the old auth route in routes.json, `TRUSTED_PROXIES` in place of
+   * `TRUST_PROXY` and `TRUST_PROXY_HOPS`, and the defaults a release moved ({@link EnvKnobs.MOVED}). Everything else in every `.env` stays byte for byte.
    * @returns {Promise<string[]>} the services whose files changed
    */
   async #syncEnv() {
     const missing = this.missingEnvKeys();
     const disk = new Map(SERVICES.filter((s) => existsSync(join(this.root, s.id, '.env'))).map((s) => [s.id, EnvFile.load(join(this.root, s.id, '.env'))]));
     if (!missing.size && !this.#staleWiring(disk)) return [];
-    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log, installed: true });
-    ProxyHops.migrate(ctx);
+    const ctx = SetupContext.forInstallation(this.root, { run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    TrustedProxies.migrate(ctx);
     await ctx.compute();
     const originals = new Map([...disk].map(([id, e]) => [id, e.toString()]));
     const consoleEnv = disk.get('atc-console');
-    const behind = ctx.gatewayUpstreams();
     for (const s of SERVICES) {
       const own = disk.get(s.id);
       if (!own) continue;
       const computed = ctx.env(s.id);
       const keys = missing.get(s.id) ?? [];
       const example = keys.length ? EnvFile.load(join(this.root, s.id, '.env.example')) : null;
+      EnvKnobs.moveDefaults(s.id, own); // before the keys: a missing key tells the file is an older one; compute() logged it
       for (const k of keys) own.set(k, computed.get(k) ?? example?.get(k) ?? '');
       if (s.keysVar && computed.get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, computed.get(s.keysVar) ?? '');
       // atc-media refuses to start with an end-user key that has no quota.
       if (s.id === 'atc-media' && (computed.get('KEY_QUOTA_BYTES') ?? '') !== (own.get('KEY_QUOTA_BYTES') ?? '')) own.set('KEY_QUOTA_BYTES', computed.get('KEY_QUOTA_BYTES') ?? '');
-      const hadTrustProxy = own.effective('TRUST_PROXY') !== undefined;
-      if (hadTrustProxy) own.delete('TRUST_PROXY');
-      const decide = hadTrustProxy || keys.includes(ProxyHops.NAME) || ProxyHops.managed(own) || (behind.has(s.id) && own.effective(ProxyHops.NAME) === undefined);
-      if (decide && s.id !== 'atc-gateway' && !ProxyHops.explicit(ctx, s.id)) ProxyHops.copy(computed, own);
+      const outdated = TrustedProxies.outdated(own);
+      if (outdated || keys.includes(TrustedProxies.NAME) || TrustedProxies.managed(own)) TrustedProxies.copy(computed, own);
       const variable = s.console?.actorSigningKeyEnv;
       if (variable && consoleEnv) {
         for (const k of ['ACTOR_KEYS', 'ACTOR_SIGNING_KEY']) if (!own.effective(k)) own.set(k, computed.get(k) ?? '');
         if (consoleEnv.effective(variable) !== own.effective('ACTOR_SIGNING_KEY')) consoleEnv.set(variable, own.effective('ACTOR_SIGNING_KEY') ?? '');
       }
       if (keys.length) this.log(`${s.id}: .env gained ${keys.join(', ')}`);
-      if (hadTrustProxy) this.log(`${s.id}: .env: TRUST_PROXY replaced by TRUST_PROXY_HOPS=${own.get('TRUST_PROXY_HOPS')}`);
+      if (outdated) this.#logMigrated(s.id, own);
     }
     // Compared after the loop: services fill in the console's variables too.
     const changed = new Set([...disk].filter(([id, e]) => e.toString() !== originals.get(id)).map(([id]) => id));
@@ -327,7 +339,7 @@ export class Stack {
    * @param {Map<string, EnvFile>} disk
    */
   #staleWiring(disk) {
-    if ([...disk.values()].some((e) => e.effective('TRUST_PROXY') !== undefined)) return true;
+    if ([...disk.values()].some((e) => TrustedProxies.outdated(e))) return true;
     const consoleEnv = disk.get('atc-console');
     for (const s of SERVICES) {
       const own = disk.get(s.id);
@@ -344,7 +356,7 @@ export class Stack {
     const media = SetupContext.keyEntries(disk.get('atc-media')?.get('MEDIA_API_KEYS')).find((k) => k.holder === 'atc-gateway');
     if (media && (media.role !== 'readwrite' || media.scopes !== 'enduser')) return true;
     if (disk.size === SERVICES.length && this.#replacedRoutes(this.#installedContext())) return true;
-    if (disk.size === SERVICES.length && ProxyHops.stale(this.#installedContext())) return true;
+    if (disk.size === SERVICES.length && TrustedProxies.stale(this.#installedContext())) return true;
     return this.#consoleServicesWithSigning() !== null;
   }
 

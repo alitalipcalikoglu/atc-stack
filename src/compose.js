@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { isIP } from 'node:net';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BACKUP_TREES, DATA_FILES, SERVICES } from './manifest.js';
-import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
+import { TrustedProxies } from './trusted-proxies.js';
 
 /**
  * The setup context for Docker Compose: services reach each other by container name on one
@@ -12,10 +13,11 @@ import { SetupContext } from './setup-context.js';
  * (`/data`, `/config`, `/keys`), so relative paths from a local `.env` are dropped.
  */
 export class ComposeContext extends SetupContext {
-  /** @param {{ root: string, portOffset?: number }} o */
-  constructor({ root, portOffset = 0 }) {
+  /** @param {{ root: string, portOffset?: number, gatewayAddress?: string }} o */
+  constructor({ root, portOffset = 0, gatewayAddress = Compose.network().gatewayAddress }) {
     super({ root, host: '0.0.0.0', local: true, run: () => { throw new Error('compose generation runs no commands; run "npm run setup" first'); } });
     this.portOffset = portOffset;
+    this.gatewayAddress = gatewayAddress;
   }
 
   /** @param {string} id */
@@ -26,11 +28,6 @@ export class ComposeContext extends SetupContext {
   /** @param {string} id */
   publicUrl(id) {
     return `http://localhost:${SetupContext.port(id) + this.portOffset}`;
-  }
-
-  /** Only published ports are reachable from outside the compose network. @param {string} id */
-  exposed(id) {
-    return Compose.PUBLISHED.includes(id);
   }
 
   /** Outbound callers (scheduler, webhook-out) may reach the other containers by name. @param {string} id */
@@ -51,30 +48,52 @@ export class Compose {
   /** Ports reachable from the host; everything else stays on the compose network. */
   static PUBLISHED = Object.freeze(['atc-gateway', 'atc-console', 'atc-media']);
 
-  /** @param {{ root: string, stackDir: string, portOffset?: number }} o `portOffset` moves the published host ports (when the PM2 stack already uses them). */
-  constructor({ root, stackDir, portOffset = 0 }) {
+  /** The compose network, unless another one on the host already uses the range. */
+  static SUBNET = '172.30.0.0/24';
+
+  /**
+   * @param {{ root: string, stackDir: string, portOffset?: number, subnet?: string }} o
+   *   `portOffset` moves the published host ports (when the PM2 stack already uses them); `subnet`:
+   *   a free private /24 when {@link Compose.SUBNET} is taken.
+   */
+  constructor({ root, stackDir, portOffset = 0, subnet = Compose.SUBNET }) {
+    this.network = Compose.network(subnet);
     this.root = root;
     this.stackDir = stackDir;
     this.portOffset = portOffset;
     this.outDir = join(stackDir, 'compose');
   }
 
+  /**
+   * The fixed addresses of the network. The gateway has one of its own, so the services behind it can
+   * list exactly that one; containers that are given an address get it from the upper half of the
+   * range, so none of them can be handed the gateway's while the gateway is down.
+   * @param {string} [subnet]
+   */
+  static network(subnet = Compose.SUBNET) {
+    const m = /^((?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)(?:\.\d{1,3}){1,2})\.0\/24$/.exec(subnet);
+    if (!m || isIP(`${m[1]}.0`) !== 4) throw new Error(`the compose subnet must be a private /24 such as ${Compose.SUBNET}, got "${subnet}"`);
+    return { subnet, ipRange: `${m[1]}.128/25`, bridge: `${m[1]}.1`, gatewayAddress: `${m[1]}.10` };
+  }
+
   /** @returns {{ file: string, services: number, published: string[], notices: string[] }} */
   generate() {
     for (const s of SERVICES) if (!existsSync(join(this.root, s.id, 'Dockerfile'))) throw new Error(`${s.id}: no Dockerfile in ${join(this.root, s.id)}`);
     if (!existsSync(join(this.root, 'atc-auth', 'keys', 'jwt-private.pem'))) throw new Error('atc-auth has no JWT key pair yet; run "npm run setup" first');
-    const c = new ComposeContext({ root: this.root, portOffset: this.portOffset });
+    const c = new ComposeContext({ root: this.root, portOffset: this.portOffset, gatewayAddress: this.network.gatewayAddress });
     /** @type {Map<string, Record<string, string>>} */
     const files = new Map();
-    ProxyHops.migrate(c); // the local .env files stay as they are; setup rewrites them
+    TrustedProxies.migrate(c); // the local .env files stay as they are; setup rewrites them
     for (const s of SERVICES) {
       const e = c.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', '0.0.0.0');
       for (const [k, v] of Object.entries({ ...c.insecureUrls(), ...s.env(c) })) e.set(k, v);
       if (s.files) files.set(s.id, s.files(c));
     }
-    ProxyHops.derive(c);
-    const notices = ProxyHops.notices(c);
+    TrustedProxies.derive(c);
+    // The one address outside callers have in common in there is the bridge, so say so where a proxy is in front.
+    const notices = ['atc-gateway', 'atc-console'].filter((id) => c.env(id).effective(TrustedProxies.NAME))
+      .map((id) => `${id}: TRUSTED_PROXIES is copied from ${id}/.env. A proxy on this host reaches the container's published port from the network's bridge, on Linux ${this.network.bridge}; every process on this host does too.`);
     // IP databases: files an operator drops into atc-geo/mmdb (city.mmdb, optional asn.mmdb) are mounted read-only.
     if (this.geoDatabases().length) {
       c.env('atc-geo').set('MMDB_PATH', '/mmdb/city.mmdb');
@@ -162,12 +181,14 @@ export class Compose {
         restart: 'unless-stopped',
         env_file: [`./env/${s.id}.env`],
         ...(Compose.PUBLISHED.includes(s.id) ? { ports: [`127.0.0.1:${s.port + this.portOffset}:${s.port}`] } : {}),
+        ...(s.id === 'atc-gateway' ? { networks: { default: { ipv4_address: this.network.gatewayAddress } } } : {}),
         ...(mounts.length ? { volumes: mounts } : {}),
         ...(Compose.dependsOn(s.id) ? { depends_on: Compose.dependsOn(s.id) } : {}),
         stop_grace_period: `${this.stopGraceSeconds(s.id)}s`,
       };
     }
-    return { name: 'atc-web', services, volumes };
+    const { subnet, ipRange, bridge } = this.network;
+    return { name: 'atc-web', services, networks: { default: { ipam: { config: [{ subnet, ip_range: ipRange, gateway: bridge }] } } }, volumes };
   }
 
   /**
@@ -199,13 +220,13 @@ export class Compose {
   }
 
   /**
-   * Minimal YAML for nested maps, lists and scalars (strings JSON-quoted, which YAML accepts).
+   * Minimal YAML for nested maps, lists of scalars or flat maps, and scalars (strings JSON-quoted, which YAML accepts).
    * @param {unknown} v @param {number} [indent]
    * @returns {string}
    */
   static yaml(v, indent = 0) {
     const pad = ' '.repeat(indent);
-    if (Array.isArray(v)) return v.map((x) => `${pad}- ${Compose.#scalar(x)}`).join('\n');
+    if (Array.isArray(v)) return v.map((x) => `${pad}- ${x && typeof x === 'object' ? Compose.yaml(x, indent + 2).trimStart() : Compose.#scalar(x)}`).join('\n');
     return Object.entries(/** @type {Record<string, unknown>} */ (v)).map(([k, x]) => {
       if (x && typeof x === 'object' && !Array.isArray(x)) return Object.keys(x).length ? `${pad}${k}:\n${Compose.yaml(x, indent + 2)}` : `${pad}${k}: {}`;
       if (Array.isArray(x)) return `${pad}${k}:\n${Compose.yaml(x, indent + 2)}`;

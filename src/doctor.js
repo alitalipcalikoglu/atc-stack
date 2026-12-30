@@ -4,9 +4,9 @@ import { EnvFile } from './env-file.js';
 import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { RouteRules } from './gateway-routes.js';
-import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
 import { Stack } from './stack.js';
+import { TrustedProxies } from './trusted-proxies.js';
 
 /**
  * @typedef {{ name: string, status: 'ok'|'warn'|'fail', detail: string }} Check
@@ -210,14 +210,14 @@ export class Doctor {
     return { name: 'signing keys', status: 'ok', detail: anchor ? 'JWT and audit anchor keys present' : 'JWT key present (audit anchoring off)' };
   }
 
-  /** See {@link ProxyHops.risks} and {@link ProxyHops.notices}. @returns {Check} */
+  /** See {@link TrustedProxies.risks} and {@link TrustedProxies.notices}. @returns {Check} */
   #clientAddresses() {
     const name = 'client addresses';
     if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return { name, status: 'warn', detail: 'skipped: not every service has a .env yet' };
     try {
-      const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, installed: true, run: () => { throw new Error('doctor runs no commands'); } });
-      const notices = [...ProxyHops.risks(ctx), ...ProxyHops.notices(ctx)];
-      return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'no reachable service trusts a proxy header, and none behind the gateway is left to take its address for the client\'s' };
+      const ctx = SetupContext.forInstallation(this.root, { run: () => { throw new Error('doctor runs no commands'); } });
+      const notices = [...TrustedProxies.risks(ctx), ...TrustedProxies.notices(ctx)];
+      return notices.length ? { name, status: 'warn', detail: notices.join(' ') } : { name, status: 'ok', detail: 'TRUSTED_PROXIES lists proxies only, and every service behind the gateway knows its address' };
     } catch (err) {
       return { name, status: 'fail', detail: err instanceof Error ? err.message : String(err) };
     }
@@ -240,7 +240,7 @@ export class Doctor {
   /** API-key expiry and issuer/holder agreement. @returns {Check[]} */
   #apiKeys() {
     if (SERVICES.some((s) => !existsSync(join(this.root, s.id, '.env')))) return [{ name: 'api keys', status: 'warn', detail: 'skipped: not every service has a .env yet' }];
-    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: () => { throw new Error('doctor runs no commands'); } });
+    const ctx = SetupContext.forInstallation(this.root, { run: () => { throw new Error('doctor runs no commands'); } });
     const today = new Date(this.now()).toISOString().slice(0, 10);
     const soon = new Date(this.now() + Doctor.EXPIRY_WARN_DAYS * 86_400_000).toISOString().slice(0, 10);
     const expired = [];

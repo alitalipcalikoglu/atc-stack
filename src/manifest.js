@@ -104,7 +104,7 @@ export const SERVICES = [
     prepare: async (c) => { if (!c.exists('atc-auth', 'keys/jwt-private.pem')) await c.run('atc-auth', ['npm', 'run', 'keygen']); },
     env: (c) => ({
       ...auditEnv(c, 'atc-auth'), ...eventsEnv(c, 'atc-auth'),
-      NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-auth'), JWT_ISSUER: c.url('atc-gateway'), JWT_AUDIENCE: c.keep('atc-auth', 'JWT_AUDIENCE', 'app'),
+      NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-auth'), JWT_ISSUER: c.issuer(), JWT_AUDIENCE: c.keep('atc-auth', 'JWT_AUDIENCE', 'app'),
       MFA_SECRETS_KEY: c.secret('atc-auth', 'MFA_SECRETS_KEY'), // seals end-user TOTP secrets
       APP_NAME: c.keep('atc-auth', 'APP_NAME', 'atc-web'), // Links in verification mails point at your web app, which auth insists is https; a local stack has no app yet.
       VERIFY_URL_TEMPLATE: c.keep('atc-auth', 'VERIFY_URL_TEMPLATE', `https://${c.host}/verify-email?token={token}`), RESET_URL_TEMPLATE: c.keep('atc-auth', 'RESET_URL_TEMPLATE', `https://${c.host}/reset-password?token={token}`),
@@ -305,7 +305,7 @@ export const SERVICES = [
   {
     id: 'atc-console', port: 3004, entry: 'server.mjs',
     env: (c) => ({
-      COOKIE_SECURE: c.local ? 'false' : 'true',
+      COOKIE_SECURE: String(c.secureCookies()),
       GATEWAY_METRICS_TOKEN: c.secret('atc-gateway', 'METRICS_TOKEN'),
       ...Object.fromEntries(c.consoleServices().filter((s) => s.console?.actorSigningKeyEnv).map((s) => [/** @type {string} */ (s.console?.actorSigningKeyEnv), c.secret(s.id, 'ACTOR_SIGNING_KEY')])),
       ...Object.fromEntries(c.consoleServices().filter((s) => s.console?.keyEnv).map((s) => [/** @type {string} */ (s.console?.keyEnv), c.issue(s.id, 'atc-console', c.consoleRole(s.id))])),

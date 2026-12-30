@@ -67,7 +67,7 @@ test('a token-bucket policy enforced through the gateway lets the burst reach th
   const gwPort = await freePort();
   const gateway = new ServiceProcess({
     name: 'atc-gateway', cwd: join(workspaceRoot, 'atc-gateway'), entry: 'src/index.js', port: gwPort,
-    env: { PATH: process.env.PATH ?? '', PORT: String(gwPort), HOST: '127.0.0.1', LOG_LEVEL: 'info', ROUTES_FILE: routesPath, TRUST_PROXY_HOPS: '0', METRICS_TOKEN: randomSecret(), DATA_DIR: join(scratch, 'gateway-data'), RATELIMIT_URL: ratelimit.baseUrl, RATELIMIT_API_KEY: gatewayKey },
+    env: { PATH: process.env.PATH ?? '', PORT: String(gwPort), HOST: '127.0.0.1', LOG_LEVEL: 'info', ROUTES_FILE: routesPath, TRUSTED_PROXIES: '', METRICS_TOKEN: randomSecret(), DATA_DIR: join(scratch, 'gateway-data'), RATELIMIT_URL: ratelimit.baseUrl, RATELIMIT_API_KEY: gatewayKey },
   });
   await gateway.start();
   services.push(gateway);

@@ -48,12 +48,12 @@ before(async () => {
 
   await start('atc-notify', ports.notify, { DB_PATH: ':memory:', NOTIFY_API_KEYS: `atc-auth:${authEnv.NOTIFY_API_KEY}`, SMTP_URL: 'json:', SMTP_FROM: 'Harness <harness@example.test>' });
   auth = await start('atc-auth', ports.auth, {
-    ...pick(authEnv, ['AUTH_API_KEYS', 'TRUST_PROXY_HOPS', 'NOTIFY_API_KEY']), DB_PATH: ':memory:', JWT_PRIVATE_KEY_PATH: keyPath,
+    ...pick(authEnv, ['AUTH_API_KEYS', 'TRUSTED_PROXIES', 'NOTIFY_API_KEY']), DB_PATH: ':memory:', JWT_PRIVATE_KEY_PATH: keyPath,
     JWT_ISSUER: url('gateway'), JWT_AUDIENCE: String(authEnv.JWT_AUDIENCE || 'app'), APP_NAME: 'Harness', NOTIFY_URL: url('notify'),
     VERIFY_URL_TEMPLATE: 'https://example.test/verify?token={token}', RESET_URL_TEMPLATE: 'https://example.test/reset?token={token}',
   });
   media = await start('atc-media', ports.media, {
-    ...pick(mediaEnv, ['MEDIA_API_KEYS', 'ADMIN_KEYS', 'KEY_QUOTA_BYTES', 'KEY_MAX_UPLOAD_BYTES', 'SIGNING_SECRET', 'ALLOWED_TYPES', 'TRUST_PROXY_HOPS']),
+    ...pick(mediaEnv, ['MEDIA_API_KEYS', 'ADMIN_KEYS', 'KEY_QUOTA_BYTES', 'KEY_MAX_UPLOAD_BYTES', 'SIGNING_SECRET', 'ALLOWED_TYPES', 'TRUSTED_PROXIES']),
     DB_PATH: ':memory:', DATA_DIR: join(scratch, 'files'), PUBLIC_BASE_URL: url('media'),
   });
 
@@ -63,7 +63,7 @@ before(async () => {
   assert.equal(routes.length, 4);
   const routesPath = join(scratch, 'routes.json');
   writeFileSync(routesPath, JSON.stringify({ jwt: { ...generated.jwt, issuer: url('gateway'), jwksUrl: `${url('auth')}/.well-known/jwks.json` }, routes }));
-  gateway = await start('atc-gateway', ports.gateway, { ROUTES_FILE: routesPath, ...pick(gatewayEnv, ['AUTH_API_KEY', 'MEDIA_API_KEY', 'TRUST_PROXY_HOPS']) });
+  gateway = await start('atc-gateway', ports.gateway, { ROUTES_FILE: routesPath, ...pick(gatewayEnv, ['AUTH_API_KEY', 'MEDIA_API_KEY', 'TRUSTED_PROXIES']) });
 });
 
 after(async () => {

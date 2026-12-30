@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ProxyHopsError } from './proxy-hops.js';
+import { TrustedProxiesError } from './trusted-proxies.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { Stack } from './stack.js';
 
@@ -117,7 +117,7 @@ export class Upgrade {
     try {
       await this.stack.setup({ host, local, install: false });
     } catch (err) {
-      if (!(err instanceof ProxyHopsError)) throw err;
+      if (!(err instanceof TrustedProxiesError)) throw err;
       // Rerunning "upgrade" would find every repository at its target and do nothing.
       throw new UpgradeError(`upgrade stopped before setup wrote anything; the running services were not restarted. ${err.message} Then run "npm run setup${local ? '' : ` -- --public --host ${host}`}" and "npm run up".${rollback}`);
     }
