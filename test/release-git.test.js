@@ -242,8 +242,35 @@ test('publish can be killed at any change and is simply run again', async () => 
   await start.release().prepare();
   const path = join(start.stackDir, '.release', 'v1.1.0.json');
   const state = JSON.parse(readFileSync(path, 'utf8'));
-  writeFileSync(path, JSON.stringify({ ...state, steps: { ...state.steps, candidateInstall: {} } }));
+  const verified = Object.fromEntries(start.ids.map((id) => [id, start.git(id, 'rev-parse', 'HEAD')]));
+  writeFileSync(path, JSON.stringify({ ...state, steps: { ...state.steps, candidateInstall: {}, verified } }));
   await killedEverywhere(start, 'publish', (ws) => ws.assertPublished());
+});
+
+test('publish takes only the commits that were verified', async () => {
+  const start = new ReleaseWorkspace();
+  await start.release().prepare();
+  await start.release().verify();
+  // A fix in the stack; the new candidate is committed, then prepare is killed.
+  start.fix('atc-stack', 'after verify');
+  const plain = new ReleaseWorkspace(start);
+  await plain.release().prepare();
+  const at = plain.changes.findIndex((c) => /^atc-stack: git commit/.test(c)) + 1;
+  assert.ok(at > 0, String(plain.changes));
+  assert.ok(await start.killed('prepare', { at, when: 'after' }));
+  await assert.rejects(start.release().publish(), /run release:verify 1\.1\.0 first/);
+  start.check();
+
+  // A record of another commit does not count, whatever else it says.
+  await start.release().prepare();
+  await start.release().verify();
+  const path = join(start.stackDir, '.release', 'v1.1.0.json');
+  const state = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...state, steps: { ...state.steps, verified: { ...state.steps.verified, 'atc-gateway': '0'.repeat(40) } } }));
+  await assert.rejects(start.release().publish(), /not what would be tagged: atc-gateway/);
+  writeFileSync(path, JSON.stringify(state));
+  await start.release().publish();
+  start.assertPublished();
 });
 
 test('a tag the remote refuses takes main with it: neither arrives', async () => {

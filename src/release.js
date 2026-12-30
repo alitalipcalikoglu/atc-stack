@@ -136,6 +136,8 @@ export class Release {
     const stack = this.stackDir;
     if ((await this.#branch(stack)) !== this.branch) await this.#run(stack, ['git', 'checkout', '-q', '-b', this.branch]);
     if (!(await this.#done(stack, `release: ${this.tag} candidate`)) || !(await this.#candidateCurrent())) {
+      state.steps = {}; // what was verified is another candidate
+      this.#save(state);
       await this.#restoring(stack, state, async () => {
         this.#bump(stack);
         await this.#run(stack, ['npm', 'install', '--package-lock-only', '--no-audit', '--no-fund']);
@@ -153,7 +155,6 @@ export class Release {
         await this.#gate('atc-stack', stack, state, { audit: false });
       });
       await this.#commit(stack, `release: ${this.tag} candidate`, state);
-      state.steps = {}; // what was verified is another candidate
     }
     await this.#run(stack, ['git', 'push', '-q', 'origin', `HEAD:refs/heads/${this.branch}`]);
     state.steps.prepared = true;
@@ -170,6 +171,9 @@ export class Release {
     const stack = this.stackDir;
     if ((await this.#branch(stack)) !== this.branch) throw new ReleaseError(`atc-stack is not on ${this.branch}; run "git checkout ${this.branch}"`);
     if ((await this.#remoteRef(stack, `refs/heads/${this.branch}`)) !== (await this.#git(stack, ['rev-parse', 'HEAD']))) throw new ReleaseError(`${this.branch} on origin is not the commit checked out here; run release:prepare ${this.version} again`);
+    const heads = await this.#heads();
+    delete state.steps.verified;
+    this.#save(state);
     await this.#run(stack, ['node', 'bin/stack.js', 'setup']);
     const integration = { STACK_INTEGRATION: '1' };
     state.tests['atc-stack'] = Release.passed((await this.#run(stack, ['npm', 'test'], integration)).out);
@@ -186,6 +190,9 @@ export class Release {
 
     state.steps.docker = await this.#docker();
     state.steps.candidateInstall = await this.#install(['--ref', 'main'], { branch: this.branch });
+    const moved = Object.entries(await this.#heads()).filter(([id, sha]) => heads[id] !== sha).map(([id]) => id);
+    if (moved.length) throw new ReleaseError(`${moved.join(', ')} moved while it was verified; run release:verify ${this.version} again`);
+    state.steps.verified = heads;
     this.#save(state);
     this.log(`verify ${this.tag}: integration, contracts, Console smokes, ${state.steps.docker} Docker images, candidate install OK`);
     return state;
@@ -195,7 +202,7 @@ export class Release {
 
   async publish() {
     const state = this.#state();
-    if (!state.steps.candidateInstall) throw new ReleaseError(`run release:verify ${this.version} first`);
+    if (!state.steps.verified) throw new ReleaseError(`run release:verify ${this.version} first`);
     const stack = this.stackDir;
     if (await this.#remoteTag(stack)) await this.#toMain(); // an earlier run got that far
     const manifestPath = join(stack, 'installation-manifests', `${this.tag}.json`);
@@ -205,6 +212,8 @@ export class Release {
     /** @type {[string, string, string][]} */
     const targets = Object.entries(manifest.repositories).map(([id, e]) => /** @type {[string, string, string]} */ ([id, this.#dir(id), e.commit]));
     targets.push(['atc-stack', stack, candidate]);
+    const others = targets.filter(([id, , commit]) => /** @type {Record<string, string>} */ (state.steps.verified)[id] !== commit).map(([id]) => id);
+    if (others.length) throw new ReleaseError(`what was verified is not what would be tagged: ${others.join(', ')}; run release:verify ${this.version} again`);
     // Everything that could stop the last push is checked before the first tag goes out.
     /** @type {[string, string][]} */
     const missing = [];
@@ -427,6 +436,13 @@ export class Release {
       const unpushed = (await this.#git(dir, ['log', '--format=%s', 'origin/main..HEAD'])).split('\n').filter(Boolean);
       if (unpushed.some((subject) => subject !== `release: ${this.tag}`)) throw new ReleaseError(`${id} is not in sync with origin/main`);
     }
+  }
+
+  /** The commit checked out in every repository. @returns {Promise<Record<string, string>>} */
+  async #heads() {
+    /** @type {Record<string, string>} */ const out = {};
+    for (const { id } of [...this.repositories, { id: 'atc-stack' }]) out[id] = await this.#git(this.#dir(id), ['rev-parse', 'HEAD']);
+    return out;
   }
 
   /** Once there is a release branch, the work goes on there. */
