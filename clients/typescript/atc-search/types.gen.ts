@@ -98,7 +98,7 @@ export interface paths {
         };
         /**
          * Prometheus metrics
-         * @description Prometheus text exposition format. Requires a `read`-role API key but, unlike every other authenticated route, is **not** index-scoped: a key scoped to a subset of indexes still sees per-index metric lines for every index, not only its own. Also, unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`. Includes `search_sync_lag_seconds{index}` (seconds from a content release's publication to its mirroring) for every content-synced index whose release carried a publication time.
+         * @description Prometheus text exposition format. Requires a `read`-role API key but, unlike every other authenticated route, is **not** index-scoped: a key scoped to a subset of indexes still sees per-index metric lines for every index, not only its own. Also, unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`. Includes `search_sync_lag_seconds{index}` (seconds from a content release's publication to its mirroring) for every content-synced index whose release carried a publication time, and `search_content_sync_oversized_total` (texts left out because they are over `MAX_DOC_BYTES`).
          */
         get: operations["atc-search.system.metrics"];
         put?: never;
@@ -408,7 +408,7 @@ export interface paths {
         put?: never;
         /**
          * Mirror the newest published release of an atc-content namespace now
-         * @description Requires a `write`-role key whose scope covers `<CONTENT_INDEX_PREFIX><namespace>`. Fetches the newest release from atc-content and makes that index hold exactly its strings: one document per key and locale (`<locale>:<key>`), the text as title, the key's description as body, `namespace`/`locale`/`key` as attributes, `locale` as facet. The index is created on first use with `CONTENT_INDEX_LANGUAGE`. `503 SYNC_DISABLED` while `CONTENT_URL` is not set.
+         * @description Requires a `write`-role key whose scope covers `<CONTENT_INDEX_PREFIX><namespace>`. Fetches the newest release from atc-content and makes that index hold exactly its strings: one document per key and locale (`<locale>:<key>`), the text as title, the key's description as body, `namespace`/`locale`/`key` as attributes, `locale` as facet. The index is created on first use with `CONTENT_INDEX_LANGUAGE`. A text whose document is over `MAX_DOC_BYTES` is left out and reported (`oversized`); the rest is indexed. A namespace that was deleted and created again starts over at release 1 and is mirrored from there. `503 SYNC_DISABLED` while `CONTENT_URL` is not set.
          */
         post: operations["atc-search.contentSync.run"];
         delete?: never;
@@ -544,6 +544,10 @@ export interface components {
             skipped?: boolean;
             /** @description Release the index mirrors */
             mirrored?: number;
+            /** @description Texts left out because their document is over `MAX_DOC_BYTES`; present when there are any. */
+            oversizedCount?: number;
+            /** @description Ids (`<locale>:<key>`) of the texts left out, the first 100; present with `oversizedCount`. */
+            oversized?: string[];
         };
         /**
          * @example {
@@ -1663,6 +1667,10 @@ export interface operations {
                         release?: number;
                         removed?: number;
                         indexed?: number;
+                        /** @description Texts left out because their document is over `MAX_DOC_BYTES`; present when there are any. */
+                        oversizedCount?: number;
+                        /** @description Ids (`<locale>:<key>`) of the texts left out, the first 100; present with `oversizedCount`. */
+                        oversized?: string[];
                     };
                 };
             };

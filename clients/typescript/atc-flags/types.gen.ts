@@ -172,7 +172,7 @@ export interface paths {
         head?: never;
         /**
          * Patch flag metadata
-         * @description Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through `PATCH /v1/flags/{key}/envs/{env}`. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist and following prerequisites from it must never lead back to this flag (`400 PREREQUISITE_CYCLE`, the path in `details.path`). Archiving a flag that other flags list as a prerequisite is refused (`409 FLAG_IN_USE`, `details.dependents`). Requires a `write`-capable key, and an unscoped one for `archived`, `reshuffle` and `prerequisites`: they apply to every environment (`403 FORBIDDEN`).
+         * @description Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through `PATCH /v1/flags/{key}/envs/{env}`. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist, must not be archived and following prerequisites from it must never lead back to this flag (`400 PREREQUISITE_CYCLE`, the path in `details.path`). Archiving a flag that other flags list as a prerequisite is refused (`409 FLAG_IN_USE`, `details.dependents`). Requires a `write`-capable key, and an unscoped one for `archived`, `reshuffle` and `prerequisites`: they apply to every environment (`403 FORBIDDEN`).
          */
         patch: operations["atc-flags.flags.patch"];
         trace?: never;
@@ -1558,7 +1558,10 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "expired";
+                /** @description Changes of this flag; a segment with the same key is not included. */
                 key?: components["schemas"]["FlagKey"];
+                /** @description Changes of this segment (kind `segment`). */
+                segment?: components["schemas"]["FlagKey"];
                 limit?: string;
                 /** @description Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`. */
                 cursor?: components["parameters"]["Cursor"];

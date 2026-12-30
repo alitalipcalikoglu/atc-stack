@@ -15,7 +15,7 @@ mechanics; this document only covers the upgrade sequence itself.
 
 ## Upgrading to 1.49
 
-Shared infrastructure moved into atc-service-core. 836 operations, 193 tools, as in 1.48. No database migrations, no new environment variables, and event types, metric names and idempotency keys stay the same.
+Shared infrastructure moved into atc-service-core. The rest of the findings of the 2026-12-30 review are fixed. 836 operations, 193 tools, as in 1.48. No new environment variables; event types, existing metric names and idempotency keys stay the same. Three databases are migrated forward on start: atc-content migration 8 (about 0.3 s per 200,000 values), atc-media 7 (under 1 s per 200,000 files) and atc-flags 7 (about 0.4 s per 500,000 history rows). A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
 
 **atc-auth and atc-status refuse an `http` `WEBHOOK_OUT_URL`**
 - Both now follow the rule of the other services: **`https` only, otherwise the service does not start** (`configuration error: ...`). `ALLOW_INSECURE_URLS=true` allows `http`; `setup` writes it on a local install, so nothing changes there. On a split deployment check the two `.env` files before the upgrade.
@@ -26,6 +26,28 @@ Shared infrastructure moved into atc-service-core. 836 operations, 193 tools, as
 
 **atc-payments**
 - With `WEBHOOK_OUT_URL` unset, events left in the outbox from before are deleted after `EVENT_RETENTION_DAYS`, as atc-media and atc-notify already do.
+
+**atc-search: content sync**
+- A text over `MAX_DOC_BYTES` is left out and the rest is synced; before, one such text failed the whole sync. The answer then has `oversizedCount` and `oversized` (the first 100 ids). **Alert on `search_content_sync_oversized_total`**: a failed sync no longer signals it.
+- A content namespace that was deleted and created again is picked up with its next release.
+
+**atc-shortlink**
+- Safe Browsing looks up a batch in parts of 500 URLs, so a full batch uses several requests of your quota and `shortlink_safe_browsing_failures_total` can rise by more than one per batch. Before, a batch above 500 URLs was not checked.
+- The click export and the recent clicks of a link are ordered by time, then id (the export was in insertion order).
+- New metric `shortlink_click_rows_dropped_total`: click rows given up because the database stayed unwritable while 20,000 of them waited.
+
+**atc-geo**
+- Turkish numbers in 850 (`voip`), 811 and 812 (`uan`), 888 and 898 (`premium`) are valid. A form that branches on `type` may see these for Turkey for the first time.
+- `lang` with a language the runtime has no data for gets `DEFAULT_LANG`; before, it got the language of the server process.
+- A failed MMDB refresh is tried again after 5 minutes, doubling up to `MMDB_REFRESH_HOURS`. If the source counts downloads, expect more requests during an outage.
+
+**atc-media**
+- `q` ignores accents as well as case, and `ı`, `I`, `İ` and `i` are one letter: `sirket` finds `ŞİRKET.pdf`. A search can return more files than before.
+
+**atc-flags**
+- `GET /v1/changes?key=` returns the changes of the flag only. **Changes of a segment are under the new `segment=`**; before, `key` mixed both when a flag and a segment had the same key.
+- An archived flag is refused as a prerequisite (`400 INVALID_VALUE`), also when an archived flag that lists one is restored; send `archived: false` with a new `prerequisites` list in that case.
+- Deleting a segment closes its pending change requests. Rejected and expired segment changes are in the history under `segment:<key>`; the migration moves the old rows whose change request is still stored.
 
 ## Upgrading to 1.48
 

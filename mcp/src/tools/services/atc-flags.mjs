@@ -102,7 +102,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-flags",
     operation: "atc-flags.flags.patch",
-    description: "Patch flag metadata. Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through this API. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist and following prerequisites from it must never lead back to…. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Patch flag metadata. Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through this API. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist, must not be archived and following prerequisites from it m…. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       key: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments."),
       description: z.string().max(500).optional(),
@@ -120,11 +120,12 @@ export const TOOLS = [
     description: "Change requests of protected environments. Newest first, only environments the key may see. Also returns the protected environments, the approval TTL (`APPROVAL_TTL_HOURS`) and the role approvals need (`APPROVER_ROLE`). Read-only.",
     input: {
       status: z.enum(["pending", "approved", "rejected", "expired"]).optional(),
-      key: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments.").optional(),
+      key: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments.").describe("Changes of this flag; a segment with the same key is not included.").optional(),
+      segment: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments.").describe("Changes of this segment (kind `segment`).").optional(),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).optional(),
       cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`.").optional(),
     },
-    map: {"query":{"status":"status","key":"key","limit":"limit","cursor":"cursor"},"body":"none"},
+    map: {"query":{"status":"status","key":"key","segment":"segment","limit":"limit","cursor":"cursor"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
   operationTool({

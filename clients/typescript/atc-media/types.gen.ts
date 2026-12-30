@@ -991,7 +991,7 @@ export interface operations {
     "atc-media.files.list": {
         parameters: {
             query?: {
-                /** @description Case-insensitive substring of the file name (`hero` finds `Hero Banner.png`). `%` and `_` are literal. */
+                /** @description Substring of the file name, case and accents ignored (`hero` finds `Hero Banner.png`, `sirket` finds `ŞİRKET.pdf`). `%` and `_` are literal. */
                 q?: string;
                 /** @description Exact sniffed type, e.g. `application/pdf`. */
                 mime?: string;

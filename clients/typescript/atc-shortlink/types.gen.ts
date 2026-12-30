@@ -184,7 +184,7 @@ export interface paths {
          * @description Requires the `write` role. 1-500 items, each shaped like `POST /v1/links`. Items are
          *     independent: each one is created or fails with its own error code, in request order (a
          *     slug repeated inside the batch fails as `SLUG_TAKEN` after the first). With
-         *     `SAFE_BROWSING_API_KEY` set, all URLs are checked in one lookup. Body limit 2 MiB.
+         *     `SAFE_BROWSING_API_KEY` set, all URLs, target urls included, are checked (one lookup per 500). Body limit 2 MiB.
          */
         post: operations["atc-shortlink.links.batch"];
         delete?: never;
