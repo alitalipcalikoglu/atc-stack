@@ -45,6 +45,31 @@ export class EnvFile {
     return undefined;
   }
 
+  /**
+   * The value a process started with `--env-file` sees: the last assignment (an `export` prefix
+   * allowed), without quotes or a trailing comment. @param {string} name
+   */
+  effective(name) {
+    const assignment = EnvFile.#assignment(name);
+    const line = [...this.lines].reverse().find((l) => assignment.test(l));
+    if (line === undefined) return undefined;
+    const raw = line.replace(assignment, '').trim();
+    const quoted = /^(["'])(.*?)\1/.exec(raw);
+    return quoted ? quoted[2] : raw.replace(/\s*#.*$/, '');
+  }
+
+  /** Remove every assignment of a variable. @param {string} name */
+  delete(name) {
+    const assignment = EnvFile.#assignment(name);
+    this.lines = this.lines.filter((l) => !assignment.test(l));
+    return this;
+  }
+
+  /** @param {string} name */
+  static #assignment(name) {
+    return new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
+  }
+
   /** Names of every variable set in the file, in order (comments excluded). */
   keys() {
     return this.lines.flatMap((line) => { const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)=/.exec(line); return m ? [m[1]] : []; });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { EnvFile } from './env-file.js';
 import { EnvKnobs } from './env-knobs.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
+import { ProxyHops } from './proxy-hops.js';
 
 /**
  * State shared by every service's `env()` during one setup: the in-memory `.env` of each service
@@ -214,7 +215,7 @@ export class SetupContext {
    * documented and tested in `atc-gateway/examples/public-route-with-injected-key.md` and
    * `atc-gateway/examples/user-authenticated-route.md`). It is not a shorthand for the upstream path.
    */
-  gatewayRoutes() {
+  gatewayRoutes({ quiet = false } = {}) {
     const existing = join(this.dir('atc-gateway'), 'routes.json');
     const defaults = this.#defaultRoutes();
     if (!existsSync(existing) || this.local) return defaults;
@@ -226,8 +227,22 @@ export class SetupContext {
     const have = new Set(routes.map((r) => r.id));
     const added = defaults.routes.filter((r) => !have.has(r.id));
     if (!added.length) return current;
-    this.log(`atc-gateway: routes.json gains ${added.length} route(s) this release adds: ${added.map((r) => r.id).join(', ')}; review their upstreams, methods and limits in atc-gateway/routes.json before relying on them`);
+    if (!quiet) this.log(`atc-gateway: routes.json gains ${added.length} route(s) this release adds: ${added.map((r) => r.id).join(', ')}; review their upstreams, methods and limits in atc-gateway/routes.json before relying on them`);
     return { ...current, routes: [...routes, ...added] };
+  }
+
+  /** The services the gateway's routes send requests to, by the port and a host that is this stack's. */
+  gatewayUpstreams() {
+    /** @type {Set<string>} */
+    const out = new Set();
+    for (const route of this.gatewayRoutes({ quiet: true }).routes) {
+      for (const upstream of /** @type {(string|{ url: string })[]} */ (route.upstreams ?? [])) {
+        const url = new URL(typeof upstream === 'string' ? upstream : upstream.url);
+        const service = SERVICES.find((s) => String(s.port) === url.port && [new URL(this.url(s.id)).hostname, '127.0.0.1', 'localhost', s.id].includes(url.hostname));
+        if (service && service.id !== 'atc-gateway') out.add(service.id);
+      }
+    }
+    return out;
   }
 
   /**
@@ -267,6 +282,7 @@ export class SetupContext {
       for (const [k, v] of Object.entries({ ...this.insecureUrls(), ...s.env(this) })) e.set(k, v);
       if (s.files) this.files.set(s.id, s.files(this));
     }
+    ProxyHops.derive(this);
     return this;
   }
 

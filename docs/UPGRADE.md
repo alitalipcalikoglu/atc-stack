@@ -16,6 +16,11 @@ mechanics; this document only covers the upgrade sequence itself.
 
 Identity and access from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 823 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`.
 
+**Every service: `TRUST_PROXY` is now `TRUST_PROXY_HOPS`**
+- `TRUST_PROXY_HOPS` is the number of reverse proxies in front (0-10, default 0); the client address is no longer whatever the client wrote into `X-Forwarded-For`. A service with a non-empty `TRUST_PROXY`, `false` included, does not start.
+- `setup` and `up` remove `TRUST_PROXY` from the `.env` files. `false` is dropped. Services behind the gateway get the gateway's number plus one. Where `TRUST_PROXY=true` and no number can be derived (the gateway itself, the console, a service you expose through your own proxy), nothing is changed and the files to edit are named: write `TRUST_PROXY_HOPS` there, or delete `TRUST_PROXY` if no proxy is in front. **If you had `TRUST_PROXY=true`, set the numbers before upgrading**; otherwise the upgrade stops before `setup`, and you finish with `npm run setup` and `npm run up` (running `upgrade` again finds nothing to move).
+- `TRUST_PROXY` set outside `.env` (a shell or PM2 environment) is not removed by the stack; remove it yourself.
+
 **atc-content, atc-export, atc-render and atc-console (deploy together)**
 - `ACTOR_KEYS` and `ACTOR_SIGNING_KEY` come together or the service does not start. The console signs `X-Actor` for these services as it already did for atc-flags; a new console needs new services and the other way round. `setup` and `up` generate one secret per service and add `CONTENT_ACTOR_SIGNING_KEY`, `EXPORT_ACTOR_SIGNING_KEY`, `RENDER_ACTOR_SIGNING_KEY` and `actorSigningKeyEnv` to the console. An unsigned `X-Actor` from the console's key is `400 ACTOR_REQUIRED`.
 - The console's atc-auth key has role `admin` (`setup` and `up` change it in place; the secret stays): changing a user's e-mail and removing MFA need it. Give other keys that do this the same role.

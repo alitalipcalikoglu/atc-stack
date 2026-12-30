@@ -69,8 +69,8 @@ test('console -> audit: the trace console generates for a real admin request con
       PATH: process.env.PATH ?? '', PORT: String(auditPort), HOST: '127.0.0.1', LOG_LEVEL: 'info', DB_PATH: ':memory:',
       AUDIT_API_KEYS: `atc-console:${consoleToAuditSecret}:read`,
       // Post-production Phase 5: console is audit's real trusted caller here — the same
-      // TRUST_PROXY declaration audit already makes for X-Forwarded-For, reused for traceparent.
-      TRUST_PROXY: 'true',
+      // TRUST_PROXY_HOPS declaration audit already makes for X-Forwarded-For, reused for traceparent.
+      TRUST_PROXY_HOPS: '1',
     },
   });
   procs.push(audit);

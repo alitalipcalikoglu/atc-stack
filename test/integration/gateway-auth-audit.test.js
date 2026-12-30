@@ -105,7 +105,7 @@ before(async () => {
       // is the exact same trust declaration auth already makes for X-Forwarded-For, now reused
       // for traceparent too. Independent of gateway's OWN inbound trust of the client, tested
       // separately above.
-      TRUST_PROXY: 'true',
+      TRUST_PROXY_HOPS: '1',
     },
   });
   await auth.start();
@@ -149,7 +149,7 @@ async function startGateway({ trustProxy = false } = {}) {
     name: 'atc-gateway', cwd: join(workspaceRoot, 'atc-gateway'), entry: 'src/index.js', port,
     env: {
       PATH: process.env.PATH ?? '', PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'info',
-      ROUTES_FILE: routesPath, AUTH_API_KEY: gatewayToAuthSecret, MEDIA_API_KEY: gatewayToMediaSecret, TRUST_PROXY: String(trustProxy),
+      ROUTES_FILE: routesPath, AUTH_API_KEY: gatewayToAuthSecret, MEDIA_API_KEY: gatewayToMediaSecret, TRUST_PROXY_HOPS: trustProxy ? '1' : '0',
     },
   });
   await gateway.start();
@@ -184,7 +184,7 @@ test('gateway (default, untrusted) mints its own request id for a login through 
 
   const requestId = loginRes.headers.get('x-request-id');
   assert.ok(requestId);
-  assert.notEqual(requestId, 'client-should-not-win', 'TRUST_PROXY defaults to false: the caller’s id is discarded, a fresh one minted');
+  assert.notEqual(requestId, 'client-should-not-win', 'TRUST_PROXY_HOPS defaults to 0: the caller’s id is discarded, a fresh one minted');
 
   await new Promise((r) => setTimeout(r, 50));
   const gatewayLog = gateway.findLog((f) => f.msg === 'access' && f.reqId === requestId);
@@ -217,7 +217,7 @@ test('gateway (default, untrusted) mints its own request id for a login through 
   assert.equal(found.outcome, 'success');
 });
 
-test('gateway (TRUST_PROXY=true) honours a caller-supplied request id; the same, exact id crosses into auth’s log', { skip }, async (t) => {
+test('gateway (TRUST_PROXY_HOPS=1) honours a caller-supplied request id; the same, exact id crosses into auth’s log', { skip }, async (t) => {
   const gateway = await startGateway({ trustProxy: true });
   t.after(() => gateway.stop());
   const { email, password } = await registerUser();

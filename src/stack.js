@@ -7,7 +7,8 @@ import { createConnection } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EnvFile } from './env-file.js';
 import { runMaintenance } from './media-maintenance.js';
-import { SERVICES } from './manifest.js';
+import { CONSOLE_ROLES, SERVICES } from './manifest.js';
+import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
 import { Snapshot } from './snapshot.js';
 import { Installer } from './installer.js';
@@ -77,6 +78,7 @@ export class Stack {
       }
     }
     const ctx = new SetupContext({ root: this.root, host, local, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    ProxyHops.migrate(ctx); // before compute: it must see what the operator had, and stops here when it cannot carry it over
     await ctx.compute();
     // The MCP server's own keys, issued with the other keys so every service .env carries them.
     const mcp = new McpConfig({ stackDir: this.stackDir });
@@ -214,31 +216,87 @@ export class Stack {
    * The setup write step, limited to what `up` needs and without an interview or a host change:
    * the manifest is computed in memory like `setup` does, then only the missing keys are written to
    * the `.env` of the services that lack them (the manifest value when it sets one, the
-   * `.env.example` value otherwise), plus the key list of any issuer whose list gained an entry.
-   * Everything else in every `.env` stays byte for byte.
-   * @returns {Promise<string[]>} the services whose `.env` changed
+   * `.env.example` value otherwise), plus the key list of any issuer whose list changed, the actor
+   * signing secrets (with `actorSigningKeyEnv` in the console's services.json) and the removal of
+   * `TRUST_PROXY`. Everything else in every `.env` stays byte for byte.
+   * @returns {Promise<string[]>} the services whose files changed
    */
   async #syncEnv() {
     const missing = this.missingEnvKeys();
-    if (!missing.size) return [];
-    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
     const disk = new Map(SERVICES.filter((s) => existsSync(join(this.root, s.id, '.env'))).map((s) => [s.id, EnvFile.load(join(this.root, s.id, '.env'))]));
+    if (!missing.size && !this.#staleWiring(disk)) return [];
+    const ctx = new SetupContext({ root: this.root, host: '127.0.0.1', local: true, run: (id, argv) => this.#run(join(this.root, id), argv), log: this.log });
+    ProxyHops.migrate(ctx);
     await ctx.compute();
-    /** @type {string[]} */ const changed = [];
+    const originals = new Map([...disk].map(([id, e]) => [id, e.toString()]));
+    const consoleEnv = disk.get('atc-console');
+    const behind = ctx.gatewayUpstreams();
     for (const s of SERVICES) {
       const own = disk.get(s.id);
       if (!own) continue;
-      const before = own.toString();
+      const computed = ctx.env(s.id);
       const keys = missing.get(s.id) ?? [];
       const example = keys.length ? EnvFile.load(join(this.root, s.id, '.env.example')) : null;
-      for (const k of keys) own.set(k, ctx.env(s.id).get(k) ?? example?.get(k) ?? '');
-      if (s.keysVar && ctx.env(s.id).get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, ctx.env(s.id).get(s.keysVar) ?? '');
-      if (own.toString() === before) continue;
-      own.save(join(this.root, s.id, '.env'));
-      changed.push(s.id);
+      for (const k of keys) own.set(k, computed.get(k) ?? example?.get(k) ?? '');
+      if (s.keysVar && computed.get(s.keysVar) !== own.get(s.keysVar)) own.set(s.keysVar, computed.get(s.keysVar) ?? '');
+      const hadTrustProxy = own.effective('TRUST_PROXY') !== undefined;
+      if (hadTrustProxy) own.delete('TRUST_PROXY');
+      if (hadTrustProxy || (behind.has(s.id) && own.effective('TRUST_PROXY_HOPS') === undefined)) own.set('TRUST_PROXY_HOPS', computed.get('TRUST_PROXY_HOPS') ?? '0');
+      const variable = s.console?.actorSigningKeyEnv;
+      if (variable && consoleEnv) {
+        for (const k of ['ACTOR_KEYS', 'ACTOR_SIGNING_KEY']) if (!own.effective(k)) own.set(k, computed.get(k) ?? '');
+        if (consoleEnv.effective(variable) !== own.effective('ACTOR_SIGNING_KEY')) consoleEnv.set(variable, own.effective('ACTOR_SIGNING_KEY') ?? '');
+      }
       if (keys.length) this.log(`${s.id}: .env gained ${keys.join(', ')}`);
+      if (hadTrustProxy) this.log(`${s.id}: .env: TRUST_PROXY replaced by TRUST_PROXY_HOPS=${own.get('TRUST_PROXY_HOPS')}`);
     }
-    return changed;
+    // Compared after the loop: services fill in the console's variables too.
+    const changed = new Set([...disk].filter(([id, e]) => e.toString() !== originals.get(id)).map(([id]) => id));
+    const writes = [...changed].map((id) => ({ path: join(this.root, id, '.env'), text: /** @type {EnvFile} */ (disk.get(id)).toString() }));
+    const services = this.#consoleServicesWithSigning();
+    if (services) {
+      writes.push(services);
+      changed.add('atc-console');
+      this.log('atc-console: services.json gained actorSigningKeyEnv');
+    }
+    SecretFile.writeAll(writes);
+    return [...changed];
+  }
+
+  /**
+   * Whether an existing install still has something a service or the console would refuse, or lacks a
+   * role the console needs, although no `.env` key is missing.
+   * @param {Map<string, EnvFile>} disk
+   */
+  #staleWiring(disk) {
+    if ([...disk.values()].some((e) => e.effective('TRUST_PROXY') !== undefined)) return true;
+    const consoleEnv = disk.get('atc-console');
+    for (const s of SERVICES) {
+      const own = disk.get(s.id);
+      const variable = s.console?.actorSigningKeyEnv;
+      if (!own || !variable) continue;
+      const secret = own.effective('ACTOR_SIGNING_KEY') ?? '';
+      if (own.effective('ACTOR_KEYS') && !secret) return true;
+      if (consoleEnv && secret && consoleEnv.effective(variable) !== secret) return true;
+    }
+    const key = SetupContext.keyEntries(disk.get('atc-auth')?.get('AUTH_API_KEYS')).find((k) => k.holder === 'atc-console');
+    if (key && key.role !== CONSOLE_ROLES['atc-auth']) return true;
+    return this.#consoleServicesWithSigning() !== null;
+  }
+
+  /** The console's services.json with `actorSigningKeyEnv` added where it is missing, or `null` when nothing is. */
+  #consoleServicesWithSigning() {
+    const path = join(this.root, 'atc-console', 'services.json');
+    if (!existsSync(path)) return null;
+    const doc = JSON.parse(readFileSync(path, 'utf8'));
+    let added = false;
+    for (const entry of Array.isArray(doc.services) ? doc.services : []) {
+      const variable = SERVICES.find((s) => s.id === entry.id)?.console?.actorSigningKeyEnv;
+      if (!variable || entry.actorSigningKeyEnv) continue;
+      entry.actorSigningKeyEnv = variable;
+      added = true;
+    }
+    return added ? { path, text: `${JSON.stringify(doc, null, 2)}\n` } : null;
   }
 
   /** Delete every PM2 app of every service, whichever topology (`<id>`, or `<id>-api` and `<id>-worker`) was started. */

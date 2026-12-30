@@ -94,7 +94,7 @@ before(async () => {
     name: 'atc-gateway', cwd: join(workspaceRoot, 'atc-gateway'), entry: 'src/index.js', port: gatewayPort,
     env: {
       PATH: process.env.PATH ?? '', PORT: String(gatewayPort), HOST: '127.0.0.1', LOG_LEVEL: 'info',
-      ROUTES_FILE: routesPath, TRUST_PROXY: 'false', METRICS_TOKEN: metricsToken,
+      ROUTES_FILE: routesPath, TRUST_PROXY_HOPS: '0', METRICS_TOKEN: metricsToken,
       RATELIMIT_URL: `http://127.0.0.1:${ratelimitPort}`, RATELIMIT_API_KEY: gatewayApiKeySecret,
     },
   });

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { ProxyHopsError } from '../src/proxy-hops.js';
 import { Upgrade, UpgradeError } from '../src/upgrade.js';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-stack-upgrade-'));
@@ -52,7 +53,7 @@ function harness(name, { dirty, heads = {}, notAncestor, upOk = true, manifestOn
     matrix: async () => { stackCalls.push('matrix'); return []; },
   });
   const upgrade = new Upgrade({ root, stackDir, stack, exec, log: (l) => lines.push(l), repositories: REPOS, reexec: async (argv) => { reexecs.push(argv); return 0; } });
-  return { upgrade, calls, lines, reexecs, stackCalls, root };
+  return { upgrade, stack, calls, lines, reexecs, stackCalls, root };
 }
 
 test('phase 1: verifies, plans, backs up, fast-forwards only the stack checkout and re-executes the new code', async () => {
@@ -120,4 +121,11 @@ test('phase 2 stops when up reports a service down and names the snapshot to res
   const h = harness('phase2-down', { manifestOnDisk: true, upOk: false });
   await assert.rejects(h.upgrade.run({ continue: true, backupDir: '/b/snap' }), /upgrade stopped: not started: atc-geo.*stack restore \/b\/snap/);
   assert.equal(h.stackCalls.includes('matrix'), false);
+});
+
+test('phase 2: a proxy count setup cannot derive stops the upgrade and says how to finish it', async () => {
+  const h = harness('phase2-hops', { manifestOnDisk: true });
+  h.stack.setup = async () => { throw new ProxyHopsError('In atc-gateway/.env set TRUST_PROXY_HOPS.'); };
+  await assert.rejects(h.upgrade.run({ continue: true, host: '10.0.0.5', local: false, backupDir: '/b/snap' }),
+    /atc-gateway\/\.env.*npm run setup -- --public --host 10\.0\.0\.5.*npm run up.*stack restore \/b\/snap/s);
 });

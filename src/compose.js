@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BACKUP_TREES, DATA_FILES, SERVICES } from './manifest.js';
+import { ProxyHops } from './proxy-hops.js';
 import { SetupContext } from './setup-context.js';
 
 /**
@@ -60,12 +61,14 @@ export class Compose {
     const c = new ComposeContext({ root: this.root, portOffset: this.portOffset });
     /** @type {Map<string, Record<string, string>>} */
     const files = new Map();
+    ProxyHops.migrate(c); // the local .env files stay as they are; setup rewrites them
     for (const s of SERVICES) {
       const e = c.env(s.id);
       e.set('PORT', String(s.port)).set('HOST', '0.0.0.0');
       for (const [k, v] of Object.entries({ ...c.insecureUrls(), ...s.env(c) })) e.set(k, v);
       if (s.files) files.set(s.id, s.files(c));
     }
+    ProxyHops.derive(c);
     // IP databases: files an operator drops into atc-geo/mmdb (city.mmdb, optional asn.mmdb) are mounted read-only.
     if (this.geoDatabases().length) {
       c.env('atc-geo').set('MMDB_PATH', '/mmdb/city.mmdb');

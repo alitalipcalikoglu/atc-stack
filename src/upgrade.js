@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ProxyHopsError } from './proxy-hops.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { Stack } from './stack.js';
 
@@ -113,7 +114,13 @@ export class Upgrade {
       await this.#run(dir, ['npm', 'ci', '--no-audit', '--no-fund']);
     }
     this.log('setup');
-    await this.stack.setup({ host, local, install: false });
+    try {
+      await this.stack.setup({ host, local, install: false });
+    } catch (err) {
+      if (!(err instanceof ProxyHopsError)) throw err;
+      // Rerunning "upgrade" would find every repository at its target and do nothing.
+      throw new UpgradeError(`upgrade stopped before setup wrote anything; the running services were not restarted. ${err.message} Then run "npm run setup${local ? '' : ` -- --public --host ${host}`}" and "npm run up".${rollback}`);
+    }
     this.log('up');
     const up = await this.stack.up({ splitWorkers });
     if (!up.ok) throw new UpgradeError(`upgrade stopped: ${[up.failed.length ? `not started: ${up.failed.join(', ')}` : '', `not ready: ${up.rows.filter((r) => !r.ok && !up.failed.includes(r.id)).map((r) => r.id).join(', ') || 'none'}`].filter(Boolean).join('; ')}. Inspect "pm2 logs <id>".${rollback}`);
