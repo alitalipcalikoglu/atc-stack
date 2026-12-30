@@ -513,7 +513,7 @@ export interface components {
              * @description End of the current window.
              */
             resetAt: string;
-            /** @description Seconds until the requested cost would fit. Null when this window is hard-blocked (limit 0). */
+            /** @description Seconds until the requested cost would fit; may lie after `resetAt`, because the window's own count then still weighs in the next one. Null when this window is hard-blocked (limit 0). */
             retryAfter: number | null;
         };
         /** @description The result of a check, batch-check entry, or release. `limit`/`remaining`/`resetAt`/`retryAfter` summarize the single most restrictive window in `limits` (least `remaining` when allowed; the blocked or longest-wait window when denied) — always inspect `limits[]` directly for per-window detail. */

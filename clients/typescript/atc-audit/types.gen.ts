@@ -118,7 +118,7 @@ export interface paths {
         };
         /**
          * Prometheus text-format metrics.
-         * @description Authenticated (`read`), not subject to the `/v1` rate limiter. Gauges are computed from the database at request time; every `*_total` counter (`audit_chain_check_failures_total`, `audit_anchors_written_total`, `audit_anchor_already_anchored_total`, `audit_anchor_exports_total`, `audit_anchor_export_failures_total`, `audit_holds_created_total`, `audit_holds_deleted_total`, `audit_retention_deleted_total`, `events_publish_total{result}`) is stored in the database and survives restarts.
+         * @description Authenticated (`read`), not subject to the `/v1` rate limiter. Gauges are computed from the database at request time; every `*_total` counter (`audit_chain_check_failures_total`, `audit_anchors_written_total`, `audit_anchor_already_anchored_total`, `audit_anchor_exports_total`, `audit_anchor_export_failures_total`, `audit_holds_created_total`, `audit_holds_deleted_total`, `audit_retention_deleted_total`, `events_publish_total{result}`) is stored in the database and survives restarts. `audit_chain_full_check_age_seconds` is the time since the self-check last read the whole chain (`CHAIN_FULL_CHECK_DAYS`), absent before the first pass.
          */
         get: operations["atc-audit.metrics.get"];
         put?: never;

@@ -116,7 +116,7 @@ export const TOOLS = [
       intervalSec: z.number().int().min(10).max(86400).optional(),
       timeoutMs: z.number().int().min(500).max(60000).describe("Not more than the interval.").optional(),
       expectStatus: z.array(z.number().int().min(100).max(599)).min(1).max(20).optional(),
-      failThreshold: z.number().int().min(1).max(20).describe("Failed checks in a row that open an incident.").optional(),
+      failThreshold: z.number().int().min(1).max(20).describe("Failed checks in a row that open an incident. Default 2; 1 for a heartbeat, whose incident opens as soon as a ping is missed.").optional(),
       public: z.boolean().describe("Shown on the public status page (by name only).").optional(),
       paused: z.boolean().optional(),
       alerts: z.object({ emails: z.array(z.string()).max(10).optional(), webhookUrl: z.string().max(2000).nullable().optional(), severity: z.enum(["all", "down_only"]).optional() }).strict().nullable().describe("Where this monitor's alerts go; null = ALERT_EMAILS. `emails` (empty = ALERT_EMAILS, at most 10); `webhookUrl`: a signed POST per alert (needs ALERT_WEBHOOK_SE…").optional(),

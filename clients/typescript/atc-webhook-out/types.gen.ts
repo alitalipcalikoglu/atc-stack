@@ -253,8 +253,13 @@ export interface paths {
          *     untouched, so the receiver will see repeated event ids and must de-duplicate itself.
          *     `to` defaults to now. Distinct from `test` (queues one synthetic event) and from automatic
          *     retry (reuses the same delivery id) — this always creates new delivery rows, one per
-         *     matching event, and the response reports only a count, not the events or deliveries
+         *     matching event, and the response reports only counts, not the events or deliveries
          *     themselves.
+         *
+         *     Paged by event `seq`: at most `limit` events (default 200, max 1000) are scanned per call,
+         *     `nextCursor` is the opaque value to pass as `cursor` for the next page, `null` once the
+         *     window is exhausted. The cursor carries the end of the window, so a walk without `to` ends
+         *     at the time of its first call.
          */
         post: operations["atc-webhook-out.subscriptions.replay"];
         delete?: never;
@@ -541,7 +546,7 @@ export interface components {
             /** @description Replaces the whole credential (with its secret); `null` clears it. Omit to keep the current one, except that a `url` on another origin (scheme, host or port) without `auth` drops the stored credential (`authDropped: true` in the response), so an edited subscription cannot carry a credential to a host it was not given for. Never patched field by field. */
             auth?: components["schemas"]["AuthInput"];
         };
-        /** @description The subscription's own retry policy; null = the server's `RETRY_SCHEDULE_SEC`. Attempt n (1-based) is retried after `min(backoffBaseSec × 2^(n-1), backoffCapSec)` seconds until `maxAttempts` attempts were made. Bounded by `MAX_RETRY_ATTEMPTS` and `MAX_BACKOFF_CAP_SEC` (`INVALID_RETRY`). */
+        /** @description The subscription's own retry policy; null = the server's `RETRY_SCHEDULE_SEC`. Attempt n (1-based) is retried after `min(backoffBaseSec × 2^(n-1), backoffCapSec)` seconds, or later when the receiver sent a longer `Retry-After` (at most `MAX_BACKOFF_CAP_SEC`), until `maxAttempts` attempts were made. Bounded by `MAX_RETRY_ATTEMPTS` and `MAX_BACKOFF_CAP_SEC` (`INVALID_RETRY`). */
         RetryPolicy: {
             maxAttempts: number;
             /** @default 60 */
@@ -1359,11 +1364,15 @@ export interface operations {
                 "application/json": {
                     from: components["schemas"]["IsoDateTimeString"];
                     to?: components["schemas"]["IsoDateTimeString"];
+                    /** @default 200 */
+                    limit?: number;
+                    /** @description Opaque `nextCursor` of the previous page; absent starts at the beginning of the window. */
+                    cursor?: string;
                 };
             };
         };
         responses: {
-            /** @description Accepted; every matching event has already been queued as a new delivery. */
+            /** @description Accepted; the page has been scanned and its matching events queued as new deliveries. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -1371,19 +1380,25 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "queued": 42
+                     *       "scanned": 200,
+                     *       "queued": 42,
+                     *       "nextCursor": "eyJzZXEiOjQ4MjEzLCJ0byI6MTc4OTYzODQwMDAwMH0"
                      *     }
                      */
                     "application/json": {
+                        /** @description Events in this page, wanted or not. */
+                        scanned: number;
                         /** @description Count of newly-queued deliveries, not an array of them. */
                         queued: number;
+                        /** @description Opaque; pass it back as `cursor`. `null` once the window is exhausted. */
+                        nextCursor: string | null;
                     };
                 };
             };
             /**
              * @description One of: `VALIDATION_FAILED` (`from`/`to` missing or not an ISO 8601-shaped string per
              *     the request schema), `INVALID_RANGE` (`from`/`to` fails `Date.parse`, or `to` is not
-             *     after `from`).
+             *     after `from`), `INVALID_CURSOR` (a `cursor` this route did not issue).
              */
             400: {
                 headers: {

@@ -125,8 +125,8 @@ export interface paths {
         /**
          * Queue a message for delivery
          * @description Inserts the message and returns immediately (`202` for a newly-created message, `200` when the request replays an existing `Idempotency-Key`); actual delivery happens later, out of band, via the worker process. `channel` is always `email`; the body's `data` is additionally validated, at request time, against the named template's own JSON Schema (`GET /v1/templates` lists the templates this instance ships with, each with its schema).
-         *     **Idempotency**: the `Idempotency-Key` header, when given, scopes one logical send per API key for as long as the message row lives (not only 24 h as on other POSTs). Reusing a key with the identical channel and payload replays the original row (`200`, `Idempotent-Replayed: true`); reusing it with a different channel or payload is `409 IDEMPOTENCY_MISMATCH` — the key is not a slot to overwrite.
-         *     **State machine**: `[scheduled ->] queued -> processing -> sent | failed`, and `scheduled | queued -> cancelled` through `DELETE /v1/messages/{id}`. A `failed` message is retryable via `POST /v1/messages/{id}/retry` (full attempt-budget reset, not automatic) or in bulk via `POST /v1/messages/retry`. Automatic retries use exponential backoff with jitter (`BACKOFF_BASE_MS`, default 5000ms; `BACKOFF_CAP_MS`, default 3600000ms) up to `MAX_ATTEMPTS` attempts (default 8) before a message is settled as `failed`.
+         *     **Idempotency**: the `Idempotency-Key` header, when given, scopes one logical send per API key for as long as the message row lives (not only 24 h as on other POSTs). Reusing a key with the identical channel and payload replays the original row (`200`, `Idempotent-Replayed: true`); reusing it with a different channel, payload or `sendAt` is `409 IDEMPOTENCY_MISMATCH` — the key is not a slot to overwrite.
+         *     **State machine**: `[scheduled ->] queued -> processing -> sent | failed`, and `scheduled | queued -> cancelled` through `DELETE /v1/messages/{id}`. A `failed` message is retryable via `POST /v1/messages/{id}/retry` (full attempt-budget reset, not automatic) or in bulk via `POST /v1/messages/retry`. Automatic retries use exponential backoff with jitter (`BACKOFF_BASE_MS`, default 5000ms; `BACKOFF_CAP_MS`, default 3600000ms) up to `MAX_ATTEMPTS` attempts (default 16, together 3 to 6.5 hours) before a message is settled as `failed`. An SMTP 5xx about the message itself fails it at once; a refused login, greeting or sender is retried. Recipients are settled one by one: accepted ones never get the message again, deferred ones are retried alone, and a message with refused recipients ends `failed` and names them in `rejected`. Due `transactional` messages are sent first.
          *     **Scheduling**: `sendAt` (ISO 8601) in the future makes the message `scheduled`; the worker takes it at that time. At most `MAX_SCHEDULE_DAYS` (default 30) ahead, otherwise `400`. A past `sendAt` sends at once.
          *     **Attachments**: `attachments[].mediaId` names files in atc-media, fetched by the worker at send time (needs `MEDIA_URL` + `MEDIA_API_KEY`, else `400 ATTACHMENTS_UNAVAILABLE`; `readwrite` and `admin` keys only, else `403 FORBIDDEN`). Up to 5 files, `MAX_ATTACHMENT_BYTES` in total (default 10 MiB), MIME types from `ATTACHMENT_MIME_TYPES`. A file that is missing, deleted, too large or of another type fails the message for good (`lastError` starts with `ATTACHMENT_UNAVAILABLE`), never retried.
          *     **Suppressions**: suppressed addresses are removed from `to`/`cc`/`bcc` and listed in the response's `suppressed`; when no `to` address is left the answer is `422 RECIPIENTS_SUPPRESSED`. The worker checks again right before sending. With `transactional: true` only bounced and operator-suppressed addresses are removed; `unsubscribe` and `complaint` entries do not block.
@@ -194,7 +194,7 @@ export interface paths {
         put?: never;
         /**
          * Manually re-queue a failed message
-         * @description Only a message in `failed` status can be retried. On success, resets `attempts` to 0 and `status` to `queued` for an immediate delivery attempt (a full attempt-budget reset against the same `maxAttempts` the message was created with) — this is not itself counted as a delivery attempt. Scoped to the caller's own API key.
+         * @description Only a message in `failed` status can be retried. On success, resets `attempts` to 0 and `status` to `queued` for an immediate delivery attempt (a full attempt-budget reset against the same `maxAttempts` the message was created with) — this is not itself counted as a delivery attempt. The mail goes to the recipients that have not got it; they count against the send quotas again, and `429 QUOTA_EXCEEDED` leaves the message `failed`. Scoped to the caller's own API key.
          */
         post: operations["atc-notify.messages.retry"];
         delete?: never;
@@ -252,7 +252,7 @@ export interface paths {
         put?: never;
         /**
          * Report bounces and complaints (admin key)
-         * @description The same input as the signed hook, for a relay that holds an admin key. Hard bounces and complaints suppress at once; soft bounces after `SOFT_BOUNCE_LIMIT` (default 3).
+         * @description The same input as the signed hook, for a relay that holds an admin key. Hard bounces and complaints suppress at once; soft bounces after `SOFT_BOUNCE_LIMIT` (default 3) with at most `SOFT_BOUNCE_WINDOW_DAYS` (default 30) between them. A weaker reason never replaces a stronger one.
          */
         post: operations["atc-notify.suppressions.report"];
         delete?: never;
@@ -498,7 +498,7 @@ export interface components {
             to: string[];
             /** @description Delivery attempts made so far. */
             attempts: number;
-            /** @description Attempt budget this message was created with (`MAX_ATTEMPTS`, default 8). */
+            /** @description Attempt budget this message was created with (`MAX_ATTEMPTS`, default 16). */
             maxAttempts: number;
             /**
              * Format: date-time
@@ -511,10 +511,20 @@ export interface components {
              */
             sendAt: string | null;
             attachments: components["schemas"]["Attachment"][];
-            /** @description Error from the most recent failed attempt, truncated to 2000 characters. */
+            /** @description Error from the most recent failed attempt. For a refusal by the mail server its command, code and enhanced status (`mail server refused DATA` followed by `554 5.7.1`), never the server's text or an address. */
             lastError: string | null;
-            /** @description Provider reference from the successful attempt (SMTP message id), once `status` is `sent`. */
+            /** @description The mail's `Message-ID`, the same on every attempt, once a recipient was accepted. */
             providerId: string | null;
+            /** @description Recipients the mail server refused (`permanent`) or deferred in the last attempts; everyone else has the message. */
+            rejected: {
+                /** @enum {string} */
+                field: "to" | "cc" | "bcc";
+                /** @description Only for `to`; the message view does not show cc and bcc. */
+                email?: string;
+                /** @description Code and enhanced status of the reply, e.g. `550 5.1.1`. */
+                error: string;
+                permanent: boolean;
+            }[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -685,7 +695,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `RATE_LIMITED` — this API key exceeded `RATE_LIMIT_MAX` requests in the current one-minute window. */
+        /** @description `RATE_LIMITED` — this API key exceeded `RATE_LIMIT_MAX` requests in the current one-minute window; on sending and on retrying one message also `QUOTA_EXCEEDED`, a send quota is used up. */
         RateLimited: {
             headers: {
                 "retry-after": components["headers"]["RetryAfter"];

@@ -312,7 +312,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a queued or running render job
-         * @description A `queued` job is dropped from the queue; a `running` one is stopped at once: its worker thread is terminated and replaced (in-thread drawing stops at the next block) and an upload to media is aborted. The answer already shows `cancelled`, and the render's late outcome never overwrites it. A finished job answers `409 INVALID_STATE`. The job stays listed until retention removes it.
+         * @description A `queued` job is dropped from the queue; a `running` one is stopped at once: its worker thread is terminated and replaced (in-thread drawing stops at the next block) and an upload to media is aborted; a file media stored all the same is deleted a few minutes later. The answer already shows `cancelled`, and the render's late outcome never overwrites it. A finished job answers `409 INVALID_STATE`. The job stays listed until retention removes it.
          */
         post: operations["atc-render.jobs.cancel"];
         delete?: never;
@@ -400,6 +400,14 @@ export interface components {
             finishedAt: string | null;
             pages: number | null;
             bytes: number | null;
+            /** @description Tries that ended in a temporary failure (media down, no free render thread in time) and were repeated. */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description Queued only: the job runs again at this time, after a temporary failure or a crash.
+             */
+            retryAt: string | null;
+            /** @description Failed: why. Queued or running with `attempts` above 0: the last temporary failure. `INTERRUPTED`: the service stopped three times while the job ran. */
             error: {
                 code?: string;
                 message?: string;

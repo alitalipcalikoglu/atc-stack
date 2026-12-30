@@ -216,7 +216,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a monitor with its checks and incidents (admin)
-         * @description Seeded monitors cannot be deleted (`409 INVALID_STATE`); pause them instead.
+         * @description A monitor that `MONITOR_SEEDS` lists cannot be deleted (`409 INVALID_STATE`); pause it, or remove it there first.
          */
         delete: operations["atc-status.monitors.delete"];
         options?: never;
@@ -652,7 +652,7 @@ export interface components {
             /** @description Not more than the interval. */
             timeoutMs?: number;
             expectStatus?: number[];
-            /** @description Failed checks in a row that open an incident. */
+            /** @description Failed checks in a row that open an incident. Default 2; 1 for a heartbeat, whose incident opens as soon as a ping is missed. */
             failThreshold?: number;
             /** @description Shown on the public status page (by name only). */
             public?: boolean;
@@ -690,6 +690,8 @@ export interface components {
              * @enum {string}
              */
             origin?: "env" | "api";
+            /** @description False while MONITOR_SEEDS lists the monitor. */
+            deletable?: boolean;
             state?: components["schemas"]["State"];
             consecutiveFailures?: number;
             lastCheck?: components["schemas"]["Check"] | null;
@@ -739,6 +741,7 @@ export interface components {
             /** Format: date-time */
             ackedAt?: string | null;
             ackedBy?: string | null;
+            /** @description Why the latest attempt to mail the alert failed; it is retried, and this is null again once it is out. */
             notifyError?: string | null;
         };
         Maintenance: {
@@ -786,7 +789,7 @@ export interface components {
             cause?: string;
             lastError?: string | null;
             failures?: number;
-            /** @description What failed when alerting (`opened: email: …; webhook: …`). */
+            /** @description The latest failed alert delivery (`opened: email: …`); it is retried, and this is null again once that channel succeeds. */
             notifyError?: string | null;
             postmortem?: string | null;
             /** Format: date-time */
