@@ -669,7 +669,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED` (layout or body against the schema; `details[].path` names the block), `INVALID_LAYOUT` (template name), `UNKNOWN_FONT` (`page.font` is not a FONTS_DIR family) or `MEDIA_DISABLED`. */
+        /** @description `ACTOR_REQUIRED` (a key in `ACTOR_KEYS` did not name and sign the person), `VALIDATION_FAILED` (layout or body against the schema; `details[].path` names the block), `INVALID_LAYOUT` (template name), `UNKNOWN_FONT` (`page.font` is not a FONTS_DIR family) or `MEDIA_DISABLED`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -688,7 +688,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The key's role does not permit this operation (`FORBIDDEN`). */
+        /** @description The key's role does not permit this operation (`FORBIDDEN`), or a write by a key in `ACTOR_KEYS` carries a signature that does not verify (`ACTOR_SIGNATURE_INVALID`). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

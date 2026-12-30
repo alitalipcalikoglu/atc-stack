@@ -14,7 +14,7 @@ export class EnvKnobs {
   static DEFAULTS = Object.freeze({
     'atc-notify': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "65536",
       DB_PATH: "./data/notify.db",
       DB_BACKUP_DIR: "",
@@ -43,7 +43,7 @@ export class EnvKnobs {
     }),
     'atc-auth': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "16384",
       DB_PATH: "./data/auth.db",
       DB_BACKUP_DIR: "",
@@ -85,7 +85,7 @@ export class EnvKnobs {
     }),
     'atc-media': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       DB_PATH: "./data/media.db",
       DB_BACKUP_DIR: "",
       DATA_DIR: "./data/files",
@@ -118,7 +118,7 @@ export class EnvKnobs {
     }),
     'atc-audit': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "1048576",
       DB_PATH: "./data/audit.db",
       DB_BACKUP_DIR: "",
@@ -149,7 +149,7 @@ export class EnvKnobs {
     }),
     'atc-shortlink': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "16384",
       DB_PATH: "./data/shortlink.db",
       DB_BACKUP_DIR: "",
@@ -178,7 +178,7 @@ export class EnvKnobs {
     }),
     'atc-flags': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "65536",
       DB_PATH: "./data/flags.db",
       DB_BACKUP_DIR: "",
@@ -194,7 +194,7 @@ export class EnvKnobs {
     }),
     'atc-scheduler': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "65536",
       DB_PATH: "./data/scheduler.db",
       DB_BACKUP_DIR: "",
@@ -218,7 +218,7 @@ export class EnvKnobs {
     }),
     'atc-webhook-out': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "131072",
       DB_PATH: "./data/webhook-out.db",
       DB_BACKUP_DIR: "",
@@ -241,7 +241,7 @@ export class EnvKnobs {
     }),
     'atc-search': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "8388608",
       DB_PATH: "./data/search.db",
       DB_BACKUP_DIR: "",
@@ -260,7 +260,7 @@ export class EnvKnobs {
     }),
     'atc-ratelimit': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "65536",
       DB_PATH: "./data/ratelimit.db",
       DB_BACKUP_DIR: "",
@@ -277,7 +277,7 @@ export class EnvKnobs {
     }),
     'atc-geo': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "2097152",
       DB_PATH: "./data/geo.db",
       DB_BACKUP_DIR: "",
@@ -298,7 +298,7 @@ export class EnvKnobs {
     }),
     'atc-content': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "1048576",
       DB_PATH: "./data/content.db",
       DB_BACKUP_DIR: "",
@@ -320,7 +320,7 @@ export class EnvKnobs {
     }),
     'atc-export': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "65536",
       DB_PATH: "./data/export.db",
       DB_BACKUP_DIR: "",
@@ -350,7 +350,7 @@ export class EnvKnobs {
     }),
     'atc-render': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "4194304",
       DB_PATH: "./data/render.db",
       DB_BACKUP_DIR: "",
@@ -386,7 +386,7 @@ export class EnvKnobs {
     }),
     'atc-queue': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "",
       DB_PATH: "./data/queue.db",
       DB_BACKUP_DIR: "",
@@ -407,7 +407,7 @@ export class EnvKnobs {
     }),
     'atc-backup': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "16384",
       DB_PATH: "./data/backup.db",
       DB_BACKUP_DIR: "",
@@ -433,7 +433,7 @@ export class EnvKnobs {
     }),
     'atc-status': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "16384",
       DB_PATH: "./data/status.db",
       DB_BACKUP_DIR: "",
@@ -467,7 +467,7 @@ export class EnvKnobs {
     }),
     'atc-payments': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       BODY_LIMIT: "262144",
       DB_PATH: "./data/payments.db",
       DB_BACKUP_DIR: "",
@@ -489,7 +489,7 @@ export class EnvKnobs {
     }),
     'atc-gateway': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       HSTS_MAX_AGE: "",
       SERVER_NAME: "atc-gateway",
       ROUTES_FILE: "./routes.json",
@@ -510,7 +510,7 @@ export class EnvKnobs {
     }),
     'atc-console': Object.freeze({
       LOG_LEVEL: "info",
-      TRUST_PROXY: "false",
+      TRUST_PROXY_HOPS: "0",
       CONSOLE_REQUIRE_TOTP: "false",
       DB_PATH: "./data/console.db",
       DB_BACKUP_DIR: "",

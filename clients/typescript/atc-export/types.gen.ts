@@ -498,7 +498,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `INVALID_TIMEZONE`, `NOTIFY_DISABLED` or `INVALID_CURSOR`. */
+        /** @description `ACTOR_REQUIRED` (a key in `ACTOR_KEYS` did not name and sign the person), `VALIDATION_FAILED`, `UNKNOWN_SOURCE`, `INVALID_FILTER`, `INVALID_OPTIONS`, `INVALID_COLUMNS`, `INVALID_CRON`, `INVALID_TIMEZONE`, `NOTIFY_DISABLED` or `INVALID_CURSOR`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -517,7 +517,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The key's role does not permit this operation (`FORBIDDEN`). */
+        /** @description The key's role does not permit this operation (`FORBIDDEN`), or a write by a key in `ACTOR_KEYS` carries a signature that does not verify (`ACTOR_SIGNATURE_INVALID`). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

@@ -131,16 +131,6 @@ export const TOOLS = [
   }),
   operationTool({
     service: "atc-search",
-    operation: "atc-search.indexes.integrity",
-    description: "FTS5 integrity check. Requires an `admin`-role key scoped to this index (or unscoped). Runs FTS5 `integrity-check` on the full-text table (shared by every index, so the answer covers all of them) and answers `ok` or `corrupted` with SQLite's message. A corrupted table is repaired by restoring a backup or by reindexing from the owning systems. Audited like a write (`atc-search.index.integrity_check`). Read-only.",
-    input: {
-      name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
-    },
-    map: {"path":{"name":"name"},"body":"none"},
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }),
-  operationTool({
-    service: "atc-search",
     operation: "atc-search.indexes.synonyms",
     description: "Replace the synonym groups of an index. Requires a `write`-role key scoped to this index (or unscoped). Replaces the whole list (`[]` removes every group). Each group holds 2-20 entries; an entry may be several words (a phrase). At query time a single query word equal to an entry (after folding and the index's stemming) matches any entry of its groups (`(\"tv\" OR \"televizyon\" OR \"smart tv\")`). Applied when searching, so nothing is reindexed. At most 1 000 …. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {

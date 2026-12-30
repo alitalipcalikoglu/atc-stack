@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { loadConfig } from './config.mjs';
 import { ServiceRegistry } from './registry.mjs';
-import { TOOLS, wrapHandler } from './tools/index.mjs';
+import { ToolSet, wrapHandler } from './tools/index.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,7 @@ export async function buildServer(config = loadConfig()) {
   const registry = new ServiceRegistry(config);
   const server = new McpServer({ name: 'stack-mcp', version: await ownVersion() });
 
-  for (const tool of TOOLS) {
+  for (const tool of ToolSet.for(config)) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations },

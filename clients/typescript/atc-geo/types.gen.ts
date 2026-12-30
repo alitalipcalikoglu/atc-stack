@@ -118,7 +118,7 @@ export interface paths {
         };
         /**
          * Look up the caller's own IP address
-         * @description Looks up `request.ip` (the client address Fastify resolves, honoring TRUST_PROXY). Same lookup logic and response shape as `GET /v1/ip/{ip}`.
+         * @description Looks up `request.ip` (the client address Fastify resolves, honoring TRUST_PROXY_HOPS). Same lookup logic and response shape as `GET /v1/ip/{ip}`.
          */
         get: operations["atc-geo.ip.lookupSelf"];
         put?: never;

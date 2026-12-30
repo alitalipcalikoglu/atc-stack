@@ -12,6 +12,18 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.46
+
+Identity and access from the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 823 operations, 193 tools. `stack upgrade` takes the snapshot first and runs `setup`.
+
+**atc-content, atc-export, atc-render and atc-console (deploy together)**
+- `ACTOR_KEYS` and `ACTOR_SIGNING_KEY` come together or the service does not start. The console signs `X-Actor` for these services as it already did for atc-flags; a new console needs new services and the other way round. `setup` and `up` generate one secret per service and add `CONTENT_ACTOR_SIGNING_KEY`, `EXPORT_ACTOR_SIGNING_KEY`, `RENDER_ACTOR_SIGNING_KEY` and `actorSigningKeyEnv` to the console. An unsigned `X-Actor` from the console's key is `400 ACTOR_REQUIRED`.
+- The console's atc-auth key has role `admin` (`setup` and `up` change it in place; the secret stays): changing a user's e-mail and removing MFA need it. Give other keys that do this the same role.
+
+**MCP**
+- A tool is offered only when the `atc-mcp` key may call it: `atc-media.quarantine.list`, `atc-media.outbox.listDead` and `atc-search.indexes.integrity` are gone (admin routes); they answered 403.
+- In read-only mode (`STACK_MCP_READ_ONLY=true`, the default) the server registers only reads a `read` key can make; write tools are no longer listed.
+
 ## Upgrading to 1.45
 
 The money and data fixes of the 2026-12-30 review. Contracts are replaced outright, no compatibility paths. 823 operations, 196 tools. `stack upgrade` takes the snapshot first and runs `setup`. Stored data is migrated forward on start: atc-payments migrations v5 and v6, atc-notify v7, atc-backup 3, atc-media 5. A migrated database does not open in the older service; go back only with the snapshot.

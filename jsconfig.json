@@ -11,6 +11,9 @@
       "node"
     ]
   },
+  "files": [
+    "../atc-media/node_modules/@atc-web/atc-service-core/src/proxy-chain.js"
+  ],
   "include": [
     "src/**/*.js",
     "bin/**/*.js",

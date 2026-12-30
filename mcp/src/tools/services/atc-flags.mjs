@@ -42,7 +42,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-flags",
     operation: "atc-flags.flags.getHistory",
-    description: "History for one flag. Read-only.",
+    description: "History for one flag. An environment-scoped key gets the rows of its environments and those of none (`env` null); a copy request also needs its source in scope. Read-only.",
     input: {
       key: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments."),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Default 50, max 100.").optional(),
@@ -54,7 +54,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-flags",
     operation: "atc-flags.history.list",
-    description: "History across every flag. Read-only.",
+    description: "History across every flag. An environment-scoped key gets the rows of its environments and those of none (`env` null); a copy request also needs its source in scope. Read-only.",
     input: {
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Default 50, max 100.").optional(),
       cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` from the previous page of the same list; anything else is `400 INVALID_CURSOR`.").optional(),
@@ -84,7 +84,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-flags",
     operation: "atc-flags.flags.create",
-    description: "Create a flag. Creates the flag and seeds identical initial state in every configured environment (`enabled`, `value`, `offValue` default per `kind`, `percentage` 100, no rules), except that a `PROTECTED_ENVS` environment always starts disabled: turning it on there is a reviewed change. Requires a `write`-capable key. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Create a flag. Creates the flag and seeds identical initial state in every configured environment (`enabled`, `value`, `offValue` default per `kind`, `percentage` 100, no rules), except that a `PROTECTED_ENVS` environment always starts disabled: turning it on there is a reviewed change. Requires an unscoped `write`-capable key. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),
       key: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')).describe("Lower-case dot/dash/underscore-separated segments."),

@@ -7,7 +7,7 @@
 
 import { POLICY } from '../tool-policy.mjs';
 
-/** @typedef {{ timeoutMs: number, services: Record<string, { baseUrl: string|null, apiKey: string|null }> }} Config */
+/** @typedef {{ timeoutMs: number, readOnly: boolean, services: Record<string, { baseUrl: string|null, apiKey: string|null }> }} Config */
 
 export const SERVICES = [
   'atc-gateway', 'atc-notify', 'atc-auth', 'atc-media', 'atc-console', 'atc-audit', 'atc-shortlink',
@@ -26,6 +26,7 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 /**
  * @returns {{
  *   timeoutMs: number,
+ *   readOnly: boolean,
  *   services: Record<string, { baseUrl: string|null, apiKey: string|null }>,
  * }}
  */
@@ -51,7 +52,7 @@ export function loadConfig(env = process.env) {
     }
     services[service] = { baseUrl, apiKey };
   }
-  return { timeoutMs, services };
+  return { timeoutMs, readOnly: env.STACK_MCP_READ_ONLY === 'true', services };
 }
 
 export class ConfigError extends Error {}

@@ -141,3 +141,13 @@ test('when putting a file back fails too, the message names it and running the r
   assert.deepEqual(changedVariables(before, snapshotFiles(i.root)), ['atc-gateway/.env:MEDIA_API_KEY', 'atc-media/.env:MEDIA_API_KEYS']);
   assert.equal(env(i.root, 'atc-gateway').MEDIA_API_KEY, secretOf(i.root, 'atc-media', 'atc-gateway'));
 });
+
+test('keys rotate never touches an actor signing secret, on either side', async () => {
+  const i = await install();
+  const secrets = () => [...['atc-content', 'atc-export', 'atc-flags', 'atc-render'].map((id) => env(i.root, id).ACTOR_SIGNING_KEY),
+    ...['CONTENT', 'EXPORT', 'FLAGS', 'RENDER'].map((n) => env(i.root, 'atc-console')[`${n}_ACTOR_SIGNING_KEY`])];
+  const before = secrets();
+  assert.ok(before.every((v) => /^[0-9a-f]{64}$/.test(v)));
+  for (const issuer of ['atc-content', 'atc-export', 'atc-flags', 'atc-render']) await stackFor(i).rotateKey({ issuer, all: true });
+  assert.deepEqual(secrets(), before);
+});

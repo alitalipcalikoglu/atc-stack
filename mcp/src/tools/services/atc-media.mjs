@@ -33,26 +33,4 @@ export const TOOLS = [
     map: {"path":{"id":"id"},"query":{"ttl":"ttl"},"body":"none"},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }),
-  operationTool({
-    service: "atc-media",
-    operation: "atc-media.quarantine.list",
-    description: "List quarantined uploads. Newest first, keyset-paged. The bytes stay on disk until deleted here or purged after `QUARANTINE_DAYS`; they are never served. Read-only.",
-    input: {
-      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$", 'u')).describe("Page size, 1-200. Default 50.").optional(),
-      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page.").optional(),
-    },
-    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }),
-  operationTool({
-    service: "atc-media",
-    operation: "atc-media.outbox.listDead",
-    description: "File events that used up their attempts (admin key). Events for atc-webhook-out that failed 20 times; kept for 7 days after the last attempt. Read-only.",
-    input: {
-      limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|100)$", 'u')).describe("Page size, 1-100. Default 50.").optional(),
-      cursor: z.string().max(512).describe("Opaque `nextCursor` from the previous page.").optional(),
-    },
-    map: {"query":{"limit":"limit","cursor":"cursor"},"body":"none"},
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }),
 ];

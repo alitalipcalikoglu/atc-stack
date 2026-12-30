@@ -23,11 +23,12 @@ future edit that reintroduces one of these is a failing test, not a design doc n
 
 ## One server, explicit tool list, default deny
 
-This is **not** an API mirror. Of the platform's 823 canonical operations, **196 tools** are exposed (see "Available tools"). The scope, decided for the `1.45.0` suite:
+This is **not** an API mirror. Of the platform's 823 canonical operations, **193 tools** are exposed (see "Available tools"). The scope:
 
 - **Every service gets read tools plus safe writes**: create and update, enqueue, publish, start an export, render a stored document, create a monitor, create a payment intent, and similar calls that either can be undone by another safe call or only queue/start work.
 - **Nothing destructive or irreversible**: no delete, purge, clear, refund, cancel, restore, revoke, rotate, reset, key or role changes, dead-letter purge, and nothing that re-sends mail or deliveries. Every tool declares `destructiveHint: false`.
 - **atc-auth is read-only** (user lookup and list, sessions, its security event log) and never returns secrets: password hashes, tokens, TOTP data and recovery codes are filtered out of every result (`src/tools/overrides.mjs`), on top of the service never sending them. Its credential flows stay out because they take passwords or mint tokens, and `forgot`/`resend` must stay enumeration-resistant (see the atc-auth README's security notes). Use a `read` key for it.
+- **Only what the key may call**: an operation the `atc-mcp` key's role cannot call is not a tool (atc-media's quarantine and dead events and atc-search's integrity check are admin routes). With `STACK_MCP_READ_ONLY=true` the server registers read tools only, and leaves out the reads a `read` key cannot make: atc-media's (it gets no key then), atc-notify's suppression list and dead events, and the rate-limit peek. The stack's `test/mcp-roles.test.js` compares both sets with the services' route roles.
 - **atc-console has no business tool**; only its probes are touched, via `atc-stack.status`.
 - Local STDIO only: no remote transport, no MCP-specific authentication, no package publication.
 
@@ -268,12 +269,9 @@ Not exposed:
 | `atc-media.files.get` | read |
 | `atc-media.files.list` | read |
 | `atc-media.files.signUrls` | read |
-| `atc-media.quarantine.list` | read (admin key) |
-| `atc-media.outbox.listDead` | read (admin key) |
-
-The stack does not list `atc-mcp` in media's `ADMIN_KEYS`, so the two admin reads answer 403 until the operator adds it.
 
 Not exposed:
+- `quarantine.list`, `outbox.listDead`: Admin routes, and `atc-mcp` is not in media's `ADMIN_KEYS`; the console shows both.
 - `outbox.requeueDead`: Delivers dead file events again to their subscribers; a repeat of delivery is not undoable.
 - `quarantine.delete`: Deletes the only copy of a rejected upload; irreversible.
 - `files.delete`, `files.restore`: Delete is irreversible; restore is its operator counterpart.
@@ -415,12 +413,12 @@ Not exposed:
 | `atc-search.indexes.create` | safe write |
 | `atc-search.indexes.patch` | safe write, idempotent |
 | `atc-search.documents.upsert` | safe write, idempotent |
-| `atc-search.indexes.integrity` | read |
 | `atc-search.indexes.synonyms` | safe write, idempotent |
 | `atc-search.indexes.stopwords` | safe write, idempotent |
 
 Not exposed:
 - `indexes.delete`, `indexes.clear`, `documents.delete`: Irreversible.
+- `indexes.integrity`: Admin route, and the `atc-mcp` key is `readwrite`; the console runs it.
 - `indexes.optimize`: Admin-only and blocks writes to every index (one FTS table) while it runs; the console or the nightly option does it.
 
 ### atc-shortlink

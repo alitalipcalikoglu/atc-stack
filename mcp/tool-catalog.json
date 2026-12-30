@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29",
+  "generatedAt": "2026-12-30",
   "totalOperations": 823,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
@@ -6304,7 +6304,7 @@
       "flags": [
         "READ_SAFE"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-media",
@@ -6334,7 +6334,7 @@
       "flags": [
         "READ_SAFE"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-media",
@@ -8069,7 +8069,7 @@
       "flags": [
         "READ_SAFE"
       ],
-      "exposed": true
+      "exposed": false
     },
     {
       "service": "atc-search",
@@ -9479,11 +9479,16 @@
       "tools": [
         "atc-media.files.list",
         "atc-media.files.get",
-        "atc-media.files.signUrls",
-        "atc-media.quarantine.list",
-        "atc-media.outbox.listDead"
+        "atc-media.files.signUrls"
       ],
       "excluded": [
+        {
+          "ops": [
+            "atc-media.quarantine.list",
+            "atc-media.outbox.listDead"
+          ],
+          "reason": "Admin-only routes, and the atc-mcp key is not an admin key in atc-media (ADMIN_KEYS names the console and notify only); the console shows both."
+        },
         {
           "ops": [
             "atc-media.outbox.requeueDead"
@@ -9844,7 +9849,6 @@
         "atc-search.indexes.create",
         "atc-search.indexes.patch",
         "atc-search.documents.upsert",
-        "atc-search.indexes.integrity",
         "atc-search.indexes.synonyms",
         "atc-search.indexes.stopwords"
       ],
@@ -9856,6 +9860,12 @@
             "atc-search.documents.delete"
           ],
           "reason": "Irreversible."
+        },
+        {
+          "ops": [
+            "atc-search.indexes.integrity"
+          ],
+          "reason": "Admin-only route and the atc-mcp key in atc-search is readwrite; the console runs it."
         },
         {
           "ops": [

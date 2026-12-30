@@ -4,6 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOLS } from '../src/tools/index.mjs';
 import { z } from 'zod';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { loadConfig } from '../src/config.mjs';
+import { buildServer } from '../src/server.mjs';
 import { POLICY } from '../tool-policy.mjs';
 import { HAND_WRITTEN_OPERATIONS } from '../src/tools/hand-written.mjs';
 import { withoutSecrets } from '../src/tools/overrides.mjs';
@@ -23,7 +27,7 @@ const HAND_TOOL_NAMES = [
 ];
 // Every other tool is named after the operation it calls, exactly as tool-policy.mjs lists it.
 const EXPECTED_TOOL_NAMES = [...HAND_TOOL_NAMES, ...Object.values(POLICY).flatMap((p) => p.tools).filter((id) => !HAND_WRITTEN_OPERATIONS.has(id))].sort();
-const EXPECTED_COUNT = 196;
+const EXPECTED_COUNT = 193;
 
 test('exposed tools are exactly the hand-written ones plus the policy\'s operations (count pinned)', () => {
   const actual = TOOLS.map((t) => t.name).sort();
@@ -137,7 +141,7 @@ test('every write with an external side effect is annotated openWorldHint:true a
 
 test('v1.40: new read and safe-write tools are exposed; destructive, admin-blocking and outbound-provider operations stay excluded', () => {
   const get = (/** @type {string} */ name) => TOOLS.find((t) => t.name === name);
-  for (const id of ['atc-search.indexes.integrity', 'atc-content.keys.history', 'atc-content.comments.list', 'atc-content.reviews.list', 'atc-content.releases.diff', 'atc-content.tm.search', 'atc-export.schedules.list', 'atc-export.schedules.get', 'atc-render.jobs.url']) {
+  for (const id of ['atc-content.keys.history', 'atc-content.comments.list', 'atc-content.reviews.list', 'atc-content.releases.diff', 'atc-content.tm.search', 'atc-export.schedules.list', 'atc-export.schedules.get', 'atc-render.jobs.url']) {
     assert.ok(get(id)?.annotations?.readOnlyHint, `${id} must be a read tool`);
   }
   for (const id of ['atc-content.comments.create', 'atc-content.reviews.assign', 'atc-export.schedules.create', 'atc-export.schedules.update', 'atc-search.indexes.synonyms', 'atc-search.indexes.stopwords']) {
@@ -148,4 +152,20 @@ test('v1.40: new read and safe-write tools are exposed; destructive, admin-block
     assert.ok(!TOOLS.some((t) => t.operations.includes(id)), `${id} must stay excluded`);
   }
   assert.ok(get('atc-export.schedules.create')?.description.includes('deleting is not available'));
+});
+
+test('the server registers only what the keys can call: read-only mode lists no write tool', async () => {
+  const names = async (/** @type {Record<string, string>} */ env) => {
+    const { server } = await buildServer(loadConfig(env));
+    const [near, far] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'allowlist', version: '0.0.0' });
+    await Promise.all([server.connect(near), client.connect(far)]);
+    const { tools } = await client.listTools();
+    await client.close();
+    return tools.map((t) => t.name).sort();
+  };
+  assert.deepEqual(await names({}), EXPECTED_TOOL_NAMES);
+  const readOnly = await names({ STACK_MCP_READ_ONLY: 'true' });
+  assert.ok(readOnly.includes('atc-stack.status') && readOnly.includes('atc-flags.flags.list'));
+  for (const gone of ['atc-flags.flags.create', 'atc-notify.messages.create', 'atc-notify.outbox.listDead', 'atc-media.files.list', 'atc-ratelimit.check']) assert.ok(!readOnly.includes(gone), `${gone} cannot be called with read-only keys`);
 });

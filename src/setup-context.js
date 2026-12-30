@@ -89,6 +89,7 @@ export class SetupContext {
   /**
    * The secret `holder` uses to call `issuer`: found in the issuer's key list, or generated and
    * appended as `holder:secret[:role[:scopes]]`. Placeholder entries from the template are dropped.
+   * Flags an operator added to an atc-auth entry are kept too.
    * An expiry suffix (`@YYYY-MM-DD`, see {@link SetupContext.parseKey}) an operator added is kept
    * through every setup; only `keys rotate --expires` writes one.
    * @param {string} issuer
@@ -103,9 +104,11 @@ export class SetupContext {
     const entries = SetupContext.keyEntries(e.get(service.keysVar));
     const at = entries.findIndex((k) => k.holder === holder);
     const current = at >= 0 ? entries[at] : null;
-    if (current && (current.role !== (role ?? '') || current.scopes !== (scopes ?? ''))) {
+    // atc-auth's fourth field holds flags the operator sets (`proxy`), not scopes: keep them.
+    const wanted = scopes ?? (issuer === 'atc-auth' ? current?.scopes ?? '' : '');
+    if (current && (current.role !== (role ?? '') || current.scopes !== wanted)) {
       // The manifest asks for another role or scope than the one issued earlier: keep the secret and the expiry, update the entry.
-      entries[at] = { ...current, role: role ?? '', scopes: scopes ?? '' };
+      entries[at] = { ...current, role: role ?? '', scopes: wanted };
       e.set(service.keysVar, entries.map(SetupContext.formatKey).join(','));
     } else if (!current) {
       entries.push({ holder, secret: randomBytes(32).toString('hex'), role: role ?? '', scopes: scopes ?? '', expires: null });

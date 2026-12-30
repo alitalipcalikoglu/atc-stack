@@ -170,7 +170,7 @@ export interface paths {
         head?: never;
         /**
          * Update a user's name, email address, status, or force a password change
-         * @description Requires an API key with the `write` role. Setting `status: "disabled"` revokes every active session for the user as part of the same transaction. `mustChangePassword: true` and `password` (a temporary password set by the administrator, which forces a change on its own) need the `admin` role: both sign the user out everywhere and mail the user; the next sign-in answers `403 PASSWORD_CHANGE_REQUIRED` with a change token once every factor has passed. `mustChangePassword: false` waives a pending requirement.
+         * @description Requires an API key with the `write` role; `email`, `mustChangePassword` and `password` need the `admin` role, and a patch that names one of them without it is refused as a whole. Setting `status: "disabled"` revokes every active session for the user as part of the same transaction. A new `email` starts unverified and gets a verification mail; with `LOGIN_REQUIRES_VERIFIED_EMAIL=true` it also ends the open sessions. `mustChangePassword: true` and `password` (a temporary password set by the administrator, which forces a change on its own) sign the user out everywhere and mail the user; the next sign-in answers `403 PASSWORD_CHANGE_REQUIRED` with a change token once every factor has passed. `mustChangePassword: false` waives a pending requirement. Every change except the name and re-enabling also spends outstanding reset, change and address-change links, half-finished sign-ins and remembered devices.
          */
         patch: operations["atc-auth.users.patch"];
         trace?: never;
@@ -481,7 +481,7 @@ export interface paths {
         put?: never;
         /**
          * Re-send the verification email
-         * @description Always `202` for a valid request, so the response never reveals whether an account exists. Unknown emails, already-verified emails, and repeats inside the per-user cooldown (`RESEND_COOLDOWN_SEC`, default 60s) are silent no-ops. The per-API-key self-throttle (`429 RATE_LIMITED`) still applies.
+         * @description Always `202` for a valid request, so the response never reveals whether an account exists. The request is only queued, which takes the same time for every address; the account is looked up afterwards. Unknown emails, already-verified emails, and repeats inside the per-user cooldown (`RESEND_COOLDOWN_SEC`, default 60s) then lead to no mail. The per-API-key self-throttle (`429 RATE_LIMITED`) still applies.
          */
         post: operations["atc-auth.emailVerification.resend"];
         delete?: never;
@@ -501,7 +501,7 @@ export interface paths {
         put?: never;
         /**
          * Request a password-reset email
-         * @description Always `202` for a valid request, so the response never reveals whether an account exists. Unknown emails, disabled accounts, and repeats inside the per-user cooldown (`RESEND_COOLDOWN_SEC`, default 60s) are silent no-ops. The per-API-key self-throttle (`429 RATE_LIMITED`) still applies.
+         * @description Always `202` for a valid request, so the response never reveals whether an account exists. The request is only queued, which takes the same time for every address; the account is looked up afterwards. Unknown emails, disabled accounts, and repeats inside the per-user cooldown (`RESEND_COOLDOWN_SEC`, default 60s) then lead to no mail. A queued mail survives a restart and is retried while notify is down. The per-API-key self-throttle (`429 RATE_LIMITED`) still applies.
          */
         post: operations["atc-auth.password.forgot"];
         delete?: never;
@@ -521,7 +521,7 @@ export interface paths {
         put?: never;
         /**
          * Reset a password with a reset token
-         * @description Revokes every session for the user and marks the email verified (proof of mailbox control) as part of the same transaction.
+         * @description Revokes every session for the user and marks the email verified (proof of mailbox control) as part of the same transaction. A link is also spent by any other change to the password, the address or MFA, and when the account is disabled.
          */
         post: operations["atc-auth.password.reset"];
         delete?: never;
@@ -587,7 +587,7 @@ export interface paths {
         put?: never;
         /**
          * Erase the person, keep the account row (irreversible)
-         * @description Requires an API key with the `write` role. The address becomes `anonymized-<id>@anonymized.invalid`, the name, password, sessions and tokens are removed, the account is disabled and the addresses recorded in the user's events are cleared. The id stays, so events and references in other services still resolve.
+         * @description Requires an API key with the `write` role. The address becomes `anonymized-<id>-<random>@anonymized.invalid`, the name, password, sessions, tokens, queued mails and stored `Idempotency-Key` answers are removed, the account is disabled and the addresses and details recorded in the user's events are cleared. The id stays, so events and references in other services still resolve.
          */
         post: operations["atc-auth.users.anonymize"];
         delete?: never;
@@ -607,7 +607,7 @@ export interface paths {
         put?: never;
         /**
          * Ask to change the email address (confirmation goes to the new address)
-         * @description The user proves the password. A mail with a link goes to the NEW address; nothing changes until it is used. Always `202`, also when the new address is already taken (no hint). `401 INVALID_CREDENTIALS` for a wrong email or password, `400 INVALID_ARGUMENT` when the new address equals the current one.
+         * @description The user proves the password. A mail with a link goes to the NEW address; nothing changes until it is used. Always `202`, also when the new address is already taken (no hint; found out only after the answer). `401 INVALID_CREDENTIALS` for a wrong email or password, `400 INVALID_ARGUMENT` when the new address equals the current one.
          */
         post: operations["atc-auth.email.change"];
         delete?: never;
@@ -825,7 +825,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a user's MFA (lost device)
-         * @description Requires an API key with the `write` role. Secret, recovery codes and open challenges are removed; the user is mailed and can enrol again after signing in.
+         * @description Requires an API key with the `admin` role. Secret, recovery codes, remembered devices, open challenges and outstanding reset links are removed; the user is mailed and can enrol again after signing in.
          */
         delete: operations["atc-auth.users.resetMfa"];
         options?: never;
@@ -841,7 +841,7 @@ export interface components {
         Email: string;
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code. Domain codes: `EMAIL_TAKEN`, `MFA_ALREADY_ENABLED`, `MFA_NOT_ENABLED`, `MFA_SETUP_REQUIRED` (409); `WEAK_PASSWORD`, `INVALID_ARGUMENT`, `INVALID_CURSOR` (400); `INVALID_CREDENTIALS`, `INVALID_TOKEN`, `TOKEN_REUSED`, `MFA_REQUIRED`, `INVALID_MFA_CODE` (401); `ACCOUNT_DISABLED`, `EMAIL_NOT_VERIFIED`, `FORBIDDEN` (403); `USER_NOT_FOUND`, `SESSION_NOT_FOUND` (404); `ACCOUNT_LOCKED` (423); `MFA_UNAVAILABLE` (503). Platform codes: `VALIDATION_FAILED`, `REQUEST_ERROR` (400, a malformed request Fastify refused), `UNAUTHORIZED` (401), `NOT_FOUND` (404, unknown route), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500). */
+                /** @description Stable machine-readable error code. Domain codes: `EMAIL_TAKEN`, `ACCOUNT_CHANGED`, `MFA_ALREADY_ENABLED`, `MFA_NOT_ENABLED`, `MFA_SETUP_REQUIRED` (409); `WEAK_PASSWORD`, `INVALID_ARGUMENT`, `INVALID_CURSOR` (400); `INVALID_CREDENTIALS`, `INVALID_TOKEN`, `TOKEN_REUSED`, `MFA_REQUIRED`, `INVALID_MFA_CODE` (401); `ACCOUNT_DISABLED`, `EMAIL_NOT_VERIFIED`, `FORBIDDEN` (403); `USER_NOT_FOUND`, `SESSION_NOT_FOUND` (404); `ACCOUNT_LOCKED` (423); `MFA_UNAVAILABLE` (503). Platform codes: `VALIDATION_FAILED`, `REQUEST_ERROR` (400, a malformed request Fastify refused), `UNAUTHORIZED` (401), `NOT_FOUND` (404, unknown route), `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500). */
                 code: string;
                 message: string;
                 /** @description Present only for some errors. An object for a single domain error's structured detail (e.g. `{retryAfterSec}`, `{problems}`), or an array of `{path, message, params}` for `VALIDATION_FAILED`. `INVALID_CURSOR` never has `details` (it is a plain thrown object, not a domain `AuthError` instance). */
@@ -1675,10 +1675,27 @@ export interface operations {
                     "application/json": components["schemas"]["UserResponse"];
                 };
             };
-            400: components["responses"]["ValidationFailed"];
+            /** @description VALIDATION_FAILED (malformed body) or WEAK_PASSWORD (temporary password). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["UserNotFound"];
+            /** @description EMAIL_TAKEN, or ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };
@@ -2055,6 +2072,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_LOCKED — too many failed attempts (`LOGIN_MAX_FAILURES`, default 10). Carries `retry-after` and `details.retryAfterSec`. */
             423: {
                 headers: {
@@ -2240,7 +2266,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted — the mail was queued, or the request was a silent no-op (all cases look identical to the caller by design). */
+            /** @description Accepted and queued. Whether a mail goes out is not told (all cases look identical to the caller by design). */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -2267,7 +2293,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted, or silently a no-op for an unknown, disabled, or throttled account. */
+            /** @description Accepted and queued; no mail follows for an unknown, disabled, or throttled account. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -2313,6 +2339,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidToken"];
+            /** @description ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };
@@ -2350,6 +2385,15 @@ export interface operations {
             };
             /** @description UNAUTHORIZED (missing/invalid API key), INVALID_TOKEN (`X-Access-Token` missing, malformed, expired, or its session/account no longer active; or `changeToken` unknown, used or expired), or INVALID_CREDENTIALS (`currentPassword` is wrong). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2442,6 +2486,15 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
+            /** @description ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };
@@ -2646,7 +2699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ACCOUNT_DISABLED */
+            /** @description ACCOUNT_DISABLED, EMAIL_NOT_VERIFIED (`LOGIN_REQUIRES_VERIFIED_EMAIL=true`), PASSKEY_NOT_ALLOWED or PASSWORD_CHANGE_REQUIRED. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2702,6 +2755,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidToken"];
+            /** @description ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description ACCOUNT_LOCKED. */
             423: {
                 headers: {
@@ -2808,7 +2870,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["InvalidToken"];
-            /** @description MFA_ALREADY_ENABLED. */
+            /** @description MFA_ALREADY_ENABLED, or ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2863,7 +2925,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description MFA_ALREADY_ENABLED or MFA_SETUP_REQUIRED. */
+            /** @description MFA_ALREADY_ENABLED or MFA_SETUP_REQUIRED, or ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2916,7 +2978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description MFA_NOT_ENABLED. */
+            /** @description MFA_NOT_ENABLED, or ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2971,7 +3033,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description MFA_NOT_ENABLED. */
+            /** @description MFA_NOT_ENABLED, or ACCOUNT_CHANGED (the account kept changing while the request ran; try again). */
             409: {
                 headers: {
                     [name: string]: unknown;

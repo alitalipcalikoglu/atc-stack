@@ -141,11 +141,8 @@ export interface paths {
          *     type, never trusted from the client.
          *
          *     **Maximum upload size**: `MAX_UPLOAD_BYTES` (default 25 MiB), enforced inside the storage
-         *     layer's write-stream as bytes arrive. Fastify's own `bodyLimit` config on this app
-         *     (`maxUploadBytes + 1024`) is set but is dead code for this route: its enforcement only
-         *     applies to parsers registered with `parseAs: 'string'|'buffer'`, and this route's raw
-         *     passthrough content-type parser bypasses that check entirely. The byte cap above is real
-         *     and enforced — just not by the mechanism the Fastify config implies.
+         *     layer's write-stream as bytes arrive. The body is a stream whatever its `Content-Type`,
+         *     `text/plain` and `application/json` included, and is not read before the API key is checked.
          */
         put: operations["atc-media.files.upload"];
         post?: never;
@@ -199,7 +196,7 @@ export interface paths {
         put?: never;
         /**
          * Undo a soft delete
-         * @description Only works within the `DELETE_GRACE_DAYS` grace window, before bytes are physically purged.
+         * @description Only works within the `DELETE_GRACE_DAYS` grace window, before bytes are physically purged. The trash does not count against the quota, so the file must fit its owner's quota again.
          */
         post: operations["atc-media.files.restore"];
         delete?: never;
@@ -694,8 +691,8 @@ export interface components {
         };
         /**
          * @description `TOO_LARGE` — upload exceeds `MAX_UPLOAD_BYTES` (service default 25 MiB). Enforced inside
-         *     the storage layer's write-stream as bytes arrive, not by Fastify's `bodyLimit` config
-         *     (which is set but inert for this raw-passthrough route).
+         *     the storage layer's write-stream as bytes arrive. On routes that take JSON: the body is
+         *     larger than 64 KiB.
          */
         TooLarge: {
             headers: {
@@ -1228,6 +1225,15 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+            /** @description `QUOTA_EXCEEDED` — the file no longer fits its owner's storage quota; it stays in the trash. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     "atc-media.files.signUrls": {

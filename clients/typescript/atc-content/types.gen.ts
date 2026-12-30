@@ -380,7 +380,7 @@ export interface paths {
         put?: never;
         /**
          * Approve or reject draft values
-         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the console's `X-Actor` names count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin), checked before the body is validated (`403 FORBIDDEN`); the same holds for `reject`.
+         * @description Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the reviewer wrote the value; actors are compared, so the people the console signs for in `X-Actor` count), `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`. Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin), checked before the body is validated (`403 FORBIDDEN`); the same holds for `reject`.
          */
         post: operations["atc-content.values.review"];
         delete?: never;
@@ -758,7 +758,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE` (broken ICU argument: missing `other`, a plural category the locale does not have, unbalanced braces), `DEFAULT_REQUIRED` or `PLACEHOLDER_MISMATCH`. */
+        /** @description `ACTOR_REQUIRED` (a key in `ACTOR_KEYS` did not name and sign the person), `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE` (broken ICU argument: missing `other`, a plural category the locale does not have, unbalanced braces), `DEFAULT_REQUIRED` or `PLACEHOLDER_MISMATCH`. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -785,7 +785,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The key's role does not permit this operation (`FORBIDDEN`). */
+        /** @description The key's role does not permit this operation (`FORBIDDEN`), or a write by a key in `ACTOR_KEYS` carries a signature that does not verify (`ACTOR_SIGNATURE_INVALID`). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

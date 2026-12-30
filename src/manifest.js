@@ -40,6 +40,14 @@ const auditEnv = (c, id) => ({ AUDIT_URL: String(c.url('atc-audit')), AUDIT_API_
 const eventsEnv = (c, id) => ({ WEBHOOK_OUT_URL: String(c.url('atc-webhook-out')), WEBHOOK_OUT_API_KEY: String(c.issue('atc-webhook-out', id, 'publish')) });
 
 /**
+ * A service that records people: the console names the signed-in admin in `X-Actor` and proves it with a
+ * signature under a secret only the two hold, one per service. Both or neither, or the service refuses to start.
+ * @param {import('./setup-context.js').SetupContext} c
+ * @param {string} id
+ */
+const actorEnv = (c, id) => ({ ACTOR_KEYS: 'atc-console', ACTOR_SIGNING_KEY: c.secret(id, 'ACTOR_SIGNING_KEY') });
+
+/**
  * Media must accept export files and database backups: append those types to whatever the operator allows.
  * @param {string} list
  */
@@ -119,8 +127,7 @@ export const SERVICES = [
   },
   {
     id: 'atc-flags', port: 3007, keysVar: 'FLAGS_API_KEYS',
-    // The console names the signed-in admin in X-Actor and proves it with a signature under a secret both sides hold.
-    env: (c) => ({ ...auditEnv(c, 'atc-flags'), ...eventsEnv(c, 'atc-flags'), ACTOR_KEYS: 'atc-console', ACTOR_SIGNING_KEY: c.secret('atc-flags', 'ACTOR_SIGNING_KEY'), PROTECTED_ENVS: c.keep('atc-flags', 'PROTECTED_ENVS', '') }),
+    env: (c) => ({ ...auditEnv(c, 'atc-flags'), ...eventsEnv(c, 'atc-flags'), ...actorEnv(c, 'atc-flags'), PROTECTED_ENVS: c.keep('atc-flags', 'PROTECTED_ENVS', '') }),
     console: { type: 'atc-flags', label: 'Flags', keyEnv: 'FLAGS_API_KEY', actorSigningKeyEnv: 'FLAGS_ACTOR_SIGNING_KEY' },
   },
   {
@@ -170,14 +177,14 @@ export const SERVICES = [
   {
     id: 'atc-content', port: 3013, keysVar: 'CONTENT_API_KEYS',
     // Bundles reach applications through the gateway route below; direct anonymous reads stay off unless the operator turns them on.
-    env: (c) => ({ ...auditEnv(c, 'atc-content'), ...eventsEnv(c, 'atc-content'), CONTENT_PUBLIC_BUNDLES: c.keep('atc-content', 'CONTENT_PUBLIC_BUNDLES', 'false'), ACTOR_KEYS: 'atc-console' }),
-    console: { type: 'atc-content', label: 'Content', keyEnv: 'CONTENT_API_KEY' },
+    env: (c) => ({ ...auditEnv(c, 'atc-content'), ...eventsEnv(c, 'atc-content'), CONTENT_PUBLIC_BUNDLES: c.keep('atc-content', 'CONTENT_PUBLIC_BUNDLES', 'false'), ...actorEnv(c, 'atc-content') }),
+    console: { type: 'atc-content', label: 'Content', keyEnv: 'CONTENT_API_KEY', actorSigningKeyEnv: 'CONTENT_ACTOR_SIGNING_KEY' },
   },
   {
     id: 'atc-export', port: 3014, keysVar: 'EXPORT_API_KEYS',
     env: (c) => ({
       ...auditEnv(c, 'atc-export'), ...eventsEnv(c, 'atc-export'), // completion events: export.completed|failed
-      ACTOR_KEYS: 'atc-console', // the console names the signed-in admin in X-Actor
+      ...actorEnv(c, 'atc-export'),
       MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-export'),
       NOTIFY_URL: c.url('atc-notify'), NOTIFY_API_KEY: c.issue('atc-notify', 'atc-export'),
       // Read keys on every source service; each export pages through that service's own list API.
@@ -196,13 +203,13 @@ export const SERVICES = [
       // webhook-out: the publish key above and this read key are different holders (one key per holder).
       SOURCE_WEBHOOK_OUT_URL: c.url('atc-webhook-out'), SOURCE_WEBHOOK_OUT_API_KEY: c.issue('atc-webhook-out', 'atc-export-reader', 'read'),
     }),
-    console: { type: 'atc-export', label: 'Exports', keyEnv: 'EXPORT_API_KEY' },
+    console: { type: 'atc-export', label: 'Exports', keyEnv: 'EXPORT_API_KEY', actorSigningKeyEnv: 'EXPORT_ACTOR_SIGNING_KEY' },
   },
   {
     id: 'atc-render', port: 3015, keysVar: 'RENDER_API_KEYS',
     // Media serves image blocks and stores renders; webhook-out carries render.completed|failed|cancelled.
-    env: (c) => ({ ...auditEnv(c, 'atc-render'), ...eventsEnv(c, 'atc-render'), ACTOR_KEYS: 'atc-console', MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-render') }),
-    console: { type: 'atc-render', label: 'Render', keyEnv: 'RENDER_API_KEY' },
+    env: (c) => ({ ...auditEnv(c, 'atc-render'), ...eventsEnv(c, 'atc-render'), ...actorEnv(c, 'atc-render'), MEDIA_URL: c.url('atc-media'), MEDIA_API_KEY: c.issue('atc-media', 'atc-render') }),
+    console: { type: 'atc-render', label: 'Render', keyEnv: 'RENDER_API_KEY', actorSigningKeyEnv: 'RENDER_ACTOR_SIGNING_KEY' },
   },
   {
     id: 'atc-queue', port: 3016, keysVar: 'QUEUE_API_KEYS',
@@ -285,7 +292,7 @@ export const SERVICES = [
     env: (c) => ({
       COOKIE_SECURE: c.local ? 'false' : 'true',
       GATEWAY_METRICS_TOKEN: c.secret('atc-gateway', 'METRICS_TOKEN'),
-      FLAGS_ACTOR_SIGNING_KEY: c.secret('atc-flags', 'ACTOR_SIGNING_KEY'),
+      ...Object.fromEntries(c.consoleServices().filter((s) => s.console?.actorSigningKeyEnv).map((s) => [/** @type {string} */ (s.console?.actorSigningKeyEnv), c.secret(s.id, 'ACTOR_SIGNING_KEY')])),
       ...Object.fromEntries(c.consoleServices().filter((s) => s.console?.keyEnv).map((s) => [/** @type {string} */ (s.console?.keyEnv), c.issue(s.id, 'atc-console', c.consoleRole(s.id))])),
     }),
     files: (c) => ({ 'services.json': `${JSON.stringify(c.consoleServicesJson(), null, 2)}\n` }),
@@ -300,6 +307,7 @@ export const SERVICES = [
 
 /** Roles the console's key needs per service; everything else gets the issuer's default role. */
 export const CONSOLE_ROLES = /** @type {Record<string, string>} */ ({
+  'atc-auth': 'admin', // changes a user's e-mail, removes MFA, unlocks and forces a password change (admin routes)
   'atc-audit': 'admin', // creates and releases retention holds (admin routes); also reads events and forwards its own log
   'atc-notify': 'admin', // sees the messages every other service sent, and retries them
   'atc-scheduler': 'admin', // sets and lifts the pause-all switch (write would only manage jobs and runs)

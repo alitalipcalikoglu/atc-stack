@@ -120,7 +120,7 @@ export interface paths {
         put?: never;
         /**
          * Second step of sign-in: TOTP code.
-         * @description Pre-session in the same sense as login: no CSRF header is required and `requireSession` is never called — but the pending session cookie from `POST /api/session/login` must already be present, otherwise the answer is `401 UNAUTHENTICATED`. Rate-limited per client IP. A wrong code counts towards the same lockout counter as a wrong password, so enough bad codes lock the account (`423`) and destroy the pending session.
+         * @description Pre-session in the same sense as login: no CSRF header is required and `requireSession` is never called — but the pending session cookie from `POST /api/session/login` must already be present, otherwise the answer is `401 UNAUTHENTICATED`. Rate-limited per client IP. A wrong code counts towards the same lockout counter as a wrong password, across all sign-ins of the account, so enough bad codes lock it (`423`) and end every pending session. A locked account is refused even with the right code.
          */
         post: operations["atc-console.session.totp"];
         delete?: never;
@@ -424,7 +424,7 @@ export interface paths {
         };
         /**
          * List services with API documentation.
-         * @description Returns Console plus every explicitly configured service instance. No credentials or internal URLs are exposed.
+         * @description Returns Console plus every explicitly configured service instance; an account limited to some services gets only those. No credentials or internal URLs are exposed.
          */
         get: operations["atc-console.docs.services.list"];
         put?: never;
@@ -2141,6 +2141,8 @@ export interface paths {
          * @description Typed pass-through to the **webhook-out** service instance named by `sid` — console relays this to its `PATCH /v1/subscriptions/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated.
          *
          *     Unlike scheduler's job patch, `name` IS patchable here — console accepts the same field set for create and patch.
+         *
+         *     A `url` on another origin drops the stored credential and custom headers unless the same request sets them again: `authDropped` and `headersDropped` (names) in the answer say so.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
@@ -7364,7 +7366,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `ACCOUNT_LOCKED` — the failure threshold was reached; the pending session was deleted. */
+            /** @description `ACCOUNT_LOCKED` — the account is locked, or this code reached the failure threshold and ended every pending session of the account. */
             423: {
                 headers: {
                     [name: string]: unknown;

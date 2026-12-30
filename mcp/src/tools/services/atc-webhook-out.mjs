@@ -137,7 +137,7 @@ export const TOOLS = [
       url: z.string().min(8).max(2048).optional(),
       events: z.array(z.string().min(1).max(120).regex(new RegExp("^(\\*|[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\\.[a-z0-9]+(?:[._-][a-z0-9]+)*)*(?:\\.\\*)?)$", 'u')).describe("One of three legal forms: an exact event type (`order.paid`), the bare wildcard `*` (matches everything), or a dot-terminated prefix wildcard (`order.*`, match…")).min(1).max(100).optional(),
       description: z.string().max(500).optional(),
-      headers: z.record(z.string(), z.string().max(1024)).describe("Custom headers sent with every delivery to this subscription. Names must match `^x-[a-z0-9-]{1,60}$` (case-insensitive, stored lower-cased) and must not start …").optional(),
+      headers: z.record(z.string(), z.unknown()).describe("Replaces all custom headers. Omit to keep the current ones, except that a `url` on another origin (scheme, host or port) without `headers` removes them (`heade…").optional(),
       enabled: z.boolean().describe("true resumes (also from `disabled`, resetting the failure counter); false pauses.").optional(),
       ordered: z.boolean().optional(),
       retry: z.object({ maxAttempts: z.number().int().min(1).max(50), backoffBaseSec: z.number().int().min(1).max(604800).optional(), backoffCapSec: z.number().int().min(1).max(604800).optional() }).strict().nullable().describe("The subscription's own retry policy; null = the server's `RETRY_SCHEDULE_SEC`. Attempt n (1-based) is retried after `min(backoffBaseSec × 2^(n-1), backoffCapSe…").optional(),

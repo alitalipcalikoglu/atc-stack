@@ -527,6 +527,7 @@ export interface components {
             url?: string;
             events?: components["schemas"]["EventPattern"][];
             description?: string;
+            /** @description Replaces all custom headers. Omit to keep the current ones, except that a `url` on another origin (scheme, host or port) without `headers` removes them (`headersDropped` in the response lists their names). */
             headers?: components["schemas"]["Headers"];
             /** @description true resumes (also from `disabled`, resetting the failure counter); false pauses. */
             enabled?: boolean;
@@ -1178,6 +1179,8 @@ export interface operations {
                         subscription: components["schemas"]["Subscription"];
                         /** @description True when this patch moved `url` to another origin without sending `auth`: the stored receiver credential was cleared (`auth` is now null) and the change is in the audit meta. Send `auth` again, together with the new `url` or afterwards. */
                         authDropped: boolean;
+                        /** @description Names of the custom headers this patch removed because it moved `url` to another origin without sending `headers` (their values may be credentials of the old receiver); empty when none were. The names are in the audit meta. Send `headers` again, together with the new `url` or afterwards. */
+                        headersDropped: string[];
                     };
                 };
             };

@@ -141,7 +141,7 @@ export interface paths {
         put?: never;
         /**
          * Create a flag
-         * @description Creates the flag and seeds identical initial state in every configured environment (`enabled`, `value`, `offValue` default per `kind`, `percentage` 100, no rules), except that a `PROTECTED_ENVS` environment always starts disabled: turning it on there is a reviewed change. Requires a `write`-capable key.
+         * @description Creates the flag and seeds identical initial state in every configured environment (`enabled`, `value`, `offValue` default per `kind`, `percentage` 100, no rules), except that a `PROTECTED_ENVS` environment always starts disabled: turning it on there is a reviewed change. Requires an unscoped `write`-capable key.
          */
         post: operations["atc-flags.flags.create"];
         delete?: never;
@@ -172,7 +172,7 @@ export interface paths {
         head?: never;
         /**
          * Patch flag metadata
-         * @description Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through `PATCH /v1/flags/{key}/envs/{env}`. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist and following prerequisites from it must never lead back to this flag (`400 PREREQUISITE_CYCLE`, the path in `details.path`). Archiving a flag that other flags list as a prerequisite is refused (`409 FLAG_IN_USE`, `details.dependents`). Requires a `write`-capable key.
+         * @description Updates description/tags/archived/reshuffle/prerequisites only — environment state is changed through `PATCH /v1/flags/{key}/envs/{env}`. `reshuffle: true` generates a new rollout salt (every percentage-rollout bucket reshuffles) and, like `archived` or `prerequisites` changing, bumps every environment's version counter. `prerequisites` replaces the list: every named flag must exist and following prerequisites from it must never lead back to this flag (`400 PREREQUISITE_CYCLE`, the path in `details.path`). Archiving a flag that other flags list as a prerequisite is refused (`409 FLAG_IN_USE`, `details.dependents`). Requires a `write`-capable key, and an unscoped one for `archived`, `reshuffle` and `prerequisites`: they apply to every environment (`403 FORBIDDEN`).
          */
         patch: operations["atc-flags.flags.patch"];
         trace?: never;
@@ -235,7 +235,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** History for one flag */
+        /**
+         * History for one flag
+         * @description An environment-scoped key gets the rows of its environments and those of none (`env` null); a copy request also needs its source in scope.
+         */
         get: operations["atc-flags.flags.getHistory"];
         put?: never;
         post?: never;
@@ -278,7 +281,7 @@ export interface paths {
         put?: never;
         /**
          * Approve and apply a change request
-         * @description Needs a key with `APPROVER_ROLE` (default `admin`) and a different actor than the requester (the console names the person in X-Actor and signs it in X-Actor-Signature; ACTOR_KEYS + ACTOR_SIGNING_KEY). When the signature carries the person's role (`r=<role>`), that role must satisfy `APPROVER_ROLE` too, so a console viewer cannot approve through the console's admin key (`403 APPROVER_ROLE_REQUIRED`). Decision and applied state commit together. A request whose environment changed after it was made — a state change, or an archive/reshuffle/prerequisite change of the flag; for a `segment` change, any edit of the segment — is closed as stale with a history row (`409 CHANGE_STALE`); one past its `expiresAt` (`APPROVAL_TTL_HOURS`) is closed as expired (`409 CHANGE_EXPIRED`).
+         * @description Needs a key with `APPROVER_ROLE` (default `admin`) and a different actor than the requester (the console names the person in X-Actor and signs it in X-Actor-Signature; ACTOR_KEYS + ACTOR_SIGNING_KEY). When the signature carries the person's role (`r=<role>`), that role must satisfy `APPROVER_ROLE` too, so a console viewer cannot approve through the console's admin key (`403 APPROVER_ROLE_REQUIRED`). Decision and applied state commit together. A request whose environment changed after it was made — a state change, or an archive/reshuffle/prerequisite change of the flag; for a `segment` change, any edit of the segment — or in which a segment its rules reference matches something else by now, is closed as stale with a history row (`409 CHANGE_STALE`); one past its `expiresAt` (`APPROVAL_TTL_HOURS`) is closed as expired (`409 CHANGE_EXPIRED`).
          */
         post: operations["atc-flags.changes.approve"];
         delete?: never;
@@ -313,7 +316,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** History across every flag */
+        /**
+         * History across every flag
+         * @description An environment-scoped key gets the rows of its environments and those of none (`env` null); a copy request also needs its source in scope.
+         */
         get: operations["atc-flags.history.list"];
         put?: never;
         post?: never;
@@ -722,6 +728,7 @@ export interface components {
             };
             segments: number;
             changes: {
+                /** @description Requests the key may see: all, or those of its environments. */
                 pending: number;
             };
             environments: {
@@ -753,7 +760,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The key's role or environment scope does not permit this operation (`FORBIDDEN`). */
+        /** @description The key's role or environment scope does not permit this operation (`FORBIDDEN`), or a write by a key in `ACTOR_KEYS` carries a signature that does not verify (`ACTOR_SIGNATURE_INVALID`). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1611,7 +1618,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `ACTOR_REQUIRED`: a key in ACTOR_KEYS sent no X-Actor. */
+            /** @description `ACTOR_REQUIRED`: a key in ACTOR_KEYS sent no X-Actor or no X-Actor-Signature. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1621,7 +1628,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `FORBIDDEN` (also an environment-scoped key approving a delete), `APPROVER_ROLE_REQUIRED` (key or signed person below `APPROVER_ROLE`), `SELF_APPROVAL` (the same person, through any key, cannot approve their own request) or `ACTOR_SIGNATURE_INVALID` (X-Actor without a valid, fresh X-Actor-Signature under ACTOR_SIGNING_KEY). */
+            /** @description `FORBIDDEN` (also an environment-scoped key deciding a `flag` or `segment` change, or a copy whose source it may not see), `APPROVER_ROLE_REQUIRED` (key or signed person below `APPROVER_ROLE`), `SELF_APPROVAL` (the same person, through any key, cannot approve their own request) or `ACTOR_SIGNATURE_INVALID` (the signature does not verify for this person, key and service, or is older than five minutes). */
             403: {
                 headers: {
                     [name: string]: unknown;

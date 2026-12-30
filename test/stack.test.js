@@ -9,6 +9,7 @@ import { SetupContext } from '../src/setup-context.js';
 // Real gateway validation (Stage 9), not a reimplementation — same pattern as snapshot.test.js
 // exercising other services' real `Database` through the workspace checkout.
 import { RouteTable } from '../../atc-gateway/src/route-table.js';
+import { ServiceRegistry } from '../../atc-console/src/services/registry.js';
 
 const root = mkdtempSync(join(tmpdir(), 'atc-stack-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -66,8 +67,6 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   for (const id of Object.keys(TEMPLATES)) assert.equal(/REPLACE_WITH/.test(written[`${id}/.env`]), false, `${id} has no placeholders left`);
   // Console holds a key issued by every service it shows, with the right role.
   assert.equal(env('atc-console').FLAGS_API_KEY, keys('atc-flags', 'FLAGS_API_KEYS')['atc-console'].secret);
-  assert.match(env('atc-flags').ACTOR_SIGNING_KEY, /^[0-9a-f]{64}$/, 'flags gets an actor signing secret');
-  assert.equal(env('atc-console').FLAGS_ACTOR_SIGNING_KEY, env('atc-flags').ACTOR_SIGNING_KEY, 'the console holds the same secret to sign X-Actor');
   assert.equal(keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].role, 'admin');
   assert.equal(env('atc-console').AUDIT_API_KEY, keys('atc-audit', 'AUDIT_API_KEYS')['atc-console'].secret);
   assert.equal(keys('atc-notify', 'NOTIFY_API_KEYS')['atc-console'].role, 'admin', 'the console sees every sender\'s messages');
@@ -165,7 +164,6 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual(services.map((/** @type {any} */ s) => s.id), SERVICES.filter((s) => s.console).map((s) => s.id));
   assert.deepEqual(services.find((/** @type {any} */ s) => s.id === 'atc-gateway'), { id: 'atc-gateway', type: 'atc-gateway', label: 'Gateway', url: 'http://127.0.0.1:3000', metricsTokenEnv: 'GATEWAY_METRICS_TOKEN' });
   assert.deepEqual(services.find((/** @type {any} */ s) => s.id === 'atc-notify').polling, { enabled: true, intervalSec: 30 });
-  assert.equal(services.find((/** @type {any} */ s) => s.id === 'atc-flags').actorSigningKeyEnv, 'FLAGS_ACTOR_SIGNING_KEY');
   const routes = JSON.parse(written['atc-gateway/routes.json']);
   assert.equal(routes.jwt.jwksUrl, 'http://127.0.0.1:3002/.well-known/jwks.json');
   assert.deepEqual(routes.routes.map((/** @type {any} */ r) => r.id), ['auth-public', 'media-user', 'media-files', 'content-bundles', 'jwks', 'status-page', 'payments-webhooks']);
@@ -192,6 +190,18 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.doesNotThrow(() => RouteTable.parse(routes, { AUTH_API_KEY: 'a'.repeat(40), MEDIA_API_KEY: 'm'.repeat(40), CONTENT_API_KEY: 'c'.repeat(40), ALLOW_INSECURE_URLS: 'true' }));
   assert.throws(() => RouteTable.parse(routes, { AUTH_API_KEY: 'a'.repeat(40), MEDIA_API_KEY: 'm'.repeat(40), CONTENT_API_KEY: 'c'.repeat(40) }), /ALLOW_INSECURE_URLS/, 'the generated http upstreams need the exception the stack sets');
   for (const s of SERVICES) assert.equal(env(s.id).ALLOW_INSECURE_URLS, 'true', `${s.id}: the stack hands out http URLs, so it sets the 1.34 exception`);
+
+  // Actor signing: one secret per service that records people, held by that service and the console only, and
+  // accepted by the console's own registry (it refuses a key shared between services or equal to an API key).
+  const signed = { 'atc-content': 'CONTENT_ACTOR_SIGNING_KEY', 'atc-export': 'EXPORT_ACTOR_SIGNING_KEY', 'atc-flags': 'FLAGS_ACTOR_SIGNING_KEY', 'atc-render': 'RENDER_ACTOR_SIGNING_KEY' };
+  for (const [id, variable] of Object.entries(signed)) {
+    assert.match(env(id).ACTOR_SIGNING_KEY ?? '', /^[0-9a-f]{64}$/, `${id} gets an actor signing secret`);
+    assert.equal(env('atc-console')[variable], env(id).ACTOR_SIGNING_KEY, `the console signs for ${id} with its secret`);
+    assert.equal(services.find((/** @type {any} */ s) => s.id === id).actorSigningKeyEnv, variable);
+  }
+  assert.equal(new Set(Object.keys(signed).map((id) => env(id).ACTOR_SIGNING_KEY)).size, 4, 'no two services share a signing secret');
+  assert.doesNotThrow(() => ServiceRegistry.parse({ services }, env('atc-console')));
+  assert.equal(keys('atc-auth', 'AUTH_API_KEYS')['atc-console'].role, 'admin', 'changing an e-mail and removing MFA are admin routes');
 
   // Second run: nothing regenerated.
   const again = new SetupContext({ root, host: '127.0.0.1', local: true, run: async () => {} });
@@ -367,4 +377,33 @@ test('issue keeps an operator-set @YYYY-MM-DD expiry; a role-less dated entry yi
   } finally {
     rmSync(root2, { recursive: true, force: true });
   }
+});
+
+test('an emptied ACTOR_SIGNING_KEY is rotated on both sides by the next setup', async () => {
+  const run = async () => {
+    const ctx = new SetupContext({ root, host: '127.0.0.1', local: true, run: async () => {} });
+    await ctx.compute();
+    ctx.save((p, t) => writeFileSync(p, t));
+  };
+  await run();
+  const value = (/** @type {string} */ id, /** @type {string} */ name) => EnvFile.load(join(root, id, '.env')).get(name);
+  const before = value('atc-content', 'ACTOR_SIGNING_KEY');
+  const path = join(root, 'atc-content', '.env');
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/^ACTOR_SIGNING_KEY=.*$/m, 'ACTOR_SIGNING_KEY='));
+  await run();
+  const after = value('atc-content', 'ACTOR_SIGNING_KEY');
+  assert.match(after ?? '', /^[0-9a-f]{64}$/);
+  assert.notEqual(after, before);
+  assert.equal(value('atc-console', 'CONTENT_ACTOR_SIGNING_KEY'), after);
+});
+
+test('setup gives the console the atc-auth admin role on an existing install and keeps the key and its flags', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'atc-stack-role-'));
+  mkdirSync(join(ws, 'atc-auth'));
+  writeFileSync(join(ws, 'atc-auth', '.env'), `AUTH_API_KEYS=atc-console:${'a'.repeat(64)}::proxy@2027-05-01,shop:${'b'.repeat(64)}:readwrite:proxy\n`);
+  const ctx = new SetupContext({ root: ws, host: '127.0.0.1', local: true, run: async () => {} });
+  assert.equal(ctx.issue('atc-auth', 'atc-console', ctx.consoleRole('atc-auth')), 'a'.repeat(64), 'the secret stays');
+  assert.equal(ctx.issue('atc-auth', 'shop', 'readwrite'), 'b'.repeat(64));
+  assert.equal(ctx.env('atc-auth').get('AUTH_API_KEYS'), `atc-console:${'a'.repeat(64)}:admin:proxy@2027-05-01,shop:${'b'.repeat(64)}:readwrite:proxy`);
+  rmSync(ws, { recursive: true, force: true });
 });

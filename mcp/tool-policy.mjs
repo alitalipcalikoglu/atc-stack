@@ -100,8 +100,9 @@ export const POLICY = {
     ],
   },
   'atc-media': {
-    tools: ['atc-media.files.list', 'atc-media.files.get', 'atc-media.files.signUrls', 'atc-media.quarantine.list', 'atc-media.outbox.listDead'],
+    tools: ['atc-media.files.list', 'atc-media.files.get', 'atc-media.files.signUrls'],
     excluded: [
+      { ops: ['atc-media.quarantine.list', 'atc-media.outbox.listDead'], reason: 'Admin-only routes, and the atc-mcp key is not an admin key in atc-media (ADMIN_KEYS names the console and notify only); the console shows both.' },
       { ops: ['atc-media.outbox.requeueDead'], reason: 'Delivers dead file events again to their subscribers; a repeat of delivery is not undoable, like the webhook-out redeliver.' },
       { ops: ['atc-media.quarantine.delete'], reason: 'Deletes the only copy of a rejected upload; irreversible.' },
       { ops: ['atc-media.files.delete', 'atc-media.files.restore'], reason: 'Delete is irreversible (with permanent=true it removes the bytes at once); restore is its operator counterpart.' },
@@ -171,9 +172,10 @@ export const POLICY = {
     ],
   },
   'atc-search': {
-    tools: ['atc-search.indexes.list', 'atc-search.indexes.get', 'atc-search.query.get', 'atc-search.query.post', 'atc-search.suggest', 'atc-search.documents.get', 'atc-search.documents.browse', 'atc-search.stats.get', 'atc-search.indexes.create', 'atc-search.indexes.patch', 'atc-search.documents.upsert', 'atc-search.indexes.integrity', 'atc-search.indexes.synonyms', 'atc-search.indexes.stopwords'],
+    tools: ['atc-search.indexes.list', 'atc-search.indexes.get', 'atc-search.query.get', 'atc-search.query.post', 'atc-search.suggest', 'atc-search.documents.get', 'atc-search.documents.browse', 'atc-search.stats.get', 'atc-search.indexes.create', 'atc-search.indexes.patch', 'atc-search.documents.upsert', 'atc-search.indexes.synonyms', 'atc-search.indexes.stopwords'],
     excluded: [
       { ops: ['atc-search.indexes.delete', 'atc-search.indexes.clear', 'atc-search.documents.delete'], reason: 'Irreversible.' },
+      { ops: ['atc-search.indexes.integrity'], reason: 'Admin-only route and the atc-mcp key in atc-search is readwrite; the console runs it.' },
       { ops: ['atc-search.indexes.optimize'], reason: 'Admin-only and blocks writes to every index (one FTS table) while it runs; the console or the nightly option does it.' },
       { ops: ['atc-search.contentSync.run'], reason: 'Replaces every document of a mirror index; the content events keep it current.' },
       { ops: ['atc-search.hooks.webhookOut'], reason: 'Signed delivery endpoint for atc-webhook-out.' },
