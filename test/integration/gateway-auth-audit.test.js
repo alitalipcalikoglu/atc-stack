@@ -173,7 +173,7 @@ test('gateway (default, untrusted) mints its own request id for a login through 
   t.after(() => gateway.stop());
   const { email, password } = await registerUser();
 
-  // auth-public's real generated shape is pathPrefix "/api/auth/", stripPrefix "/api/auth": the
+  // auth-public's real generated shape is pathPrefix "/api/auth/v1/auth/", stripPrefix "/api/auth": the
   // caller includes auth's real upstream path verbatim after it (gateway strips only "/api/auth").
   const loginRes = await fetch(`${gateway.baseUrl}/api/auth/v1/auth/login`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-request-id': 'client-should-not-win' }, body: JSON.stringify({ email, password }),
@@ -270,7 +270,7 @@ test('media-user route (Stage 1.1 regression): the real generated routes.json re
     name: 'atc-media', cwd: join(workspaceRoot, 'atc-media'), entry: 'src/index.js', port: mediaPort,
     env: {
       PATH: process.env.PATH ?? '', PORT: String(mediaPort), HOST: '127.0.0.1', LOG_LEVEL: 'info', DB_PATH: ':memory:', DATA_DIR: join(scratch, 'media-files'),
-      PUBLIC_BASE_URL: `http://127.0.0.1:${mediaPort}`, MEDIA_API_KEYS: `atc-gateway:${gatewayToMediaSecret}`, SIGNING_SECRET: randomSecret(),
+      PUBLIC_BASE_URL: `http://127.0.0.1:${mediaPort}`, MEDIA_API_KEYS: `atc-gateway:${gatewayToMediaSecret}:readwrite:enduser`, KEY_QUOTA_BYTES: 'atc-gateway:1048576', SIGNING_SECRET: randomSecret(),
     },
   });
   await media.start();
