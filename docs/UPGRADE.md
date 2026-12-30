@@ -49,6 +49,17 @@ Shared infrastructure moved into atc-service-core. The rest of the findings of t
 - An archived flag is refused as a prerequisite (`400 INVALID_VALUE`), also when an archived flag that lists one is restored; send `archived: false` with a new `prerequisites` list in that case.
 - Deleting a segment closes its pending change requests. Rejected and expired segment changes are in the history under `segment:<key>`; the migration moves the old rows whose change request is still stored.
 
+**atc-notify: nodemailer 11**
+- `SMTP_FROM` must be one address (`user@host` or `Name <user@host>`), otherwise **atc-notify does not start**. Before, a value with text after the address was sent with an empty sender; nodemailer 11 sends nothing from it. Quotes around the whole value (as `docker run --env-file` hands them through) are removed.
+- `SMTP_URL`: `smtp://host:465` now uses TLS from the start (`?secure=false` for plain text on that port). `false`, `no`, `off` and `0` in the URL are now read as false; **before, `?tls.rejectUnauthorized=false` or `?requireTLS=false` did not do what they say**, so check the URL. The URL can set SMTP, TLS, pool, proxy, logging and access options only.
+- A recipient address the mail library cannot put in an envelope fails at once; it is not retried. The API accepts no such address.
+
+**Dependencies**
+- typescript 7.1, `@fastify/rate-limit` 11.3.1, jose 6.3.1, sharp 0.35.6, pdfkit 0.21.0, SvelteKit 3.7, a patch release of the MCP SDK and refreshed lockfiles. No action needed; `stack upgrade` runs `npm ci`.
+
+**Console API**
+- `GET /api/services/{sid}/atc-flags/changes` takes `segment`, as atc-flags does.
+
 ## Upgrading to 1.48
 
 New console screens and one atc-backup fix. 836 operations, 193 tools. No database migrations and no new environment variables in this release, and `setup` issues the same keys and roles: run `stack upgrade` as usual.

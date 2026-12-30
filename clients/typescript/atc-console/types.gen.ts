@@ -17763,6 +17763,8 @@ export interface operations {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "expired";
                 key?: string;
+                /** @description Changes of this segment; `key` selects the changes of a flag only. */
+                segment?: string;
                 limit?: string;
                 cursor?: string;
             };

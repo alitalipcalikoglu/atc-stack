@@ -74,6 +74,7 @@ test('a knob\'s default is what the service does without the variable, unless th
       process.chdir(join(ws.root, s.id)); // relative paths in a .env belong to the service's folder
       const { Config } = await import(pathToFileURL(join(WORKSPACE, s.id, 'src', 'config.js')).href);
       const env = EnvFile.load(join(ws.root, s.id, '.env')).toObject();
+      for (const [k, v] of Object.entries(env)) assert.equal(/^(["']).*\1$/.test(v), false, `${s.id} ${k}: the value the service reads is itself wrapped in quotes`);
       const written = Config.fromEnv({ ...env });
       for (const k of Object.keys(EnvKnobs.defaults(s.id))) {
         const { [k]: _, ...without } = env;

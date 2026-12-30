@@ -89,3 +89,12 @@ test('mcp config: a first setup is read-only, a saved full mode stays full', () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('consistency: every build context leaves out secrets, state, installed packages, git history and tests', { skip }, () => {
+  for (const id of SERVICES_AND_CONSOLE) {
+    if (!existsSync(join(workspace, id, 'Dockerfile'))) continue;
+    const ignored = new Set(existsSync(join(workspace, id, '.dockerignore')) ? read(`${id}/.dockerignore`).split('\n').map((l) => l.trim()) : []);
+    const missing = ['.env', 'data', 'keys', 'node_modules', '.git', 'test'].filter((entry) => !ignored.has(entry));
+    assert.deepEqual(missing, [], `${id}/.dockerignore lets these into the build context`);
+  }
+});
