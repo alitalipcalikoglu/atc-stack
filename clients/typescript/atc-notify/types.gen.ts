@@ -234,7 +234,10 @@ export interface paths {
         get: operations["atc-notify.suppressions.get"];
         put?: never;
         post?: never;
-        /** Allow mail to an address again (admin key) */
+        /**
+         * Allow mail to an address again (admin key)
+         * @description Removes the entry in force. When it was a bounce or a block in front of an opt-out (`optOut`), the opt-out is in force afterwards; a second call removes that too.
+         */
         delete: operations["atc-notify.suppressions.delete"];
         options?: never;
         head?: never;
@@ -544,6 +547,15 @@ export interface components {
             note: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description The reader's unsubscribe or complaint, also while a bounce or an operator's block is the reason in force. It takes over when that entry is deleted. */
+            optOut: {
+                /** @enum {string} */
+                reason: "unsubscribe" | "complaint";
+                source: string;
+                note: string | null;
+                /** Format: date-time */
+                at: string;
+            } | null;
         };
         DeadEvent: {
             seq: number;

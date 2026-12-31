@@ -299,7 +299,7 @@ export interface paths {
         put?: never;
         /**
          * Write a backup out (admin)
-         * @description The checksum is checked first; a mismatch restores nothing. With `target`, the file is written as `RESTORE_DIR/<target>` (a plain file name; an existing file needs `overwrite: true`). With `live: true` the source's live database is replaced: needs `ALLOW_LIVE_RESTORE=true` and `confirm` equal to the source id, takes a `pre-restore` safety backup of the current file and removes its stale `-wal`/`-shm` files. Stop the owning service before a live restore and start it afterwards: while its `/health` (`BACKUP_OWNER_URLS`) answers, or another connection holds the database write lock (a `BEGIN IMMEDIATE` probe that never keeps the lock), the restore is `409 OWNER_RUNNING` unless `force: true`. `from: media` restores the atc-media copy instead of the local file: it is downloaded to a temporary file, checked against the recorded size and SHA-256 and written out the same way (`404 COPY_NOT_FOUND` when there is no stored copy).
+         * @description The checksum is checked first; a mismatch restores nothing. With `target`, the file is written as `RESTORE_DIR/<target>` (a plain file name; an existing file needs `overwrite: true`). With `live: true` the source's live database is replaced: needs `ALLOW_LIVE_RESTORE=true` and `confirm` equal to the source id, takes a `pre-restore` safety backup of the current file and removes its stale `-wal`/`-shm` files. A live file too damaged for a safety backup is copied as it is into RESTORE_DIR instead (`damagedCopy`). Stop the owning service before a live restore and start it afterwards: while its `/health` (`BACKUP_OWNER_URLS`) answers, or another connection holds the database write lock (a `BEGIN IMMEDIATE` probe that never keeps the lock), the restore is `409 OWNER_RUNNING` unless `force: true`. `from: media` restores the atc-media copy instead of the local file: it is downloaded to a temporary file, checked against the recorded size and SHA-256 and written out the same way (`404 COPY_NOT_FOUND` when there is no stored copy).
          */
         post: operations["atc-backup.backups.restore"];
         delete?: never;
@@ -1139,6 +1139,8 @@ export interface operations {
                         size: number;
                         sha256: string;
                         safetyBackupId: string | null;
+                        /** @description Live restores: file name in RESTORE_DIR of the replaced database when it was too damaged for a safety backup (its `-wal` or `-journal` file lies next to it). */
+                        damagedCopy: string | null;
                         /** @enum {string} */
                         from: "local" | "media";
                     };

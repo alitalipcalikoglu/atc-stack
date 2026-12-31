@@ -48,7 +48,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-export",
     operation: "atc-export.exports.download",
-    description: "Short-lived signed URL of the export file. `DOWNLOAD_TTL_SEC` (300 s by default). `NO_FILE` (409) unless the job succeeded with at least one row (NDJSON exports with no rows store no file). Audited. Read-only.",
+    description: "Short-lived signed URL of the export file. `DOWNLOAD_TTL_SEC` (300 s by default). `NO_FILE` (409) unless the job succeeded with at least one row (NDJSON exports with no rows store no file). An export of a personal-data source, or of a source that is no longer configured, needs an `admin` key. Audited. Read-only.",
     input: {
       id: z.string().regex(new RegExp("^exp_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')),
     },
@@ -75,7 +75,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-export",
     operation: "atc-export.exports.retry",
-    description: "Queue a failed or cancelled export again from scratch. Safe write: creates, updates, queues or starts work; never deletes anything.",
+    description: "Queue a failed or cancelled export again from scratch. An export of a personal-data source, or of a source that is no longer configured, needs an `admin` key. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       id: z.string().regex(new RegExp("^exp_[0-9a-z]{6,12}[0-9a-f]{16}$", 'u')),
       IdempotencyKey: z.string().regex(new RegExp("^[A-Za-z0-9._:-]{8,255}$", 'u')).describe("Optional. Repeats of this POST with the same key (per API key, 24 h) replay the first 2xx answer with `Idempotent-Replayed: true` instead of running again; the…").optional(),

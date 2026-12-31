@@ -95,7 +95,7 @@ export interface paths {
         };
         /**
          * Prometheus text-format metrics
-         * @description Requires a `read`-capable API key. Not rate-limited.
+         * @description Requires a `read`-capable API key without namespace scopes: the lines name every namespace, so a scoped key gets `403 FORBIDDEN`. Not rate-limited.
          */
         get: operations["atc-content.metrics.get"];
         put?: never;

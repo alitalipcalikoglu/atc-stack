@@ -961,7 +961,7 @@ export interface components {
             updatedAt: string;
         };
         PlaceInput: {
-            /** @description 1-200 characters of any text, unique within the collection (a branch code, an external place id). */
+            /** @description 1-200 characters of any text except `.` and `..`, unique within the collection (a branch code, an external place id). */
             id: string;
             name: string;
             lat: number;

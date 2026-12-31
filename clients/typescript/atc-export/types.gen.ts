@@ -200,7 +200,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue a failed or cancelled export again from scratch */
+        /**
+         * Queue a failed or cancelled export again from scratch
+         * @description An export of a personal-data source, or of a source that is no longer configured, needs an `admin` key.
+         */
         post: operations["atc-export.exports.retry"];
         delete?: never;
         options?: never;
@@ -219,7 +222,7 @@ export interface paths {
         };
         /**
          * Short-lived signed URL of the export file
-         * @description `DOWNLOAD_TTL_SEC` (300 s by default). `NO_FILE` (409) unless the job succeeded with at least one row (NDJSON exports with no rows store no file). Audited.
+         * @description `DOWNLOAD_TTL_SEC` (300 s by default). `NO_FILE` (409) unless the job succeeded with at least one row (NDJSON exports with no rows store no file). An export of a personal-data source, or of a source that is no longer configured, needs an `admin` key. Audited.
          */
         get: operations["atc-export.exports.download"];
         put?: never;

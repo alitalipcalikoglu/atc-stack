@@ -71,7 +71,7 @@ export const TOOLS = [
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
       limit: z.string().regex(new RegExp("^([1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000)$", 'u')).describe("1-1000 as a plain decimal string, no leading zero.").describe("Page size. Default 50, clamped to `maxPage` (default 100).").optional(),
-      cursor: z.string().min(1).max(512).describe("Opaque `nextCursor` of the previous page; anything else (an edited cursor, a cursor of another order or an earlier version) is `400 INVALID_CURSOR`.").describe("Opaque `nextCursor` from the previous page, sent with the same `q` and filters.").optional(),
+      cursor: z.string().min(1).max(2048).describe("Opaque `nextCursor` of the previous page; anything else (an edited cursor, a cursor of another order or an earlier version) is `400 INVALID_CURSOR`.").describe("Opaque `nextCursor` from the previous page, sent with the same `q` and filters.").optional(),
       q: z.string().max(500).describe("Search text, same syntax as search (words AND'd, phrases, exclusions, field queries, the index's synonyms, stop-words and typo default). Matching documents are…").optional(),
       facets: z.string().max(1000).describe("Comma-separated attribute keys to count over the browsed set (up to 20).").optional(),
       "filter.<key>": z.union([z.string().max(2000), z.array(z.string().max(2000)).max(50)]).describe("Dynamic pattern, as on search: `filter.color=red,blue&filter.price=between:100,500`; repeat it to pass whole values (up to 50).").optional(),
@@ -124,7 +124,7 @@ export const TOOLS = [
     description: "Bulk upsert documents. Requires a `write`-role key scoped to this index (or unscoped). Up to `MAX_BATCH` (default 500) documents per request, validated and indexed in one transaction: either every document lands or none do. Duplicate `id`s within the same batch are rejected. Safe write: creates, updates, queues or starts work; never deletes anything.",
     input: {
       name: z.string().max(80).regex(new RegExp("^[a-z0-9]+([.\\-_][a-z0-9]+)*$", 'u')),
-      documents: z.array(z.object({ id: z.string().min(1).max(200), title: z.string().describe("Required; rejected with 400 `INVALID_DOCUMENT` if empty after trimming."), body: z.string().optional(), tags: z.array(z.string().max(100)).max(100).optional(), attrs: z.record(z.string(), z.unknown()).describe("Arbitrary keys (letters/digits/`_.-`, starting with a letter, ≤64 chars, not `\"tags\"`). Each value is a string, number, boolean, or an array of those — every s…").optional(), url: z.string().max(2048).optional() }).strict()).min(1).max(10000),
+      documents: z.array(z.object({ id: z.string().min(1).max(200).describe("Not `.` or `..`, which clients resolve away in a URL."), title: z.string().describe("Required; rejected with 400 `INVALID_DOCUMENT` if empty after trimming."), body: z.string().optional(), tags: z.array(z.string().max(100)).max(100).optional(), attrs: z.record(z.string(), z.unknown()).describe("Arbitrary keys (letters/digits/`_.-`, starting with a letter, ≤64 chars, not `\"tags\"`). Each value is a string, number, boolean, or an array of those — every s…").optional(), url: z.string().max(2048).optional() }).strict()).min(1).max(10000),
     },
     map: {"path":{"name":"name"},"body":"flat","bodyFields":["documents"]},
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

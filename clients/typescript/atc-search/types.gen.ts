@@ -98,7 +98,7 @@ export interface paths {
         };
         /**
          * Prometheus metrics
-         * @description Prometheus text exposition format. Requires a `read`-role API key but, unlike every other authenticated route, is **not** index-scoped: a key scoped to a subset of indexes still sees per-index metric lines for every index, not only its own. Also, unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`. Includes `search_sync_lag_seconds{index}` (seconds from a content release's publication to its mirroring) for every content-synced index whose release carried a publication time, and `search_content_sync_oversized_total` (texts left out because they are over `MAX_DOC_BYTES`).
+         * @description Prometheus text exposition format. Requires a `read`-role API key without index scopes: the lines name every index, so a scoped key gets `403 FORBIDDEN`. Unlike every `/v1/*` route, it is not rate-limited and it is not under `/v1`. Includes `search_sync_lag_seconds{index}` (seconds from a content release's publication to its mirroring) for every content-synced index whose release carried a publication time, and `search_content_sync_oversized_total` (texts left out because they are over `MAX_DOC_BYTES`).
          */
         get: operations["atc-search.system.metrics"];
         put?: never;
@@ -609,6 +609,7 @@ export interface components {
             removed: number;
         };
         DocumentInput: {
+            /** @description Not `.` or `..`, which clients resolve away in a URL. */
             id: string;
             /** @description Required; rejected with 400 `INVALID_DOCUMENT` if empty after trimming. */
             title: string;
