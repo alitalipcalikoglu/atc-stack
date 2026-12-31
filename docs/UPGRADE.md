@@ -15,7 +15,7 @@ mechanics; this document only covers the upgrade sequence itself.
 
 ## Upgrading to 1.50
 
-Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 837 operations (one new: `POST /v1/chain/acknowledgements` of atc-audit), 193 tools. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
+Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 837 operations, 193 tools; the new operation is `POST /v1/chain/acknowledgements` of atc-audit. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
 
 **atc-scheduler: a target key goes to its own service only**
 - Every `TARGET_KEYS` entry now ends with where it may be sent: `name:secret@https://host[:port]`, more origins joined with `+`. **The service does not start with an entry without one.** `setup` rewrites the entries it issued and keeps your own when they have an origin; an entry of yours without one is dropped and named in the output, so **add the origin before the upgrade**.
