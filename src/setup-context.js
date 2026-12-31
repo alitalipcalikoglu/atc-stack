@@ -214,6 +214,22 @@ export class SetupContext {
   }
 
   /**
+   * The keys `holder` presents by name, `name:secret@origin`: one issued by each listed service and bound
+   * to its address, then the operator's own entries. An entry of the operator's without an origin cannot
+   * be used any more, and where it belongs is not known here: it is dropped and named.
+   * @param {string} holder @param {string[][]} issuers `[id, role?]` of each
+   */
+  targetKeys(holder, issuers) {
+    const issued = issuers.map(([id, role]) => `${id}:${this.issue(id, holder, role)}@${this.url(id)}`);
+    const own = (this.env(holder).get('TARGET_KEYS') ?? '').split(',').map((e) => e.trim()).filter((e) => e && !SERVICES.some((s) => e.startsWith(`${s.id}:`)));
+    const bound = own.filter((e) => /@https?:\/\//.test(e));
+    // The name only, and never of the template's placeholder.
+    const lost = own.filter((e) => !bound.includes(e) && !e.includes('REPLACE_WITH')).map((e) => /^[^:]*/.exec(e)?.[0]);
+    if (lost.length) this.log(`${holder}: .env: TARGET_KEYS entries without an origin dropped: ${lost.join(', ')}. Add each again as name:secret@https://host[:port]`);
+    return [...issued, ...bound].join(',');
+  }
+
+  /**
    * Outbound-call settings for services that call others: on a local stack, plain HTTP to loopback;
    * on a server the operator's values (or the secure template defaults) stay.
    * @param {string} id

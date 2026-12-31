@@ -113,7 +113,7 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.deepEqual([env('atc-search').CONTENT_URL, env('atc-search').CONTENT_API_KEY === keys('atc-content', 'CONTENT_API_KEYS')['atc-search']?.secret, keys('atc-notify', 'NOTIFY_API_KEYS')['atc-export-reader']?.role, env('atc-export').SOURCE_NOTIFY_API_KEY === keys('atc-notify', 'NOTIFY_API_KEYS')['atc-export-reader']?.secret], ['http://127.0.0.1:3013', true, 'admin', true]);
   assert.match(env('atc-status').ALERT_HOOK_SECRET, /^[0-9a-f]{64}$/);
   // The scheduler can call the services a job typically needs, each with the least role; export reads more sources.
-  const tk = Object.fromEntries(env('atc-scheduler').TARGET_KEYS.split(',').map((e) => e.split(':')));
+  const tk = Object.fromEntries(env('atc-scheduler').TARGET_KEYS.split(',').map((e) => /** @type {RegExpExecArray} */ (/^([^:]+):([^@]+)@/.exec(e)).slice(1)));
   assert.deepEqual([tk['atc-backup'], keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].role, keys('atc-queue', 'QUEUE_API_KEYS')['atc-scheduler'].role, keys('atc-payments', 'PAYMENTS_API_KEYS')['atc-scheduler'].role], [keys('atc-backup', 'BACKUP_API_KEYS')['atc-scheduler'].secret, 'write', 'write', 'write'], 'a scheduled backup run needs write since 1.34, not admin');
   assert.equal(keys('atc-export', 'EXPORT_API_KEYS')['atc-console'].role, 'admin', 'the console may export personal-data sources; the scheduler stays readwrite');
   assert.equal(keys('atc-export', 'EXPORT_API_KEYS')['atc-scheduler'].role, 'readwrite');
@@ -148,7 +148,8 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   // Cross-service holders.
   assert.equal(env('atc-auth').NOTIFY_API_KEY, keys('atc-notify', 'NOTIFY_API_KEYS')['atc-auth'].secret);
   assert.equal(env('atc-gateway').AUTH_API_KEY, keys('atc-auth', 'AUTH_API_KEYS')['atc-gateway'].secret);
-  assert.equal(env('atc-scheduler').TARGET_KEYS, `atc-flags:${keys('atc-flags', 'FLAGS_API_KEYS')['atc-scheduler'].secret},atc-notify:${keys('atc-notify', 'NOTIFY_API_KEYS')['atc-scheduler'].secret},atc-webhook-out:${keys('atc-webhook-out', 'WEBHOOK_API_KEYS')['atc-scheduler'].secret}${['atc-export', 'atc-queue', 'atc-backup', 'atc-status', 'atc-render', 'atc-payments'].map((id) => `,${id}:${keys(id, /** @type {Record<string, string>} */ ({ 'atc-export': 'EXPORT_API_KEYS', 'atc-queue': 'QUEUE_API_KEYS', 'atc-backup': 'BACKUP_API_KEYS', 'atc-status': 'STATUS_API_KEYS', 'atc-render': 'RENDER_API_KEYS', 'atc-payments': 'PAYMENTS_API_KEYS' })[id])['atc-scheduler'].secret}`).join('')}`);
+  assert.deepEqual(env('atc-scheduler').TARGET_KEYS.split(','), [['atc-flags', 'FLAGS'], ['atc-notify', 'NOTIFY'], ['atc-webhook-out', 'WEBHOOK'], ['atc-export', 'EXPORT'], ['atc-queue', 'QUEUE'], ['atc-backup', 'BACKUP'], ['atc-status', 'STATUS'], ['atc-render', 'RENDER'], ['atc-payments', 'PAYMENTS']]
+    .map(([id, prefix]) => `${id}:${keys(id, `${prefix}_API_KEYS`)['atc-scheduler'].secret}@http://127.0.0.1:${SERVICES.find((x) => x.id === id)?.port}`), 'each key is bound to its service');
   // Local URLs and lax outbound settings.
   assert.equal(env('atc-auth').NOTIFY_URL, 'http://127.0.0.1:3001');
   assert.equal(env('atc-auth').JWT_ISSUER, 'http://127.0.0.1:3000');

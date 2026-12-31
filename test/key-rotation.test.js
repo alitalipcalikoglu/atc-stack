@@ -35,7 +35,7 @@ async function install() {
     writeFileSync(path, fn(readFileSync(path, 'utf8')));
   };
   edit('atc-media', (t) => `# operator note: do not touch\n${t.replace(/^PUBLIC_BASE_URL=.*$/m, 'PUBLIC_BASE_URL=https://media.mysite.com').replace(/^(MEDIA_API_KEYS=.*)$/m, `$1,shop:${'5'.repeat(64)}:read@2027-01-31`)}`);
-  edit('atc-scheduler', (t) => t.replace(/^(TARGET_KEYS=.*)$/m, `$1,crm:${'7'.repeat(64)}`).replace(/\n$/, ''));
+  edit('atc-scheduler', (t) => t.replace(/^(TARGET_KEYS=.*)$/m, `$1,crm:${'7'.repeat(64)}@https://crm.example`).replace(/\n$/, ''));
   edit('atc-console', (t) => t.replace(/^COOKIE_SECURE=.*$/m, 'COOKIE_SECURE=true'));
   return { root, stackDir };
 }
@@ -86,7 +86,7 @@ test('rotating a key inside a composite value and the MCP files changes only tha
   await stackFor(i).rotateKey({ issuer: 'atc-queue', holder: 'atc-scheduler' });
   assert.deepEqual(changedVariables(before, snapshotFiles(i.root)), ['atc-queue/.env:QUEUE_API_KEYS', 'atc-scheduler/.env:TARGET_KEYS']);
   assert.ok(env(i.root, 'atc-scheduler').TARGET_KEYS.includes(`atc-queue:${secretOf(i.root, 'atc-queue', 'atc-scheduler')}`));
-  assert.ok(env(i.root, 'atc-scheduler').TARGET_KEYS.endsWith(`,crm:${'7'.repeat(64)}`), 'the operator\'s own target key stays');
+  assert.ok(env(i.root, 'atc-scheduler').TARGET_KEYS.endsWith(`,crm:${'7'.repeat(64)}@https://crm.example`), 'the operator\'s own target key stays');
 
   before = snapshotFiles(i.root);
   await stackFor(i).rotateKey({ issuer: 'atc-queue', holder: 'atc-mcp' });

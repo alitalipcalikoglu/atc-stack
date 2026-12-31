@@ -156,6 +156,6 @@ export class KeyRotation {
     if (value.includes(k.secret)) return value;
     if (computed === k.secret) return STACK_SECRET.test(value) ? k.secret : value;
     // A named entry in a composite value (the scheduler's TARGET_KEYS) holding an older secret.
-    return value.replace(new RegExp(`(^|,)(\\s*${issuer}:)[0-9a-f]{64}(?=\\s*(,|$))`), (_, sep, name) => `${sep}${name}${k.secret}`);
+    return value.replace(new RegExp(`(^|,)(\\s*${issuer}:)[0-9a-f]{64}(?=\\s*(,|@|$))`), (_, sep, name) => `${sep}${name}${k.secret}`);
   }
 }
