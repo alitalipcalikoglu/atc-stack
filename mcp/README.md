@@ -531,8 +531,9 @@ naming the failing field. Confirmed directly against a running server, not assum
 
 ## Output shape
 
-Every successful tool result: `{ content: [{type:'text', text: <short summary>}], structuredContent:
-{ status, data, requestId? } }`. `data` is the real, typed response body. `requestId` is the
+Every successful tool result: `{ content: [{type:'text', text: <short summary>}, {type:'text', text:
+<structuredContent as JSON>}], structuredContent: { status, data, requestId? } }`; the JSON text is for
+clients that give the model only `content`. `data` is the real, typed response body. `requestId` is the
 service's own `X-Request-Id` when present (safe, useful for correlating with that service's logs);
 no other header is ever included — everything else on this platform is either routine or
 documented as internal-only propagation in `atc-stack/docs/OBSERVABILITY.md`.

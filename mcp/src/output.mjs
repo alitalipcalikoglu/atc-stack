@@ -1,5 +1,6 @@
 // The one success-result builder every tool uses, so output shape stays consistent across tools:
-// a short, model-readable text summary plus the real, structured data -- never a raw HTTP response
+// a short, model-readable text summary, the data as JSON text (a client may hand its model only the
+// text), plus the same data in structured form -- never a raw HTTP response
 // object dump, never the full header set (only the few that are genuinely useful and safe: a
 // request/trace id when present; nothing else, since every other header on this platform is either
 // routine plumbing or explicitly documented as internal-only, per the Phase 0 audit's tracing
@@ -14,8 +15,6 @@
  */
 export function toolResult({ status, data, summary, requestId = null }) {
   const text = summary ?? `status ${status}`;
-  return {
-    content: [{ type: 'text', text }],
-    structuredContent: { status, data, ...(requestId ? { requestId } : {}) },
-  };
+  const structuredContent = { status, data, ...(requestId ? { requestId } : {}) };
+  return { content: [{ type: 'text', text }, { type: 'text', text: JSON.stringify(structuredContent) }], structuredContent };
 }

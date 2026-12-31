@@ -2,6 +2,7 @@
 // a tool just by being there -- only src/tools/index.mjs's explicit array does that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { toolResult } from '../src/output.mjs';
 import { TOOLS } from '../src/tools/index.mjs';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -168,4 +169,11 @@ test('the server registers only what the keys can call: read-only mode lists no 
   const readOnly = await names({ STACK_MCP_READ_ONLY: 'true' });
   assert.ok(readOnly.includes('atc-stack.status') && readOnly.includes('atc-flags.flags.list'));
   for (const gone of ['atc-flags.flags.create', 'atc-notify.messages.create', 'atc-notify.outbox.listDead', 'atc-media.files.list', 'atc-ratelimit.check']) assert.ok(!readOnly.includes(gone), `${gone} cannot be called with read-only keys`);
+});
+
+test('a tool result carries its data as text too, for clients that hand the model only the text', () => {
+  const r = toolResult({ status: 200, data: { items: [{ id: 'a' }] }, requestId: 'req_1' });
+  assert.equal(r.content[0].text, 'status 200');
+  assert.deepEqual(JSON.parse(r.content[1].text), r.structuredContent);
+  assert.deepEqual(r.structuredContent, { status: 200, data: { items: [{ id: 'a' }] }, requestId: 'req_1' });
 });
