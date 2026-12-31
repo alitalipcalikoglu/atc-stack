@@ -38,7 +38,7 @@ export class Credentials {
   };
 
   /** Lists of names that get more rights by being on them. */
-  static NAMES = ['ACTOR_KEYS', 'ADMIN_KEYS', 'CONTENT_PUBLIC_NAMESPACES'];
+  static NAMES = ['ACTOR_KEYS', 'ADMIN_KEYS', 'CONTENT_PUBLIC_NAMESPACES', 'READ_ALL_KEYS'];
   /** Limits by key holder. */
   static LIMITS = ['KEY_DAILY_LIMIT', 'KEY_MAX_UPLOAD_BYTES', 'KEY_QUOTA_BYTES'];
   /** Variables merged entry by entry; an entry starts with its name. */

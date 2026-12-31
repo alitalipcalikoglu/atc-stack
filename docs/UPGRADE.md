@@ -17,13 +17,14 @@ mechanics; this document only covers the upgrade sequence itself.
 
 Fixes the findings of the 2026-12-31 review in storage, search, output, notification, backup, status and the stack tool. 838 operations, 193 tools, as in 1.50. Databases migrated forward on start: atc-media 9, atc-notify 10, atc-export 10, atc-status 6. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
 
-**Run `setup` once** (`stack upgrade` does): it issues a new read key `atc-export-reader` on atc-media, adds it to `ADMIN_KEYS` there and gives it to atc-export as `SOURCE_MEDIA_API_KEY`, and it writes `BACKUP_TREE_EXCLUDE` for atc-backup. On a split deployment make these three changes by hand; without the first, exports of media files keep listing only the export service's own files.
+**Run `setup` once** (`stack upgrade` does): it issues a new read key `atc-export-reader` on atc-media and gives it to atc-export as `SOURCE_MEDIA_API_KEY`, sets `ADMIN_KEYS=atc-console` and `READ_ALL_KEYS=atc-notify,atc-export-reader` there, and writes `BACKUP_TREE_EXCLUDE` for atc-backup. On a split deployment make these changes by hand, or atc-media does not start (below).
 
 **atc-export**
-- **Breaking:** `GET /v1/exports/:id/download` and `POST /v1/exports/:id/retry` of an export from a personal-data source answer `403 FORBIDDEN` to a key below `admin`. Creating one already needed it.
+- **Breaking:** `GET /v1/exports/:id/download` and `POST /v1/exports/:id/retry` of an export from a personal-data source answer `403 FORBIDDEN` to a key below `admin`. Creating one already needed it. Media files are such a source now, because their names can hold personal data and the export lists every key's files.
 - New metric `export_file_deletions_pending`: files of deleted jobs that atc-media has not removed yet; they are retried.
 
 **atc-media**
+- **Breaking:** `ADMIN_KEYS` no longer turns a `read` key into an admin; atc-media refuses to start when it lists one. The new `READ_ALL_KEYS` lets a `read` key read every key's files without changing any. Before, the key of atc-notify, issued as `read`, could change and delete every file.
 - Uploads that run at the same time share the quota and the free disk from their first byte, so a burst that used to slip through now gets `QUOTA_EXCEEDED` or `STORAGE_FULL`.
 - Animated WebP keeps its frames, and all of them count toward `MAX_IMAGE_PIXELS`.
 - Cached variants have a versioned name and `ETag`: they are made again on first use after the upgrade.
