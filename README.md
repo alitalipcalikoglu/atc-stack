@@ -271,7 +271,7 @@ Active/passive with a warm standby; never two writers on one database. Pieces:
    3. `node bin/stack.js status` must show every service `ok`; the gateway moves traffic by itself once `/health` passes.
    4. Rebuild the old primary as the new standby before switching back; never start both.
 
-Directory sources (local media files, key folders) ship as `tar.gz` trees and are unpacked by hand, or kept on shared storage (S3 for atc-media). Writes after the last snapshot are lost on promotion.
+Directory sources (local media files, key folders) ship as `tar.gz` trees and are unpacked by hand, or kept on shared storage (a network file system both hosts can mount; atc-media stores files on a local path only). Writes after the last snapshot are lost on promotion.
 
 ## Load test
 

@@ -90,10 +90,23 @@ groups:
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.job }} cannot deliver audit events to atc-audit" }
       - alert: AtcEventPublishBacklog
-        expr: events_publish_pending > 500
+        # The publisher's queue holds 500 events and then drops the oldest, so it never stands above that.
+        expr: events_publish_pending > 250
         for: 10m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.job }} cannot deliver events to atc-webhook-out" }
+      - alert: AtcEventsLost
+        expr: increase(events_publish_total{result=~"dropped|failed"}[1h]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }} gave up on events ({{ $labels.result }}): atc-webhook-out was down or refused them" }
+      - alert: AtcRenderAnnouncementsLost
+        expr: increase(render_completion_events_total{result="failed"}[1h]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "atc-render could not announce finished jobs to atc-webhook-out or the completion webhook" }
+      - alert: AtcEventOutboxDead
+        expr: media_outbox{state="dead"} > 0 or notify_outbox{state="dead"} > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }} gave up on events; fix the cause and requeue them (GET /v1/outbox/dead)" }
       - alert: AtcAuthMailBacklog
         expr: auth_mail_pending > 10 and delta(auth_mail_pending[15m]) > 0
         for: 15m

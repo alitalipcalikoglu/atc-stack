@@ -13,6 +13,46 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.51
+
+Fixes the findings of the 2026-12-31 review in storage, search, output, notification, backup, status and the stack tool. 838 operations, 193 tools, as in 1.50. Databases migrated forward on start: atc-media 9, atc-notify 10, atc-export 10, atc-status 6. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
+
+**Run `setup` once** (`stack upgrade` does): it issues a new read key `atc-export-reader` on atc-media, adds it to `ADMIN_KEYS` there and gives it to atc-export as `SOURCE_MEDIA_API_KEY`, and it writes `BACKUP_TREE_EXCLUDE` for atc-backup. On a split deployment make these three changes by hand; without the first, exports of media files keep listing only the export service's own files.
+
+**atc-export**
+- **Breaking:** `GET /v1/exports/:id/download` and `POST /v1/exports/:id/retry` of an export from a personal-data source answer `403 FORBIDDEN` to a key below `admin`. Creating one already needed it.
+- New metric `export_file_deletions_pending`: files of deleted jobs that atc-media has not removed yet; they are retried.
+
+**atc-media**
+- Uploads that run at the same time share the quota and the free disk from their first byte, so a burst that used to slip through now gets `QUOTA_EXCEEDED` or `STORAGE_FULL`.
+- Animated WebP keeps its frames, and all of them count toward `MAX_IMAGE_PIXELS`.
+- Cached variants have a versioned name and `ETag`: they are made again on first use after the upgrade.
+
+**atc-search, atc-content**
+- **Breaking:** a key limited to some indexes or namespaces gets `403` on `GET /metrics`. Give the scraper a key without a limit.
+- Search suggestions need every word to match, in any order.
+
+**atc-notify**
+- `optOut` in a suppression says the recipient asked not to be mailed. When a bounce lies on top of an opt-out, the first `DELETE` removes the bounce and the opt-out shows again; a second one removes it.
+- Each recipient of a bounce report counts, so one report may suppress several addresses.
+
+**atc-backup**
+- The answer of a restore has `damagedCopy`: where the unreadable live database was put, when there was one. `safetyBackupId` is `null` then.
+- New `BACKUP_TREE_EXCLUDE` (`id=name|name`, comma-separated): folders and files left out of a tree.
+
+**atc-status**
+- Changed times of a maintenance window that is already running apply to that occurrence only. Times changed before it starts still move the series.
+- An operational alert is keyed by the event's `subject` when it has one. atc-payments sends it for disputes and orphaned intents, and `evidenceDueBy` at the top of `ops.payments.dispute_due`.
+
+**atc-geo, atc-shortlink, atc-render**
+- Normalized phone numbers of countries with a trunk prefix other than 0, or none, can differ from what 1.50 returned.
+- Password posts count only for links that have a password, and every post to a short code counts toward `REDIRECT_RATE_LIMIT_MAX` of its address (`429`).
+- A PNG whose data unpacks to more than its header needs fails the render with the image error.
+
+**MCP and monitoring**
+- A tool result has a second text block with the data as JSON.
+- New alert rules `AtcEventsLost`, `AtcEventOutboxDead` and `AtcRenderAnnouncementsLost`; `AtcEventPublishBacklog` fires at 250 (it could not fire at 500). Copy [prometheus/alerts.yml](prometheus/alerts.yml) again.
+
 ## Upgrading to 1.50
 
 Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 838 operations, 193 tools; the new operations are `POST /v1/chain/acknowledgements` of atc-audit and its console counterpart. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
