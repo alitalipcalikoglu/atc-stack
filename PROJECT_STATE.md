@@ -108,7 +108,7 @@ One full-stack SvelteKit 3 application on adapter-node 6 (Node 22.17+): one Node
 filesystem router, SSR pages and filesystem API/operational endpoints. Root `server.mjs` wraps the
 adapter handler with HTTP/HTTPS, IPC readiness and graceful shutdown. `src/hooks.server.ts` owns the
 request, security and session lifecycle; the process-scoped runtime owns SQLite, maintenance,
-clients, documentation and audit forwarding. All 345 API operations (274 `+server` endpoints) and 67 pages live in
+clients, documentation and audit forwarding. All 346 API operations (274 `+server` endpoints) and 67 pages live in
 `src/routes/`. The service worker caches only its own static assets and owns only its own
 `atc-console-static-` caches; SvelteKit version polling is off. CSRF is the required
 `X-Console-Request` header on every API mutation (login/TOTP: JSON only); SvelteKit's origin check
