@@ -127,10 +127,12 @@ test('setup wires every service: secrets, keys, URLs, console files; second run 
   assert.equal(keys('atc-search', 'SEARCH_API_KEYS')['atc-console'].role, 'admin', 'optimize and integrity are admin routes');
   assert.deepEqual([ex.EXPORT_API_KEYS.includes('atc-console:'), ex.MEDIA_API_KEY, ex.NOTIFY_API_KEY, ex.SOURCE_AUDIT_API_KEY, auditKeys['atc-export-reader'].role, auditKeys['atc-export'].role, keys('atc-auth', 'AUTH_API_KEYS')['atc-export'].role, keys('atc-flags', 'FLAGS_API_KEYS')['atc-export'].role, keys('atc-content', 'CONTENT_API_KEYS')['atc-export'].role, ex.SOURCE_SHORTLINK_URL.endsWith(':3006')],
     [true, keys('atc-media', 'MEDIA_API_KEYS')['atc-export'].secret, keys('atc-notify', 'NOTIFY_API_KEYS')['atc-export'].secret, auditKeys['atc-export-reader'].secret, 'read', 'write', 'read', 'read', 'read', true], 'export reads every source with read keys and writes files to media');
+  assert.deepEqual([ex.SOURCE_MEDIA_API_KEY, keys('atc-media', 'MEDIA_API_KEYS')['atc-export-reader'].role], [keys('atc-media', 'MEDIA_API_KEYS')['atc-export-reader'].secret, 'read'], 'the media source sees every file through a key that cannot change them');
+  assert.equal(env('atc-backup').BACKUP_TREE_EXCLUDE, 'atc-media-files=tmp|uploads|trash');
   assert.equal(env('atc-console').EXPORT_API_KEY, keys('atc-export', 'EXPORT_API_KEYS')['atc-console'].secret);
   assert.deepEqual(env('atc-media').ALLOWED_TYPES.split(','), ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'application/pdf', 'text/csv', 'application/x-ndjson', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.sqlite3', 'application/gzip', 'application/vnd.atc-backup'], 'media accepts export files and database backups');
   assert.deepEqual(['atc-content', 'atc-export', 'atc-render', 'atc-flags'].map((id) => env(id).ACTOR_KEYS), ['atc-console', 'atc-console', 'atc-console', 'atc-console'], 'records name the signed-in admin');
-  assert.deepEqual([env('atc-media').ADMIN_KEYS, env('atc-media').KEY_MAX_UPLOAD_BYTES], ['atc-console,atc-notify', 'atc-backup:1073741824,atc-export:268435456'], 'the console sees every media file, notify reads every caller\'s attachments; backups and exports may upload large files');
+  assert.deepEqual([env('atc-media').ADMIN_KEYS, env('atc-media').KEY_MAX_UPLOAD_BYTES], ['atc-console,atc-notify,atc-export-reader', 'atc-backup:1073741824,atc-export:268435456'], 'the console sees every media file, notify reads every caller\'s attachments; backups and exports may upload large files');
   assert.match(env('atc-queue').PUSH_SECRETS_KEY, /^[0-9a-f]{64}$/, 'queue push delivery is on');
   assert.deepEqual([env('atc-queue').PUSH_ALLOW_HTTP, env('atc-queue').PUSH_ALLOW_PRIVATE], ['false', 'false'], 'no private push targets in the local stack');
   assert.equal(env('atc-status').STATUS_PUBLIC_URL, 'http://127.0.0.1:3000', 'subscriber mails link the public status page, which the gateway serves under /status');
@@ -267,7 +269,7 @@ test('server mode keeps secure defaults and operator URLs', async () => {
   assert.equal(ctx.env('atc-media').get('PUBLIC_BASE_URL'), 'https://media.mysite.com');
   assert.equal(ctx.env('atc-media').get('SIGNING_SECRET'), 'a'.repeat(64));
   assert.equal(ctx.env('atc-media').get('CORS_ORIGINS'), 'https://mysite.com');
-  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-notify:[0-9a-f]{64}:read,atc-export:[0-9a-f]{64},atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64}:readwrite:enduser,atc-console:[0-9a-f]{64}$`));
+  assert.match(ctx.env('atc-media').get('MEDIA_API_KEYS') ?? '', new RegExp(`^shop:${'s'.repeat(64)},atc-notify:[0-9a-f]{64}:read,atc-export:[0-9a-f]{64},atc-export-reader:[0-9a-f]{64}:read,atc-render:[0-9a-f]{64},atc-backup:[0-9a-f]{64},atc-gateway:[0-9a-f]{64}:readwrite:enduser,atc-console:[0-9a-f]{64}$`));
   assert.equal(ctx.env('atc-scheduler').get('TARGET_ALLOW_PRIVATE'), 'false');
   assert.equal(ctx.env('atc-console').get('COOKIE_SECURE'), 'true');
   assert.equal(ctx.env('atc-auth').get('NOTIFY_URL'), 'http://10.0.0.5:3001');

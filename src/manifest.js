@@ -119,7 +119,7 @@ export const SERVICES = [
       // Database backups (atc-backup) are far larger than the default upload limit.
       KEY_MAX_UPLOAD_BYTES: 'atc-backup:1073741824,atc-export:268435456',
       KEY_QUOTA_BYTES: endUserQuota(c),
-      ADMIN_KEYS: 'atc-console,atc-notify', // the console browses every key's files and the virus quarantine; notify (a read key) fetches any caller's attachments
+      ADMIN_KEYS: 'atc-console,atc-notify,atc-export-reader', // the console browses every key's files and the virus quarantine; notify and the export reader (read keys) see any caller's files
       CLAMD_HOST: c.keep('atc-media', 'CLAMD_HOST', ''),
       ALLOWED_TYPES: withDataTypes(c.keep('atc-media', 'ALLOWED_TYPES', 'image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf')),
     }),
@@ -209,7 +209,7 @@ export const SERVICES = [
       SOURCE_AUTH_URL: c.url('atc-auth'), SOURCE_AUTH_API_KEY: c.issue('atc-auth', 'atc-export', 'read'),
       SOURCE_SHORTLINK_URL: c.url('atc-shortlink'), SOURCE_SHORTLINK_API_KEY: c.issue('atc-shortlink', 'atc-export', 'read'),
       SOURCE_FLAGS_URL: c.url('atc-flags'), SOURCE_FLAGS_API_KEY: c.issue('atc-flags', 'atc-export', 'read'),
-      SOURCE_MEDIA_URL: c.url('atc-media'), SOURCE_MEDIA_API_KEY: c.issue('atc-media', 'atc-export'),
+      SOURCE_MEDIA_URL: c.url('atc-media'), SOURCE_MEDIA_API_KEY: c.issue('atc-media', 'atc-export-reader', 'read'), // listed in media's ADMIN_KEYS: every key's files, not only the exports
       SOURCE_CONTENT_URL: c.url('atc-content'), SOURCE_CONTENT_API_KEY: c.issue('atc-content', 'atc-export', 'read'),
       SOURCE_PAYMENTS_URL: c.url('atc-payments'), SOURCE_PAYMENTS_API_KEY: c.issue('atc-payments', 'atc-export', 'read'),
       SOURCE_STATUS_URL: c.url('atc-status'), SOURCE_STATUS_API_KEY: c.issue('atc-status', 'atc-export', 'read'),
@@ -243,6 +243,7 @@ export const SERVICES = [
       ...auditEnv(c, 'atc-backup'), ...eventsEnv(c, 'atc-backup'),
       BACKUP_SOURCES: Object.entries(DATA_FILES).map(([id, file]) => `${id}=../${id}/data/${file}`).join(','),
       BACKUP_TREES: Object.entries(BACKUP_TREES).map(([id, path]) => `${id}=../${path}`).join(','),
+      BACKUP_TREE_EXCLUDE: 'atc-media-files=tmp|uploads|trash', // unfinished uploads and files on their way out
       // Operator-owned key ring (`id:64hex,...`) to encrypt backups at rest; keep the keys outside this host's backup volume.
       BACKUP_KEYS: c.keep('atc-backup', 'BACKUP_KEYS', ''),
       BACKUP_ACTIVE_KEY: c.keep('atc-backup', 'BACKUP_ACTIVE_KEY', ''),

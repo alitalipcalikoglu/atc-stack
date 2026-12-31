@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeF
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { freePort, randomSecret, ServiceProcess, stopAll } from './harness.js';
 import { Stack } from '../../src/stack.js';
@@ -127,4 +127,20 @@ test('manual maintenance trigger, run against a real live media process: soft-de
   const readyRes = await fetch(`http://127.0.0.1:${port}/ready`);
   assert.equal(readyRes.status, 200);
   await readyRes.body?.cancel();
+});
+
+test('manual maintenance keeps quarantined uploads for the QUARANTINE_DAYS of the service', { skip }, async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'media-quarantine-'));
+  scratchDirs.push(scratch);
+  const serviceDir = mediaFixture(scratch, { DB_PATH: './data/media.db', DATA_DIR: './data/files', PUBLIC_BASE_URL: 'http://127.0.0.1:1', ALLOW_INSECURE_URLS: 'true', SIGNING_SECRET: randomSecret(32), MEDIA_API_KEYS: `harness:${randomSecret()}`, QUARANTINE_DAYS: '365' });
+  const load = (/** @type {string} */ rel) => import(pathToFileURL(join(serviceDir, rel)).href);
+  const [{ Database }, { LocalStorage }] = [await load('src/db.js'), await load('src/storage/local-storage.js')];
+  await new LocalStorage(join(serviceDir, 'data', 'files')).prepare();
+  const db = new Database(join(serviceDir, 'data', 'media.db'));
+  const columns = /** @type {{ name: string, notnull: number, dflt_value: unknown, type: string }[]} */ (db.prepare('PRAGMA table_info(quarantine)').all());
+  const values = Object.fromEntries(columns.filter((c) => c.notnull && c.dflt_value === null).map((c) => [c.name, c.type === 'INTEGER' ? 1 : 'x']));
+  Object.assign(values, { id: `qua_${'0'.repeat(24)}`, created_at: Date.now() - 60 * 86_400_000 });
+  db.prepare(`INSERT INTO quarantine (${Object.keys(values).join(', ')}) VALUES (${Object.keys(values).map(() => '?').join(', ')})`).run(...Object.values(values));
+  db.close();
+  assert.equal(/** @type {any} */ (await new Stack({ root: scratch }).maintenance('atc-media')).quarantine, 0);
 });

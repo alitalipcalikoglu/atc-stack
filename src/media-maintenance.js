@@ -58,13 +58,7 @@ export async function runMaintenance(root, serviceId) {
       images: new ImageProcessor({ maxPixels: config.maxImagePixels, quality: config.variantQuality }),
       signer: new UrlSigner(config.signingSecret, config.signingSecretPrevious),
       log: console,
-      options: {
-        publicBaseUrl: config.publicBaseUrl, maxUploadBytes: config.maxUploadBytes, allowedTypes: config.allowedTypes, variants: config.variants,
-        stripImageMetadata: config.stripImageMetadata, signedUrlTtlSec: config.signedUrlTtlSec, uploadTicketTtlSec: config.uploadTicketTtlSec,
-        deleteGraceMs: config.deleteGraceDays * 86_400_000,
-        maxConcurrentVariants: config.maxConcurrentVariants, variantWaitTimeoutMs: config.variantWaitTimeoutMs,
-        trashGraceMs: config.trashGraceMs, trashMaxEntries: config.trashMaxEntries,
-      },
+      options: MediaService.optionsOf(config),
     });
     return await new Maintenance({ service, log: console }).run('manual');
   } finally {
