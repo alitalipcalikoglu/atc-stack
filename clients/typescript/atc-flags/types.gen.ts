@@ -632,11 +632,11 @@ export interface components {
             seq: number;
             /** @description The flag key, or `segment:<key>` for segment actions. */
             key: string;
-            /** @description null for flag-level and segment actions; an environment name for env.update/env.copy and change.* rows. */
+            /** @description null for flag-level and segment actions; an environment name for env.* and change.* rows. `env.create`: the first state in an environment added to `FLAGS_ENVIRONMENTS` later. */
             env: string | null;
             /** @enum {string} */
-            action: "flag.create" | "flag.update" | "flag.delete" | "env.update" | "env.copy" | "change.requested" | "change.rejected" | "change.expired" | "segment.create" | "segment.update" | "segment.delete";
-            /** @description The API key id that made the change, or `<key>/<person>` for a signed console actor. */
+            action: "flag.create" | "flag.update" | "flag.delete" | "env.create" | "env.update" | "env.copy" | "change.requested" | "change.rejected" | "change.expired" | "segment.create" | "segment.update" | "segment.delete";
+            /** @description The API key id that made the change, `<key>/<person>` for a signed console actor, or `system`. */
             actor: string;
             /** @description Prior state snapshot, or null when there was none (e.g. flag.create). */
             before: unknown;

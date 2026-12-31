@@ -308,7 +308,8 @@ export interface paths {
          *     With an `Idempotency-Key` header, a repeat publish from the same API key (`source`) and the
          *     same key returns the **original** event (for as long as the event is kept, with
          *     `Idempotent-Replayed: true`) and queues nothing new: `duplicate: true` and HTTP `200`
-         *     instead of `202`. `deliveries` in the response is always an integer **count** of the
+         *     instead of `202`. The same key with another `type` or other `data` is `409 IDEMPOTENCY_MISMATCH`.
+         *     `deliveries` in the response is always an integer **count** of the
          *     deliveries created (or, for a duplicate, already existing) for this event — never an array
          *     of delivery objects.
          */
@@ -1571,6 +1572,15 @@ export interface operations {
              *     not `publish`, `write` or `readwrite`).
              */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `IDEMPOTENCY_MISMATCH`: this `Idempotency-Key` was used for an event with another `type` or other `data`. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -366,7 +366,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_SCHEDULE`, `INVALID_TARGET`, `UNKNOWN_TARGET_KEY` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `JOB_NOT_FOUND`, `RUN_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_POLICY`, `INVALID_PAUSE` (400); `JOB_EXISTS`, `RUN_ACTIVE`, `RUN_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BODY_TOO_LARGE` (413); `RATE_LIMITED` (429). */
+                /** @description Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_SCHEDULE`, `INVALID_TARGET`, `UNKNOWN_TARGET_KEY`, `TARGET_KEY_MISMATCH` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `JOB_NOT_FOUND`, `RUN_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `INVALID_POLICY`, `INVALID_PAUSE` (400); `JOB_EXISTS`, `RUN_ACTIVE`, `RUN_NOT_CANCELLABLE`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `BODY_TOO_LARGE` (413); `RATE_LIMITED` (429). */
                 code: string;
                 message: string;
                 /** @description Present only for `VALIDATION_FAILED` (array of Ajv findings); otherwise absent. */
@@ -469,7 +469,7 @@ export interface components {
             enabled?: boolean;
             schedule: components["schemas"]["Schedule"];
             target: components["schemas"]["Target"];
-            /** @description Name of a configured `TARGET_KEYS` entry whose bearer token is sent with the outbound call. Must name a configured key, else `400 UNKNOWN_TARGET_KEY`. */
+            /** @description Name of a configured `TARGET_KEYS` entry whose bearer token is sent with the outbound call. Must name a configured key, else `400 UNKNOWN_TARGET_KEY`, and the target must be one of its origins, else `400 TARGET_KEY_MISMATCH`. */
             targetKey?: string | null;
             /** @description Defaults to the server's `DEFAULT_TIMEOUT_MS`. Must be between 1000 and the server's `MAX_TIMEOUT_MS`, else `INVALID_TARGET`. Bounds the whole attempt, the target's address lookup included. */
             timeoutMs?: number;
@@ -762,7 +762,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET`, `INVALID_POLICY` or `UNKNOWN_TARGET_KEY`; on a list, `INVALID_CURSOR` for a `cursor` the list did not issue. See each schema's description for exactly which rule produced which code. */
+        /** @description Either a body/query that fails JSON Schema validation (`VALIDATION_FAILED`) or one that passes schema validation but fails a domain rule — `INVALID_SCHEDULE`, `INVALID_TARGET`, `INVALID_POLICY`, `UNKNOWN_TARGET_KEY` or `TARGET_KEY_MISMATCH`; on a list, `INVALID_CURSOR` for a `cursor` the list did not issue. See each schema's description for exactly which rule produced which code. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;

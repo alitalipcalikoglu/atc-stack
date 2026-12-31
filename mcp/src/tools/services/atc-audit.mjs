@@ -62,7 +62,7 @@ export const TOOLS = [
   operationTool({
     service: "atc-audit",
     operation: "atc-audit.chain.verify",
-    description: "Recompute and verify the hash chain over a sequence range. Defaults to the whole stored range when `fromSeq`/`toSeq` are omitted. When this instance has anchoring configured, every anchor whose `seq` falls in range is also checked against the recomputed hash and its Ed25519 signature; anchor problems are reported in `anchors` and also fail `ok`. Read-only.",
+    description: "Recompute and verify the hash chain over a sequence range. Defaults to the whole stored range when `fromSeq`/`toSeq` are omitted. When this instance has anchoring configured, every anchor whose `seq` falls in range is also checked against the recomputed hash and its Ed25519 signature; anchor problems are reported in `anchors` and also fail `ok`. Events accepted although a plain read of them does not give their hash are listed in `exceptions`, every time. Read-only.",
     input: {
       fromSeq: z.string().regex(new RegExp("^[1-9][0-9]{0,15}$", 'u')).describe("Defaults to the smallest stored `seq`.").optional(),
       toSeq: z.string().regex(new RegExp("^[1-9][0-9]{0,15}$", 'u')).describe("Defaults to the current chain head's `seq`.").optional(),

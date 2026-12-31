@@ -192,21 +192,24 @@ export class Credentials {
     for (const reader of [this.saved, this.live]) for (const s of SERVICES) {
       for (const [name, value] of Object.entries(this.#env(reader, s.id) ?? {})) {
         if (!Credentials.is(name, value)) continue;
-        for (const part of [value, ...value.split(/[,:@/|\s]+/)]) if (part.length >= 8) secrets.add(part);
+        // Where a target key may go is no secret, and a host name taken for one would be cut out of every message.
+        for (const part of [value, ...(name === 'TARGET_KEYS' ? value.replace(/@https?:\/\/[^,]*/g, '') : value).split(/[,:@/|\s]+/)]) if (part.length >= 8) secrets.add(part);
       }
     }
     return [...secrets].sort((a, b) => b.length - a.length).reduce((t, x) => t.replaceAll(x, '[redacted]'), text);
   }
 
   /**
-   * Whether anchors signed with an older key verify with the previous public key configured now.
+   * Whether anchors signed with an older key verify with one of the previous public keys configured now;
+   * the file holds one PEM block per rotation, as atc-audit reads it.
    * @param {string} privatePem @param {string|null} previousPublicPem
    */
   static fitsAnchors(privatePem, previousPublicPem) {
     if (!previousPublicPem) return false;
     const der = (/** @type {string} */ pem) => createPublicKey(pem).export({ type: 'spki', format: 'der' });
     try {
-      return der(privatePem).equals(der(previousPublicPem));
+      const own = der(privatePem);
+      return (previousPublicPem.match(/-----BEGIN PUBLIC KEY-----[^-]+-----END PUBLIC KEY-----/g) ?? []).some((pem) => own.equals(der(pem)));
     } catch {
       return false;
     }

@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-audit's openapi.yaml (19 total).
+ * One operationId-keyed method per operation in atc-audit's openapi.yaml (20 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -42,6 +42,7 @@ export function createClient(config: ClientConfig) {
     "atc-audit.anchorKey.get": (init: FetchOptions<operations["atc-audit.anchorKey.get"]>) => client.GET("/.well-known/audit-anchor-key", init),
     "atc-audit.anchors.getLatest": (init: FetchOptions<operations["atc-audit.anchors.getLatest"]>) => client.GET("/v1/chain/anchors/latest", init),
     "atc-audit.anchors.list": (init: FetchOptions<operations["atc-audit.anchors.list"]>) => client.GET("/v1/chain/anchors", init),
+    "atc-audit.chain.acknowledge": (init: FetchOptions<operations["atc-audit.chain.acknowledge"]>) => client.POST("/v1/chain/acknowledgements", init),
     "atc-audit.chain.getHead": (init: FetchOptions<operations["atc-audit.chain.getHead"]>) => client.GET("/v1/chain/head", init),
     "atc-audit.chain.verify": (init: FetchOptions<operations["atc-audit.chain.verify"]>) => client.GET("/v1/chain/verify", init),
     "atc-audit.events.create": (init: FetchOptions<operations["atc-audit.events.create"]>) => client.POST("/v1/events", init),

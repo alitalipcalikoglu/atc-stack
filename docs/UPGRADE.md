@@ -13,6 +13,51 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.50
+
+Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 837 operations (one new: `POST /v1/chain/acknowledgements` of atc-audit), 193 tools. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
+
+**atc-scheduler: a target key goes to its own service only**
+- Every `TARGET_KEYS` entry now ends with where it may be sent: `name:secret@https://host[:port]`, more origins joined with `+`. **The service does not start with an entry without one.** `setup` rewrites the entries it issued and keeps your own when they have an origin; an entry of yours without one is dropped and named in the output, so **add the origin before the upgrade**.
+- Scheme, host and port are compared exactly. **A job that uses a key with another address of the same service (`localhost` instead of `127.0.0.1`) fails** with `target key "…" may not be sent to …`; change the job's target or the entry. Saving such a job answers `400 TARGET_KEY_MISMATCH`.
+- In a cron expression, a day field that starts with `*` and has a step (`*/2`) has to match together with the other day field, as in Vixie cron. Before, either one was enough: `0 12 */2 * mon` ran on every odd day and every Monday, now on odd days that are Mondays.
+- `jitterSec` delays a firing by at most half the way to the next occurrence, so no occurrence is lost.
+
+**atc-gateway**
+- Per-client limits count an IPv6 client by its /64. Overrides in atc-ratelimit for single IPv6 addresses must be set for `ip:<prefix>::/64`.
+- New `CLIENT_IDLE_TIMEOUT_MS` (120000): how long a client may take nothing of an answer. `BODY_IDLE_TIMEOUT_MS` now measures the upstream only.
+- An upstream that breaks off in the middle of a body counts as a failure for the circuit breaker and is logged as `502`.
+
+**atc-webhook-out**
+- An `Idempotency-Key` used again with another type or other data is refused with `409 IDEMPOTENCY_MISMATCH`; before, the second event was dropped without a word. The services of the stack use a random key per event, so a restored database no longer repeats keys.
+
+**atc-queue**
+- Queues whose dead-letter queues form a ring are refused. **A ring stored earlier is not taken apart**: change one `deadLetterQueue` by hand.
+- An expired message is kept as dead in its own queue when the dead-letter queue is full; before, it was deleted.
+
+**atc-payments**
+- `payment_intent.*` events older than the state already applied are `ignored`. Before, a late `processing` could take a failed payment out of `pending`.
+- `payment.failed` is sent once per failed attempt, also when two fail with the same message.
+
+**atc-audit**
+- A NUL or half a surrogate pair in a text field is refused with `400 INVALID_EVENT`. The services of the stack replace them before sending.
+- Such text in events of older versions made `GET /v1/chain/verify` report a broken chain. Where the event's own hash proves the original text, the event now stands and is listed under `exceptions`. What nothing can prove, an administrator can accept with `POST /v1/chain/acknowledgements`; this needs `ANCHOR_PRIVATE_KEY_PATH`.
+- `previous` in `/.well-known/audit-anchor-key` is an array. The file at `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` may hold several PEM blocks, one per rotated-out key.
+
+**atc-auth**
+- Refresh tokens are up to 128 characters long (they were 43). **Check columns and cookies that hold them.** Sessions stay open through the upgrade.
+- Any earlier refresh token of a session is recognised as a replay and ends the session; before, only the one just replaced. Two parallel refreshes with one token are a replay too.
+- Wrong MFA codes count toward the account-wide lock. Counting starts over once a lock has run out.
+- A corrected address of an e-mail change is mailed at once and its link replaces the earlier one; more than five within the cooldown wait.
+- The personal-data export has sections for every table that names the person, and `sessions` includes ended ones.
+
+**atc-flags**
+- An environment added to the configuration gets a disabled state for every flag at start (`env.create` in the history). Evaluation there answers `disabled` instead of `missing`.
+
+**Console**
+- The audit log no longer stores push secrets, target headers or target bodies; the migration masks them in the rows already stored. **They were readable by every viewer, are still in older backups of `console.db`, and were sent to atc-audit**, which masks fields named `secret` by default: rotate the push secrets of queues that were created or changed in the console.
+- Numbers can be typed and emptied in every form; cancelling a message of atc-notify works.
+
 ## Upgrading to 1.49
 
 Shared infrastructure moved into atc-service-core. The rest of the findings of the 2026-12-30 review are fixed. 836 operations, 193 tools, as in 1.48. No new environment variables; event types, existing metric names and idempotency keys stay the same. Three databases are migrated forward on start: atc-content migration 8 (about 0.3 s per 200,000 values), atc-media 7 (under 1 s per 200,000 files) and atc-flags 7 (about 0.4 s per 500,000 history rows). A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").

@@ -97,7 +97,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Current (and previous) anchor-signing public key.
+         * Current (and previous) anchor-signing public keys.
          * @description Registered outside the `/v1` prefix and outside the API-key auth boundary — this route is never gated by the `Authorization` header, even though it is not itself under `/v1`. Returns `404` when this instance has no anchor signer configured (`ANCHOR_PRIVATE_KEY_PATH` unset). Response is cacheable for 300 seconds.
          */
         get: operations["atc-audit.anchorKey.get"];
@@ -118,7 +118,7 @@ export interface paths {
         };
         /**
          * Prometheus text-format metrics.
-         * @description Authenticated (`read`), not subject to the `/v1` rate limiter. Gauges are computed from the database at request time; every `*_total` counter (`audit_chain_check_failures_total`, `audit_anchors_written_total`, `audit_anchor_already_anchored_total`, `audit_anchor_exports_total`, `audit_anchor_export_failures_total`, `audit_holds_created_total`, `audit_holds_deleted_total`, `audit_retention_deleted_total`, `events_publish_total{result}`) is stored in the database and survives restarts. `audit_chain_full_check_age_seconds` is the time since the self-check last read the whole chain (`CHAIN_FULL_CHECK_DAYS`), absent before the first pass.
+         * @description Authenticated (`read`), not subject to the `/v1` rate limiter. Gauges are computed from the database at request time; every `*_total` counter (`audit_chain_check_failures_total`, `audit_anchors_written_total`, `audit_anchor_already_anchored_total`, `audit_anchor_exports_total`, `audit_anchor_export_failures_total`, `audit_holds_created_total`, `audit_holds_deleted_total`, `audit_retention_deleted_total`, `audit_breaks_acknowledged_total`, `events_publish_total{result}`) is stored in the database and survives restarts. `audit_chain_full_check_age_seconds` is the time since the self-check last read the whole chain (`CHAIN_FULL_CHECK_DAYS`), absent before the first pass.
          */
         get: operations["atc-audit.metrics.get"];
         put?: never;
@@ -239,11 +239,31 @@ export interface paths {
         };
         /**
          * Recompute and verify the hash chain over a sequence range.
-         * @description Defaults to the whole stored range when `fromSeq`/`toSeq` are omitted. When this instance has anchoring configured, every anchor whose `seq` falls in range is also checked against the recomputed hash and its Ed25519 signature; anchor problems are reported in `anchors` and also fail `ok`.
+         * @description Defaults to the whole stored range when `fromSeq`/`toSeq` are omitted. When this instance has anchoring configured, every anchor whose `seq` falls in range is also checked against the recomputed hash and its Ed25519 signature; anchor problems are reported in `anchors` and also fail `ok`. Events accepted although a plain read of them does not give their hash are listed in `exceptions`, every time.
          */
         get: operations["atc-audit.chain.verify"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chain/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an event whose text an older version could not store as it was hashed.
+         * @description Older versions accepted half a surrogate pair in actor and target ids and names, `userAgent` and `requestId`; SQLite stores U+FFFD instead. Verification finds the original when one character (or the same one several times) was lost, and such an event needs no acknowledgement. For the others this appends an event to the chain (`atc-audit.chain.acknowledge`, actor the key id), signed with the anchor key over the event's seq and hash, the hash of what it holds now, the time, the key id and the reason; nothing stored is changed. Verification checks that signature every time, goes on past the event and lists it in `exceptions`; any later change of it fails again. An event is acknowledged once, only when this defect can explain it, and only with `ANCHOR_PRIVATE_KEY_PATH` configured. The chain self-check runs again right away.
+         */
+        post: operations["atc-audit.chain.acknowledge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -351,7 +371,7 @@ export interface components {
     schemas: {
         ErrorEnvelope: {
             error: {
-                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_EVENT`, `TIMESTAMP_INVALID`, `INVALID_CURSOR`, `RANGE_TOO_LARGE`, `INVALID_HOLD` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EVENT_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unmatched route or a resource with no dedicated domain code, e.g. "no anchor has been written yet", 404); `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `META_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `QUOTA_EXCEEDED`, `RATE_LIMITED` (429); `INTERNAL_ERROR` (500). */
+                /** @description Stable machine-readable code: `VALIDATION_FAILED`, `INVALID_EVENT`, `TIMESTAMP_INVALID`, `INVALID_CURSOR`, `RANGE_TOO_LARGE`, `INVALID_HOLD` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `EVENT_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unmatched route or a resource with no dedicated domain code, e.g. "no anchor has been written yet", 404); `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS`, `NOT_ACKNOWLEDGEABLE` (409); `META_TOO_LARGE`, `BATCH_TOO_LARGE` (413); `QUOTA_EXCEEDED`, `RATE_LIMITED` (429); `INTERNAL_ERROR` (500). */
                 code: string;
                 message: string;
                 /** @description Present on some 400s (Ajv validation) and domain errors with structured context. */
@@ -394,7 +414,8 @@ export interface components {
         };
         AnchorKeyInfo: {
             current: components["schemas"]["AnchorKey"];
-            previous: components["schemas"]["AnchorKey"] | null;
+            /** @description Every rotated-out key this instance still accepts, in the order of its file; empty before the first rotation. */
+            previous: components["schemas"]["AnchorKey"][];
         };
         AnchorKey: {
             /** @description First 16 hex chars of the SPKI DER's SHA-256. */
@@ -517,6 +538,32 @@ export interface components {
                     reason: string;
                 }[];
             };
+            /** @description Events in range that were accepted although a plain read of them does not give their hash. */
+            exceptions: components["schemas"]["ChainException"][];
+        };
+        ChainException: {
+            seq: number;
+            id: components["schemas"]["EventId"];
+            /**
+             * @description `proven`: some text does not read back as it was hashed, but with the original found again the event gives its hash, so it is unchanged. `acknowledged`: that cannot be shown, and an administrator accepted the content, signed with the anchor key.
+             * @enum {string}
+             */
+            kind: "proven" | "acknowledged";
+            /** @description `proven` only: the affected columns as they were hashed. */
+            text?: {
+                [key: string]: string;
+            };
+            eventId?: components["schemas"]["EventId"];
+            /** @description `acknowledged` only: the id of the key that acknowledged it. */
+            by?: string;
+            /** Format: date-time */
+            at?: string;
+            reason?: string;
+        };
+        AcknowledgementCreate: {
+            seq: number;
+            /** @description Stored in the chain for good. */
+            reason: string;
         };
         Anchor: {
             seq: number;
@@ -786,7 +833,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The signer's current and (if rotated) previous public key. */
+            /** @description The signer's current public key and every previous one it still accepts. */
             200: {
                 headers: {
                     "Cache-Control"?: string;
@@ -1161,6 +1208,62 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    "atc-audit.chain.acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcknowledgementCreate"];
+            };
+        };
+        responses: {
+            /** @description The acknowledgement, as verification lists it from now on. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        acknowledgement: components["schemas"]["ChainException"];
+                    };
+                };
+            };
+            /** @description The body failed validation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No event has this `seq` (`EVENT_NOT_FOUND`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `NOT_ACKNOWLEDGEABLE`: the event is intact or proven, was acknowledged before, no anchor key is configured, or the defect cannot explain the mismatch (treat that as tampering). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };

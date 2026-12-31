@@ -97,6 +97,7 @@ test('fitsAnchors: only the public half of that very key', () => {
   const [a, b] = [pair(), pair()];
   assert.equal(Credentials.fitsAnchors(a.privateKey, a.publicKey), true);
   assert.equal(Credentials.fitsAnchors(a.privateKey, b.publicKey), false);
+  assert.equal(Credentials.fitsAnchors(a.privateKey, `${b.publicKey}${a.publicKey}`), true, 'one of several rotated-out keys');
   assert.equal(Credentials.fitsAnchors(a.privateKey, null), false);
   assert.equal(Credentials.fitsAnchors('broken', a.publicKey), false);
 });

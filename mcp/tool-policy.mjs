@@ -33,6 +33,7 @@ export const POLICY = {
       { ops: ['atc-audit.events.export'], reason: 'Bulk NDJSON download; use events.list pages instead.' },
       { ops: ['atc-audit.holds.create'], reason: 'A hold is legal state (it keeps rows past retention) and an admin route; a human decides what is held.' },
       { ops: ['atc-audit.holds.delete'], reason: 'Releasing a hold lets retention delete the protected rows; irreversible.' },
+      { ops: ['atc-audit.chain.acknowledge'], reason: 'Accepting an event whose hash cannot be proven is an administrator\'s judgement, signed with the anchor key; an agent must not make it.' },
     ],
   },
   'atc-auth': {

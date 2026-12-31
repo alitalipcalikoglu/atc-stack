@@ -404,7 +404,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate a refresh token
-         * @description A refresh token that has already been rotated (replayed) revokes the whole session (`TOKEN_REUSED`) — this is a reuse-detection signal, not a benign retry.
+         * @description Any refresh token of the session handed out before the current one (replayed) revokes the whole session (`TOKEN_REUSED`) — this is a reuse-detection signal, not a benign retry.
          */
         post: operations["atc-auth.refresh"];
         delete?: never;
@@ -562,7 +562,7 @@ export interface paths {
         };
         /**
          * Everything stored about one person (data-subject request)
-         * @description Profile, active sessions and the security events with their addresses; never the password hash.
+         * @description Profile, every stored session (ended ones included until they are purged), passkeys, remembered and known devices, failed sign-ins per address, one-time links with the address they were for, pending mails and the security events with their addresses. Never password hashes, the TOTP secret, recovery codes or token hashes.
          */
         get: operations["atc-auth.users.export"];
         put?: never;
@@ -607,7 +607,7 @@ export interface paths {
         put?: never;
         /**
          * Ask to change the email address (confirmation goes to the new address)
-         * @description The user proves the password. A mail with a link goes to the NEW address; nothing changes until it is used. Always `202`, also when the new address is already taken (no hint; found out only after the answer). `401 INVALID_CREDENTIALS` for a wrong email or password, `400 INVALID_ARGUMENT` when the new address equals the current one.
+         * @description The user proves the password. A mail with a link goes to the NEW address; nothing changes until it is used. Always `202`, also when the new address is already taken (no hint; found out only after the answer). `401 INVALID_CREDENTIALS` for a wrong email or password, `400 INVALID_ARGUMENT` when the new address equals the current one. A repeat to the same address within `RESEND_COOLDOWN_SEC` sends nothing; another address gets its own mail and the link sent before stops working. After five mails within that time the latest request waits until it has passed.
          */
         post: operations["atc-auth.email.change"];
         delete?: never;
@@ -2128,7 +2128,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
-            /** @description UNAUTHORIZED (API key), INVALID_TOKEN (unknown, revoked, or expired refresh token), or TOKEN_REUSED (an already-rotated token was replayed; the session is revoked as a side effect). */
+            /** @description UNAUTHORIZED (API key), INVALID_TOKEN (unknown, revoked, or expired refresh token), or TOKEN_REUSED (an earlier token of the session was replayed; the session is revoked as a side effect). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2427,6 +2427,12 @@ export interface operations {
                         exportedAt: string;
                         user: Record<string, never>;
                         sessions: Record<string, never>[];
+                        passkeys: Record<string, never>[];
+                        rememberedDevices: Record<string, never>[];
+                        knownDevices: Record<string, never>[];
+                        failedSignIns: Record<string, never>[];
+                        links: Record<string, never>[];
+                        pendingMails: Record<string, never>[];
                         events: Record<string, never>[];
                     };
                 };

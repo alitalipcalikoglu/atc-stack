@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30",
-  "totalOperations": 836,
+  "generatedAt": "2026-12-31",
+  "totalOperations": 837,
   "note": "Every canonical operation, classified. `exposed` marks the operations an MCP tool calls; `policy` (from mcp/tool-policy.mjs) lists the tools per service and the reason each excluded write operation stays out. src/tools/ is the only place a tool is registered; tool-catalog.reconcile.mjs checks policy, tools and catalog agree.",
   "entries": [
     {
@@ -32,6 +32,16 @@
         "READ_SAFE"
       ],
       "exposed": true
+    },
+    {
+      "service": "atc-audit",
+      "operationId": "atc-audit.chain.acknowledge",
+      "method": "POST",
+      "path": "/v1/chain/acknowledgements",
+      "flags": [
+        "MUTATION"
+      ],
+      "exposed": false
     },
     {
       "service": "atc-audit",
@@ -9275,6 +9285,12 @@
             "atc-audit.holds.delete"
           ],
           "reason": "Releasing a hold lets retention delete the protected rows; irreversible."
+        },
+        {
+          "ops": [
+            "atc-audit.chain.acknowledge"
+          ],
+          "reason": "Accepting an event whose hash cannot be proven is an administrator's judgement, signed with the anchor key; an agent must not make it."
         }
       ]
     },

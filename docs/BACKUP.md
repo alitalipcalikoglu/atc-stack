@@ -106,7 +106,7 @@ A snapshot holds two signing keys: `keys/` of atc-auth and the anchor key of atc
 disk were replaced since, restore refuses before it stops anything, because it would bring a possibly
 leaked key back into use. `--keep-credentials` restores the data and keeps the keys in use (users with an
 access token of the old key sign in again or refresh); the anchor key still goes back unless
-`ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` names the public half of the older one, since the anchors in the restored
+the file at `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` holds the public half of the older one (it may hold several), since the anchors in the restored
 database could not be verified. `--old-credentials` brings both back. A missing key is restored without asking.
 
 `routes.json` and `services.json` say which routes are open and where keys are sent. When they changed since the
@@ -375,7 +375,7 @@ resolve their configurable paths — not a hardcoded `keys/` guess. Three states
 current private key (the running service derives its own current public key from it — there is no
 separate public-key file the service reads back for itself; `anchor-keygen`'s public-key output is for
 operator export/publishing only). But *verifying* an anchor signed under a since-rotated-out key needs
-that old key's **public** half — `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH` — since the database itself never
+that old key's **public** half — in the file at `ANCHOR_PREVIOUS_PUBLIC_KEY_PATH`, one PEM block per rotated-out key — since the database itself never
 stores key material, only a `key_id`/`signature` pair per anchor (`atc-audit/src/db.js`'s `anchors` table).
 Backing up only the current private key and skipping a configured previous-public-key file would
 silently break verification of every anchor signed before the last rotation — this is why

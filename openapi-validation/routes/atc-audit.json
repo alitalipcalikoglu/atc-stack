@@ -13,6 +13,7 @@
     { "method": "GET", "path": "/v1/events/{id}" },
     { "method": "GET", "path": "/v1/chain/head" },
     { "method": "GET", "path": "/v1/chain/verify" },
+    { "method": "POST", "path": "/v1/chain/acknowledgements" },
     { "method": "GET", "path": "/v1/chain/anchors" },
     { "method": "GET", "path": "/v1/chain/anchors/latest" },
     { "method": "GET", "path": "/v1/stats" },
