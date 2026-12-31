@@ -344,6 +344,7 @@
     { "method": "POST", "path": "/api/services/{sid}/atc-audit/holds" },
     { "method": "DELETE", "path": "/api/services/{sid}/atc-audit/holds/{id}" },
     { "method": "GET", "path": "/api/services/{sid}/atc-audit/chain/anchors" },
+    { "method": "POST", "path": "/api/services/{sid}/atc-audit/chain/acknowledgements" },
     { "method": "GET", "path": "/api/health" },
     { "method": "POST", "path": "/api/maintenance/checkpoint" }
   ],

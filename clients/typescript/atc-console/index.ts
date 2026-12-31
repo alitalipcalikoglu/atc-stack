@@ -25,7 +25,7 @@ export interface ClientConfig {
 }
 
 /**
- * One operationId-keyed method per operation in atc-console's openapi.yaml (345 total).
+ * One operationId-keyed method per operation in atc-console's openapi.yaml (346 total).
  * Each call returns openapi-fetch's own { data, error, response } union -- status, headers and
  * the raw Response are always reachable via .response; nothing throws on a non-2xx by default.
  * No retry, no timeout, no polling: this is a transport, not a workflow SDK. Pass an AbortSignal
@@ -46,6 +46,7 @@ export function createClient(config: ClientConfig) {
     "atc-console.admins.resetPassword": (init: FetchOptions<operations["atc-console.admins.resetPassword"]>) => client.POST("/api/admins/{id}/password", init),
     "atc-console.admins.unlock": (init: FetchOptions<operations["atc-console.admins.unlock"]>) => client.POST("/api/admins/{id}/unlock", init),
     "atc-console.admins.update": (init: FetchOptions<operations["atc-console.admins.update"]>) => client.PATCH("/api/admins/{id}", init),
+    "atc-console.atc-audit.chain.acknowledge": (init: FetchOptions<operations["atc-console.atc-audit.chain.acknowledge"]>) => client.POST("/api/services/{sid}/atc-audit/chain/acknowledgements", init),
     "atc-console.atc-audit.chain.anchors": (init: FetchOptions<operations["atc-console.atc-audit.chain.anchors"]>) => client.GET("/api/services/{sid}/atc-audit/chain/anchors", init),
     "atc-console.atc-audit.chain.head": (init: FetchOptions<operations["atc-console.atc-audit.chain.head"]>) => client.GET("/api/services/{sid}/atc-audit/chain/head", init),
     "atc-console.atc-audit.chain.verify": (init: FetchOptions<operations["atc-console.atc-audit.chain.verify"]>) => client.GET("/api/services/{sid}/atc-audit/chain/verify", init),

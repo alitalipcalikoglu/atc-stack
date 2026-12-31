@@ -652,7 +652,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a scheduled or queued message.
-         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `POST /v1/messages/{id}/cancel`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. A message that is already `processing`, `sent`, `failed` or `cancelled` answers `409 NOT_CANCELLABLE`, relayed as is.
+         * @description Typed pass-through to the **notify** service instance named by `sid` — console relays this to its `DELETE /v1/messages/{id}`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. A message that is already `processing`, `sent`, `failed` or `cancelled` answers `409 NOT_CANCELLABLE`, relayed as is.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
@@ -1253,6 +1253,32 @@ export interface paths {
         get: operations["atc-console.atc-audit.chain.head"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{sid}/atc-audit/chain/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge the event chain verification stops at.
+         * @description Typed pass-through to the **audit** service instance named by `sid` — console relays this to its `POST /v1/chain/acknowledgements`. There is no generic proxy anywhere in console: this route is hand-written, individually schema-validated and individually role-gated. The service refuses with `404 EVENT_NOT_FOUND` or `409 NOT_ACKNOWLEDGEABLE`, relayed as is.
+         *
+         *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
+         *
+         *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     Needs an audit key with the `admin` role.
+         */
+        post: operations["atc-console.atc-audit.chain.acknowledge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8695,7 +8721,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Pass-through of the notify service's own `POST /v1/messages/{id}/cancel` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
+            /** @description Pass-through of the notify service's own `DELETE /v1/messages/{id}` response body, relayed unchanged. See the notify service's own OpenAPI document for the authoritative body. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9953,6 +9979,45 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["ProxyNotFound"];
+            502: components["responses"]["Unreachable"];
+            default: components["responses"]["DownstreamDefault"];
+        };
+    };
+    "atc-console.atc-audit.chain.acknowledge": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF guard. `requireSession`/`requireAdmin` reject every non-GET/HEAD request whose value is not exactly `"1"` with `403 FORBIDDEN`. A browser cannot set a custom header cross-site without a CORS pre-flight the console never approves, which — together with the `SameSite=Strict` session cookie — is the whole CSRF defence. */
+                "x-console-request": components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description Service instance id, as configured in this deployment's `services.json`. Validated only by shape at the schema layer; whether the id exists — and whether the instance behind it is of the type this route needs — is checked at call time and both failures produce the same `404 UNKNOWN_SERVICE`. The set of valid values is deployment configuration, not part of this contract, and differs per environment. */
+                sid: components["parameters"]["SidParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    seq: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pass-through of the audit service's own `POST /v1/chain/acknowledgements` response body, relayed unchanged. See the audit service's own OpenAPI document for the authoritative body. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassThrough"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["ProxyNotFound"];
             502: components["responses"]["Unreachable"];
             default: components["responses"]["DownstreamDefault"];

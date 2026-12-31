@@ -15,7 +15,7 @@ mechanics; this document only covers the upgrade sequence itself.
 
 ## Upgrading to 1.50
 
-Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 837 operations, 193 tools; the new operation is `POST /v1/chain/acknowledgements` of atc-audit. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
+Fixes the high-severity findings of the 2026-12-31 review and everything found in the gateway, delivery and identity services. 838 operations, 193 tools; the new operations are `POST /v1/chain/acknowledgements` of atc-audit and its console counterpart. Databases migrated forward on start: atc-payments 7, atc-notify 9, atc-media 8, atc-audit 6, atc-auth 7 and 8, atc-console. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
 
 **atc-scheduler: a target key goes to its own service only**
 - Every `TARGET_KEYS` entry now ends with where it may be sent: `name:secret@https://host[:port]`, more origins joined with `+`. **The service does not start with an entry without one.** `setup` rewrites the entries it issued and keeps your own when they have an origin; an entry of yours without one is dropped and named in the output, so **add the origin before the upgrade**.
@@ -57,6 +57,7 @@ Fixes the high-severity findings of the 2026-12-31 review and everything found i
 **Console**
 - The audit log no longer stores push secrets, target headers or target bodies; the migration masks them in the rows already stored. **They were readable by every viewer, are still in older backups of `console.db`, and were sent to atc-audit**, which masks fields named `secret` by default: rotate the push secrets of queues that were created or changed in the console.
 - Numbers can be typed and emptied in every form; cancelling a message of atc-notify works.
+- The chain verification panel lists proven and acknowledged events and lets an admin acknowledge the broken one.
 
 ## Upgrading to 1.49
 
