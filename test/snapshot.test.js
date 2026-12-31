@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -658,4 +658,24 @@ test('restore refuses a manifest that names a setting the service does not have,
   rmSync(join(snapshotDir, 'atc-ratelimit'), { recursive: true });
   symlinkSync(join(root, 'outside'), join(snapshotDir, 'atc-ratelimit'), 'dir');
   await assert.rejects(snap.restore(snapshotDir), /escapes/);
+});
+
+test('snapshot: a file above 2 GiB is copied and hashed', async () => {
+  const root = join(fixtureRoot, 'large');
+  const dir = realServiceFixture(root, 'atc-media', 'DATA_DIR=./data/files\n');
+  const objects = join(dir, 'data', 'files', 'objects');
+  mkdirSync(objects, { recursive: true });
+  // Sparse: it takes no room on the disk, but reads as 2 GiB of zeros with one byte at the end.
+  const size = 2 * 1024 ** 3 + 4096;
+  const large = join(objects, 'large');
+  writeFileSync(large, '');
+  truncateSync(large, size);
+  const fd = openSync(large, 'r+');
+  writeSync(fd, 'x', size - 1);
+  closeSync(fd);
+  const { Database } = await import(pathToFileURL(join(dir, 'src', 'db.js')).href);
+  new Database(join(dir, 'data', 'media.db')).close();
+  const { dir: snapshotDir, manifest } = await new Snapshot({ root, exec: fakeExec }).create();
+  assert.match(manifest.entries.find((e) => e.kind === 'dir').sha256, /^[0-9a-f]{64}$/);
+  assert.equal(statSync(join(snapshotDir, 'atc-media', 'data', 'files', 'objects', 'large')).size, size);
 });

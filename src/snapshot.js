@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -680,9 +680,8 @@ export class Snapshot {
    */
   static #copyFile(src, dest) {
     mkdirSync(dirname(dest), { recursive: true });
-    const mode = statSync(src).mode & 0o777;
-    writeFileSync(dest, readFileSync(src), { mode, flag: 'wx' });
-    chmodSync(dest, mode);
+    copyFileSync(src, dest, constants.COPYFILE_EXCL);
+    chmodSync(dest, statSync(src).mode & 0o777);
   }
 
   /** @param {string} src @param {string} dest */
@@ -697,9 +696,17 @@ export class Snapshot {
     }
   }
 
-  /** @param {string} path */
+  /** In pieces: a database may be larger than memory, or than the 2 GiB one read can return. @param {string} path */
   static #hashFile(path) {
-    return createHash('sha256').update(readFileSync(path)).digest('hex');
+    const hash = createHash('sha256');
+    const piece = Buffer.allocUnsafe(4 * 1024 * 1024);
+    const fd = openSync(path, 'r');
+    try {
+      for (let n = readSync(fd, piece); n > 0; n = readSync(fd, piece)) hash.update(piece.subarray(0, n));
+    } finally {
+      closeSync(fd);
+    }
+    return hash.digest('hex');
   }
 
   /** Deterministic aggregate hash of a directory's contents (sorted relative paths). @param {string} path */
