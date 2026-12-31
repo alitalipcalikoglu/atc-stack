@@ -5,6 +5,7 @@ import { InstallMode } from './install-mode.js';
 import { SERVICES } from './manifest.js';
 import { REPOSITORIES } from './repository-catalog.js';
 import { RouteRules } from './gateway-routes.js';
+import { ServiceAddress } from './service-address.js';
 import { SetupContext } from './setup-context.js';
 import { Stack } from './stack.js';
 import { TrustedProxies } from './trusted-proxies.js';
@@ -138,11 +139,11 @@ export class Doctor {
     const skewed = [];
     let probed = 0;
     for (const s of SERVICES) {
-      const { target, port } = this.#address(s);
-      if (!(await this.probePort(target, port))) continue;
+      const { host, port, url } = ServiceAddress.of(this.root, s.id);
+      if (!(await this.probePort(host, port))) continue;
       try {
         const before = this.now();
-        const res = await this.fetch(`http://${target}:${port}/health`, { signal: AbortSignal.timeout(3_000) });
+        const res = await ServiceAddress.get(`${url}/health`, 3_000, this.fetch);
         const header = res.headers.get('date');
         const remote = header ? Date.parse(header) : Number.NaN;
         if (Number.isNaN(remote)) continue;
@@ -224,35 +225,23 @@ export class Doctor {
     }
   }
 
-  /** Where a service listens on this host. @param {{ id: string, port: number }} s */
-  #address(s) {
-    const path = join(this.root, s.id, '.env');
-    const env = existsSync(path) ? EnvFile.load(path) : new EnvFile([]);
-    const host = env.get('HOST');
-    return { target: !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host, port: Number(env.get('PORT') || s.port), tls: Boolean(env.get('TLS_CERT_PATH')) };
-  }
-
   /**
-   * `/ready` of every service that listens. A service with its own certificate is named, not asked: the
-   * certificate is for its public name, not for this address.
+   * `/ready` of every service that listens.
    * @returns {Promise<Check>}
    */
   async #readiness() {
     const name = 'readiness';
     const answers = await Promise.all(SERVICES.map(async (s) => {
-      const { target, port, tls } = this.#address(s);
-      if (!(await this.probePort(target, port))) return null;
-      if (tls) return { id: s.id, tls };
-      const status = await this.fetch(`http://${target}:${port}/ready`, { signal: AbortSignal.timeout(Doctor.READY_TIMEOUT_MS) }).then((r) => r.status, () => 0);
+      const { host, port, url } = ServiceAddress.of(this.root, s.id);
+      if (!(await this.probePort(host, port))) return null;
+      const status = await ServiceAddress.get(`${url}/ready`, Doctor.READY_TIMEOUT_MS, this.fetch).then((r) => r.status, () => 0);
       return { id: s.id, status };
     }));
     const running = answers.filter((a) => a !== null);
-    const skipped = running.filter((a) => a.tls).map((a) => a.id);
-    const note = skipped.length ? `; not asked, they serve TLS themselves: ${skipped.join(', ')}` : '';
-    const bad = running.filter((a) => !a.tls && a.status !== 200).map((a) => `${a.id} (${a.status || 'no answer'})`);
-    if (bad.length) return { name, status: 'fail', detail: `not ready: ${bad.join(', ')}; "pm2 logs <id>" names the reason${note}` };
+    const bad = running.filter((a) => a.status !== 200).map((a) => `${a.id} (${a.status || 'no answer'})`);
+    if (bad.length) return { name, status: 'fail', detail: `not ready: ${bad.join(', ')}; "pm2 logs <id>" names the reason` };
     if (!running.length) return { name, status: 'ok', detail: 'no service running' };
-    return { name, status: 'ok', detail: `${running.length - skipped.length} running service(s) ready${note}` };
+    return { name, status: 'ok', detail: `${running.length} running service(s) ready` };
   }
 
   /** @returns {Promise<Check>} */
@@ -267,8 +256,8 @@ export class Doctor {
     const open = [];
     const foreign = [];
     for (const s of SERVICES) {
-      const { target, port } = this.#address(s);
-      if (!(await this.probePort(target, port))) continue;
+      const { host, port } = ServiceAddress.of(this.root, s.id);
+      if (!(await this.probePort(host, port))) continue;
       open.push(s.id);
       if (![s.id, `${s.id}-api`, `${s.id}-worker`].some((n) => managed.has(n))) foreign.push(`${s.id} (${port})`);
     }

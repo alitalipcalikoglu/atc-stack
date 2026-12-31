@@ -11,6 +11,7 @@ import { runMaintenance } from './media-maintenance.js';
 import { CONSOLE_ROLES, SERVICES } from './manifest.js';
 import { Checkouts } from './checkouts.js';
 import { InstallMode } from './install-mode.js';
+import { ServiceAddress } from './service-address.js';
 import { SetupContext } from './setup-context.js';
 import { TrustedProxies } from './trusted-proxies.js';
 import { Snapshot } from './snapshot.js';
@@ -175,7 +176,7 @@ export class Stack {
     for (const s of SERVICES) {
       const dir = join(this.root, s.id);
       const names = splitWorkers && s.splitWorkers ? [`${s.id}-api`, `${s.id}-worker`] : [s.id];
-      const { host, port } = this.#hostPort(s.id);
+      const { host, port } = ServiceAddress.of(this.root, s.id);
       if (!names.some((n) => managed.has(n)) && await this.probePort(host, port)) {
         this.log(`${s.id}: ${host}:${port} is already in use by a process PM2 does not manage; not started`);
         failed.push(s.id);
@@ -463,7 +464,7 @@ export class Stack {
     const ready = await this.waitReady(20_000);
     this.log('');
     for (const r of ready) this.log(`${r.id.padEnd(Stack.ID_WIDTH)} ${r.ok ? 'ready' : 'NOT READY'}  ${r.url}`);
-    this.log(`\nconsole: ${SetupContext.service('atc-console') && this.#url('atc-console')}`);
+    this.log(`\nconsole: ${SetupContext.service('atc-console') && ServiceAddress.of(this.root, 'atc-console').url}`);
     await Promise.all(children.map((c) => new Promise((resolve) => c.on('exit', resolve))));
   }
 
@@ -471,7 +472,7 @@ export class Stack {
   async status() {
     const rows = [];
     for (const s of SERVICES) {
-      const url = this.#url(s.id);
+      const url = ServiceAddress.of(this.root, s.id).url;
       const health = await this.#probe(`${url}/health`);
       const ready = await this.#probe(`${url}/ready`);
       rows.push({ id: s.id, url, health, ready, ok: health === 200 && ready === 200 });
@@ -500,7 +501,7 @@ export class Stack {
     /** @type {MatrixRow[]} */
     const rows = [];
     for (const s of SERVICES) {
-      const url = this.#url(s.id);
+      const url = ServiceAddress.of(this.root, s.id).url;
       const health = await this.#probe(`${url}/health`);
       const ready = await this.#probe(`${url}/ready`);
       const info = await this.#info(url);
@@ -523,7 +524,7 @@ export class Stack {
     /** @type {Response} */
     let res;
     try {
-      res = await this.fetch(`${url}/v1/info`, { signal: AbortSignal.timeout(3_000) });
+      res = await ServiceAddress.get(`${url}/v1/info`, 3_000, this.fetch);
     } catch (err) {
       return { infoOk: false, infoError: `unreachable: ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -728,20 +729,6 @@ export class Stack {
     return runMaintenance(this.root, serviceId);
   }
 
-  /** @param {string} id */
-  #url(id) {
-    const { host, port } = this.#hostPort(id);
-    return `http://${host}:${port}`;
-  }
-
-  /** Bind host and port of a service from its `.env` (the manifest port on loopback before setup wrote one); loopback stands in for the wildcard bind. @param {string} id */
-  #hostPort(id) {
-    const path = join(this.root, id, '.env');
-    const env = existsSync(path) ? EnvFile.load(path) : new EnvFile([]);
-    const host = env.get('HOST');
-    return { host: !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host, port: Number(env.get('PORT') || SetupContext.port(id)) };
-  }
-
   /**
    * Services whose port something is listening on. With `waitMs`, keeps probing that long for the
    * ports to close first (a stopped process releases its port a moment after `pm2 stop` returns).
@@ -750,7 +737,7 @@ export class Stack {
    */
   async busyPorts(ids, waitMs = 0) {
     const deadline = Date.now() + waitMs;
-    let pending = (ids ?? SERVICES.map((s) => s.id)).map((id) => ({ id, ...this.#hostPort(id) }));
+    let pending = (ids ?? SERVICES.map((s) => s.id)).map((id) => { const { host, port } = ServiceAddress.of(this.root, id); return { id, host, port }; });
     for (;;) {
       const open = [];
       for (const p of pending) if (await this.probePort(p.host, p.port)) open.push(p);
@@ -784,7 +771,7 @@ export class Stack {
   /** @param {string} url */
   async #probe(url) {
     try {
-      const res = await this.fetch(url, { signal: AbortSignal.timeout(3_000) });
+      const res = await ServiceAddress.get(url, 3_000, this.fetch);
       return res.status;
     } catch {
       return null;
@@ -799,13 +786,13 @@ export class Stack {
     const out = [];
     while (pending.size && Date.now() < deadline) {
       const probes = await Promise.all([...pending].map(async (id) => {
-        const url = this.#url(id);
+        const url = ServiceAddress.of(this.root, id).url;
         return { id, url, ready: await this.#probe(`${url}/ready`) === 200 };
       }));
       for (const probe of probes) if (probe.ready) { pending.delete(probe.id); out.push({ id: probe.id, url: probe.url, ok: true }); }
       if (pending.size) await new Promise((r) => setTimeout(r, 500));
     }
-    for (const id of pending) out.push({ id, url: this.#url(id), ok: false });
+    for (const id of pending) out.push({ id, url: ServiceAddress.of(this.root, id).url, ok: false });
     return out.sort((a, b) => SERVICES.findIndex((s) => s.id === a.id) - SERVICES.findIndex((s) => s.id === b.id));
   }
 

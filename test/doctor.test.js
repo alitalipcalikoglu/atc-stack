@@ -235,7 +235,7 @@ test('an interrupted upgrade or rollback fails, a kept configuration is only men
   assert.equal((await check(w, 'upgrade')).status, 'fail');
 });
 
-test('a running service that is not ready, or does not answer, fails; one with its own certificate is not asked', async () => {
+test('a running service that is not ready, or does not answer, fails; one with its own certificate is asked over https', async () => {
   const w = await workspace('ready');
   const port = (/** @type {string} */ id) => SERVICES.find((s) => s.id === id)?.port;
   const up = [port('atc-geo'), port('atc-flags'), port('atc-search')];
@@ -262,6 +262,6 @@ test('a running service that is not ready, or does not answer, fails; one with i
   writeFileSync(path, `${readFileSync(path, 'utf8')}TLS_CERT_PATH=/etc/tls/geo.pem\n`);
   asked.length = 0;
   const tls = await check(w, 'readiness', answers({}));
-  assert.equal(tls.detail, '2 running service(s) ready; not asked, they serve TLS themselves: atc-geo');
-  assert.ok(!asked.includes(String(port('atc-geo'))));
+  assert.equal(tls.detail, 'not ready: atc-geo (no answer); "pm2 logs <id>" names the reason', 'asked over https, where nothing answers');
+  assert.ok(!asked.includes(String(port('atc-geo'))), 'never over http');
 });
