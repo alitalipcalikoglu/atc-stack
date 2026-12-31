@@ -32,6 +32,10 @@ Fixes the findings of the 2026-12-31 review in storage, search, output, notifica
 **atc-search, atc-content**
 - **Breaking:** a key limited to some indexes or namespaces gets `403` on `GET /metrics`. Give the scraper a key without a limit.
 - Search suggestions need every word to match, in any order.
+- atc-search (documents) and atc-geo (places) refuse the ids `.` and `..`: HTTP clients resolve them away, so a `DELETE` of such a document reached the index itself.
+
+**atc-ratelimit**
+- Subjects of up to 200 characters in any script work in paths; above 100 encoded characters they were refused.
 
 **atc-notify**
 - `optOut` in a suppression says the recipient asked not to be mailed. When a bounce lies on top of an opt-out, the first `DELETE` removes the bounce and the opt-out shows again; a second one removes it.
