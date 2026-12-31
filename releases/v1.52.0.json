@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "release": "1.52.0",
+  "releasedAt": "2026-12-31",
+  "status": "verified",
+  "supersedes": "1.51.0",
+  "releasePolicy": "annotated Git tags; no GitHub Release object and no GitHub Actions",
+  "releaseMatrix": [
+    {
+      "repo": "atc-audit",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "12d677606c0984b23409c63fedfb9e8f3a61a577",
+      "commit": "c46447f424b9090de59f5947003e7bb0ac8e03c7"
+    },
+    {
+      "repo": "atc-auth",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "9eff90ca8bd87d230296c84dcacdd1e4a48ac2d7",
+      "commit": "87c35bbef765be85f9c07e776c06a1cf144523da"
+    },
+    {
+      "repo": "atc-backup",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "09cf50392b8dbce2e00f65e3325d23dddf0673e6",
+      "commit": "59d94629c3796afaad7627d49ddc4f12ff7a66cb"
+    },
+    {
+      "repo": "atc-console",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "5df4d445418624185f5de318c3e158f28ed83a9f",
+      "commit": "463573bfb484634527c9aeae071d081abb751101"
+    },
+    {
+      "repo": "atc-content",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "38f60a08b21e501012437881cb4c5d1d7a43f4b1",
+      "commit": "c7b58d6e4dea0e99db7366ea4d2aabaa2ea33f66"
+    },
+    {
+      "repo": "atc-export",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "cce55fe0ca7d8fc7b53ae0fa1158d3880d44d14f",
+      "commit": "79b134b9874e2dafd2c40a72295c16337b554cb8"
+    },
+    {
+      "repo": "atc-flags",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "52b11f63ea55ad9509b1bc0000e76677937d7edc",
+      "commit": "1a55ca3136f3da0225cd23160ddc1f69ade79c1e"
+    },
+    {
+      "repo": "atc-gateway",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "ad56c19016354876901e2776eb77cf75f5b671ef",
+      "commit": "d38083c664d122685c77896b9382512e016dcb64"
+    },
+    {
+      "repo": "atc-geo",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "4b8f07dbe0d6f1066269502801ab22da003a0f5e",
+      "commit": "e214f2533b92de40018026d5d7ae69f858425314"
+    },
+    {
+      "repo": "atc-media",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "6c4d88684b1a15f5847b524760e0f68b722628bb",
+      "commit": "7db9807aef44b31ae0354fb2e8e1dc0d221caf4d"
+    },
+    {
+      "repo": "atc-notify",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "7af2ffe6506e2e73d9f9a2596f52edeb89ee227a",
+      "commit": "e737ce3311102e3b546f7bd6def52b056de9b223"
+    },
+    {
+      "repo": "atc-payments",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "7d6550ab2e4bd7de87d0e247a452fe11fafdb84f",
+      "commit": "511d9308f8b5d5e50e457eead6458921c374eabb"
+    },
+    {
+      "repo": "atc-queue",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "741750390f0098be886f6bc0a8b89c5f857cfad7",
+      "commit": "61b862e774737f658904fb2e3294c18fa1560020"
+    },
+    {
+      "repo": "atc-ratelimit",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "423a7e220176a3bcc78db01030c0373c4dca25fc",
+      "commit": "e6b3f92bb0641d5fb7ae380b30921c161a4a4ab7"
+    },
+    {
+      "repo": "atc-render",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "83a37dd13de75c116f31cbdccc28eddaaef2b5a0",
+      "commit": "ecb7379f0e8d8d3c85eba814babd3908eae83bf7"
+    },
+    {
+      "repo": "atc-scheduler",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "a519dad2f4e57ec31dc7d4238eb6c15d7b33299a",
+      "commit": "d98eabc1f5dc7098759ef4ff572f8220cd9d1770"
+    },
+    {
+      "repo": "atc-search",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "b17179893356d34c0e21972491ef1ddf5076bf8a",
+      "commit": "70f16f0314cd4fc5f214a7f8dd88b6eb98d09b0a"
+    },
+    {
+      "repo": "atc-service-core",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "4bfb9f686d9e7b5f8b9d662992679b1fb35a2644",
+      "commit": "a9deb19b90fa3d03d47f21c1caeb09c3e94b6592"
+    },
+    {
+      "repo": "atc-shortlink",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "9fcfd7c50f085210e311a857e4bb49e040e53f83",
+      "commit": "457dfda2720e91720e01711e5d9a307c84a49078"
+    },
+    {
+      "repo": "atc-stack",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "91976bff2cb0959bb9cd25019381ab321a0f4424",
+      "commit": "ea11bd132875dce2302c88378be4564104dc9a6c"
+    },
+    {
+      "repo": "atc-status",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "990e754ee7ff9baffe7307d6b9a005199027dd85",
+      "commit": "4e42b81034b515d9c0e39b989d6e0647b544ea35"
+    },
+    {
+      "repo": "atc-webhook-out",
+      "version": "1.52.0",
+      "tag": "v1.52.0",
+      "tagObject": "304575710f9b82c78ae06740c587292b08c316dc",
+      "commit": "552fc183a77f89ef91e759ea960b0354b8b32df6"
+    }
+  ],
+  "publication": {
+    "manifest": "installation-manifests/v1.52.0.json",
+    "supportedRelease": "1.52.0",
+    "stackTagCommit": "ea11bd132875dce2302c88378be4564104dc9a6c",
+    "remoteTagsVerified": 22,
+    "forcePushUsed": false,
+    "historicalTagsMoved": false
+  },
+  "tests": {
+    "repositoryTestsPassed": {
+      "atc-audit": 103,
+      "atc-auth": 143,
+      "atc-backup": 79,
+      "atc-console": 292,
+      "atc-content": 78,
+      "atc-export": 75,
+      "atc-flags": 61,
+      "atc-gateway": 203,
+      "atc-geo": 81,
+      "atc-media": 182,
+      "atc-notify": 109,
+      "atc-payments": 86,
+      "atc-queue": 51,
+      "atc-ratelimit": 79,
+      "atc-render": 79,
+      "atc-scheduler": 72,
+      "atc-search": 51,
+      "atc-service-core": 250,
+      "atc-shortlink": 63,
+      "atc-stack": 408,
+      "atc-status": 81,
+      "atc-webhook-out": 73
+    },
+    "clientsSmoke": 3,
+    "mcpE2e": 18,
+    "consoleSmokes": [
+      "build",
+      "runtime",
+      "auth",
+      "m4",
+      "m5",
+      "m6",
+      "m7",
+      "m7-browser"
+    ],
+    "docker": "20/20 healthy as non-root node, SIGTERM exit 0",
+    "productionAudit": 0
+  },
+  "candidateInstall": {
+    "mode": "--ref main",
+    "readiness": "20/20",
+    "manifestMatch": "21/21"
+  },
+  "defaultInstall": {
+    "mode": "release",
+    "readiness": "20/20",
+    "manifestMatch": "21/21",
+    "exactTags": "22/22 clean",
+    "installedSuites": {
+      "atc-console": 292,
+      "atc-notify": 109,
+      "atc-gateway": 203
+    },
+    "reuse": "0 clone, 21 reuse, 20/20 ready"
+  }
+}
