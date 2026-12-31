@@ -534,7 +534,7 @@ export interface paths {
         head?: never;
         /**
          * Change a service's console-side polling settings.
-         * @description Purely console-side state, persisted to `services.json`; the service itself is never contacted. Note the `404` here is console's own `NOT_FOUND`, not the proxy layer's `UNKNOWN_SERVICE`.
+         * @description Purely console-side state, stored in the console's database (`services.json` only gives the initial value and is never written); the service itself is never contacted. Note the `404` here is console's own `NOT_FOUND`, not the proxy layer's `UNKNOWN_SERVICE`.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          */
@@ -2127,6 +2127,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 128 KiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-webhook-out.subscriptions.create"];
         delete?: never;
@@ -2173,6 +2175,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 128 KiB (other console routes: 64 KiB).
          */
         patch: operations["atc-console.atc-webhook-out.subscriptions.update"];
         trace?: never;
@@ -2545,6 +2549,8 @@ export interface paths {
          *     Requires any signed-in session (`requireSession`); both `admin` and `viewer` may call it.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 8 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-search.indexes.search"];
         delete?: never;
@@ -2576,6 +2582,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 8 MiB (other console routes: 64 KiB).
          */
         put: operations["atc-console.atc-search.documents.upsert"];
         post?: never;
@@ -2631,10 +2639,12 @@ export interface paths {
          *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *
-         *     Replaces the whole list (`[]` removes every group). Each group holds 2-20 entries; at most 1 000 groups. This route accepts bodies up to 2 MiB. The activity log keeps the group count, never the words.
+         *     Replaces the whole list (`[]` removes every group). Each group holds 2-20 entries; at most 1 000 groups. The activity log keeps the group count, never the words.
          *
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 8 MiB (other console routes: 64 KiB).
          */
         put: operations["atc-console.atc-search.indexes.synonyms"];
         post?: never;
@@ -2660,10 +2670,12 @@ export interface paths {
          *     Requires the `admin` role (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *
-         *     Replaces the whole list (`[]` removes every word); at most 1 000 words. This route accepts bodies up to 2 MiB.
+         *     Replaces the whole list (`[]` removes every word); at most 1 000 words.
          *
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 8 MiB (other console routes: 64 KiB).
          */
         put: operations["atc-console.atc-search.indexes.stopwords"];
         post?: never;
@@ -3532,6 +3544,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 2 MiB (other console routes: 64 KiB).
          */
         put: operations["atc-console.atc-geo.places.upsert"];
         post?: never;
@@ -3752,6 +3766,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 1 MiB (other console routes: 64 KiB).
          */
         put: operations["atc-console.atc-content.keys.upsert"];
         post?: never;
@@ -3786,7 +3802,7 @@ export interface paths {
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
          *
-         *     Accepts request bodies up to 2 MiB (other console routes: 64 KiB).
+         *     This route accepts bodies up to 2 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-content.translations.import"];
         delete?: never;
@@ -4238,6 +4254,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 4 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-render.templates.create"];
         delete?: never;
@@ -4300,6 +4318,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 4 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-render.versions.create"];
         delete?: never;
@@ -4341,11 +4361,13 @@ export interface paths {
         put?: never;
         /**
          * Render an unsaved layout and download the PDF through the console.
-         * @description Relays the body to the **render** service instance named by `sid` (`POST /v1/render/preview`) and streams the PDF back as an attachment (`preview.pdf`) with `content-security-policy: default-src 'none'; sandbox` and `cache-control: no-store`. Validation errors (with the failing block path) and 422 render errors are relayed as `ServiceError`s with the service's `details`. This route accepts bodies up to 2 MiB (other console routes: 64 KiB).
+         * @description Relays the body to the **render** service instance named by `sid` (`POST /v1/render/preview`) and streams the PDF back as an attachment (`preview.pdf`) with `content-security-policy: default-src 'none'; sandbox` and `cache-control: no-store`. Validation errors (with the failing block path) and 422 render errors are relayed as `ServiceError`s with the service's `details`.
          *
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 4 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-render.preview"];
         delete?: never;
@@ -4506,6 +4528,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 320 KiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-queue.messages.enqueue"];
         delete?: never;
@@ -5734,6 +5758,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 256 KiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-payments.disputes.evidence"];
         delete?: never;
@@ -5782,6 +5808,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 1 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-content.values.review"];
         delete?: never;
@@ -6075,6 +6103,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 4 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-render.jobs.create"];
         delete?: never;
@@ -6198,6 +6228,8 @@ export interface paths {
          *
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 4 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-render.templates.preview"];
         delete?: never;
@@ -6222,6 +6254,8 @@ export interface paths {
          *     **Requires the `admin` role** (`requireAdmin`): a signed-in `viewer` gets `403 FORBIDDEN`.
          *
          *     Recorded in console's own activity log (`GET /api/audit`).
+         *
+         *     This route accepts bodies up to 2 MiB (other console routes: 64 KiB).
          */
         post: operations["atc-console.atc-shortlink.links.batch"];
         delete?: never;
@@ -7465,6 +7499,10 @@ export interface components {
         EmailParam: string;
         /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
         SubParam: string;
+        /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+        SubjectParam: string;
+        /** @description A search document or geo place id, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+        ItemIdParam: string;
         /** @description Third-level downstream resource id (a comment id, or the newer release of a release diff), passed through URL-encoded. */
         ThirdParam: string;
         /** @description Console administrator id (`adm_<time><random>`). */
@@ -12755,8 +12793,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A search document or geo place id, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["ItemIdParam"];
             };
             cookie?: never;
         };
@@ -12790,8 +12828,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A search document or geo place id, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["ItemIdParam"];
             };
             cookie?: never;
         };
@@ -13304,8 +13342,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["SubjectParam"];
             };
             cookie?: never;
         };
@@ -13356,8 +13394,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["SubjectParam"];
             };
             cookie?: never;
         };
@@ -13476,8 +13514,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["SubjectParam"];
             };
             cookie?: never;
         };
@@ -13549,8 +13587,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["SubjectParam"];
             };
             cookie?: never;
         };
@@ -13584,8 +13622,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A rate-limit subject, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["SubjectParam"];
             };
             cookie?: never;
         };
@@ -14436,8 +14474,8 @@ export interface operations {
                 sid: components["parameters"]["SidParam"];
                 /** @description Downstream resource id, passed through URL-encoded. */
                 id: components["parameters"]["IdParam"];
-                /** @description Second-level downstream resource id (session, environment, document, override, subject, place or variant), passed through URL-encoded. */
-                sub: components["parameters"]["SubParam"];
+                /** @description A search document or geo place id, URL-encoded. `.` and `..` cannot be addressed in a URL path and are refused. */
+                sub: components["parameters"]["ItemIdParam"];
             };
             cookie?: never;
         };

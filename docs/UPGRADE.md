@@ -13,6 +13,18 @@ commands) when a rollout needs to deviate, for example to upgrade one service at
 [BACKUP.md](BACKUP.md) for what a snapshot actually contains and the full restore outcome/rollback
 mechanics; this document only covers the upgrade sequence itself.
 
+## Upgrading to 1.52
+
+Fixes the console findings of the 2026-12-31 review. 838 operations, 193 tools, as in 1.51. The console's database is migrated forward on start (version 8, table `service_settings`). A migrated database does not open in the older console; go back with `stack rollback`. No new environment variables and no `setup` step.
+
+**atc-console**
+- **Breaking:** the console never writes `services.json`. Its `polling` gives the initial auto-refresh value of a service; once an admin changes it in the console, the stored value wins and later edits of `polling` in the file have no effect for that service.
+- The console's pages refuse records with the id `.` or `..` (`UNADDRESSABLE_ID`): HTTP clients resolve them away, so deleting one deleted its parent. A script that calls the console or a service directly must check this itself.
+- Request bodies: routes that carry documents, places, texts, messages, templates or evidence accept what the service behind them accepts, up to 8 MiB. A reverse proxy in front of the console needs a limit at least as large.
+- A relayed download has no total time limit; it ends when the service sends nothing for the service timeout.
+- Large search and geo uploads go in several requests. Batches stored before a failure stay stored; uploading the file again is safe.
+- Audit entries of all service actions carry `meta.service`.
+
 ## Upgrading to 1.51
 
 Fixes the findings of the 2026-12-31 review in storage, search, output, notification, backup, status and the stack tool. 838 operations, 193 tools, as in 1.50. Databases migrated forward on start: atc-media 9, atc-notify 10, atc-export 10, atc-status 6. A migrated database does not open in the older service; go back with `stack rollback` ("Rollback decision").
